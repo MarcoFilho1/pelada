@@ -1805,7 +1805,7 @@ describe('mensalistas no responder', () => {
     mexeuNaLista: vi.fn(),
     interessadoPeloNome: vi.fn(async () => '📝 Zeca entrou na fila'),
     quantasPerguntas: vi.fn(() => 0),
-    listaLiberada: vi.fn(async () => true), respondeu: vi.fn(),
+    listaLiberada: vi.fn(async () => true), querSairPeloNome: vi.fn(async () => 'ok'), respondeu: vi.fn(),
   });
   // Só o primeiro organizador cuida dos mensalistas.
   const com = (k = conversa(), over: Partial<ContextoDaResposta> = {}) => ({
@@ -1885,11 +1885,11 @@ describe('mensalistas no responder', () => {
     expect(ferramentasDeMensalistas(msg('x', { remetenteTelefone: ADMIN }), c)).toEqual([]);
     const fs = ferramentasDeMensalistas(privado('x'), c);
     await fs.find((f) => f.nome === 'mensalistas_mudar')!.executar({ acao: 'tirar', nomes: 'Caio, Ana' });
-    expect(k.executar).toHaveBeenCalledWith({ tipo: 'tirar', nomes: ['Caio', 'Ana'] }, expect.anything(), expect.any(Date), { confirmar: false });
+    expect(k.executar).toHaveBeenCalledWith({ tipo: 'tirar', nomes: ['Caio', 'Ana'] }, expect.anything(), expect.any(Date), { confirmar: true });
     const cobrar = { acao: 'lembrar' };
     await expect(fs.find((f) => f.nome === 'mensalidade_cobranca')!.executar(cobrar)).rejects.toThrow('não pediu');
     await ferramentasDeMensalistas(privado('lembra o pessoal'), c).find((f) => f.nome === 'mensalidade_cobranca')!.executar(cobrar);
-    expect(k.executar).toHaveBeenLastCalledWith({ tipo: 'lembrar' }, expect.anything(), expect.any(Date), { confirmar: false });
+    expect(k.executar).toHaveBeenLastCalledWith({ tipo: 'lembrar' }, expect.anything(), expect.any(Date), { confirmar: true });
     await expect(fs.find((f) => f.nome === 'mensalistas_mudar')!.executar({ acao: 'tirar', nomes: '' })).rejects.toThrow(ErroDeFerramenta);
     await expect(fs.find((f) => f.nome === 'mensalidade_responder')!.executar({ resposta: 'talvez', exceto: '' })).rejects.toThrow(ErroDeFerramenta);
   });

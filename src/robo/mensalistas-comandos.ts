@@ -2,13 +2,17 @@
 // depende da IA (ela só entra no que não couber aqui). O que não é claramente de mensalista devolve
 // `null` e segue o caminho normal ("tira o Caio" é a lista da semana; "tira o Caio dos mensalistas" é aqui).
 import { normalizarNome } from '@/domain/nome';
+import { SEM_DATA } from '@/domain/mensalidade';
 import { dataDe } from '@/domain/tempo';
 
 export type Pedido =
   | { tipo: 'mensalistas' | 'quem_falta' | 'total' | 'abrir' | 'lembrar' | 'parar' | 'voltar_lembretes' | 'tirar_devedores' | 'interessados' | 'quanto' | 'desfazer' | 'ajuda' | 'explica' | 'solta_lista' | 'segura_lista' | 'organizar' | 'divulgar' }
+  /** A data limite da mensalidade: 'sexta', 'dia 10', 'sem data'. */
+  | { tipo: 'prazo'; ate: string }
   /** `certo`: a frase fala da mensalidade; sem isso, "Caio pagou" pode ser a diária. */
   | { tipo: 'pagou' | 'nao_pagou'; nomes: string[]; certo: boolean; mes?: number }
-  | { tipo: 'dispensa' | 'tirar' | 'botar'; nomes: string[] }
+  /** `presenca` (só ao tirar): na pelada da semana, joga como diarista ou sai da lista também. */
+  | { tipo: 'dispensa' | 'tirar' | 'botar'; nomes: string[]; presenca?: 'joga' | 'nao_joga' }
   | { tipo: 'pausar'; nomes: string[]; ate: string }
   | { tipo: 'trocar'; sai: string; entra: string }
   | { tipo: 'quer' | 'nao_quer' | 'historico' | 'recebedor'; nome: string }
@@ -155,6 +159,9 @@ function lerPedido(texto: string): Pedido | null {
   if (/^quem (?:ja )?pagou (?:a |o )?(?:mensalidade|mes)$/u.test(n) || n === 'quem falta pagar' || n === 'situacao da mensalidade' || n === 'mensalidade' || n === 'mensalidades') return { tipo: 'quem_falta' };
   if (/^quanto (?:ja )?(?:entrou|recebeu|deu|arrecadou|arrecadamos|recebemos)(?: (?:de |da |com a )?mensalidades?)?(?: (?:n?este|n?esse|do|no) mes)?$/u.test(n)) return { tipo: 'total' };
 
+  const prazo = /^(?:muda|mudar|troca|bota|coloca|poe|deixa)?\s*(?:a |o )?(?:data limite|data|prazo|limite|vencimento) d[ae] mensalidade (?:pra|para|pro|e|eh|ate|no|fica)\s*(?:o |a )?(.+)$/u.exec(n);
+  if (prazo) return { tipo: 'prazo', ate: prazo[1] };
+  if (/^(?:tira|deixa|bota|mensalidade)?\s*(?:a )?(?:mensalidade )?(?:sem data limite|sem prazo|a data limite da mensalidade)$/u.test(n)) return { tipo: 'prazo', ate: 'sem data' };
   if (/^(?:abre|abrir|abra|comeca|comecar|inicia|iniciar) a (?:cobranca da )?mensalidade(?: (?:de|do) .+)?$/u.test(n)) return { tipo: 'abrir' };
   if (/^(?:lembra|lembre|lembrar|cobra|cobre|cobrar) (?:quem (?:ainda )?(?:falta|nao pagou|deve)|os que faltam)(?: (?:pagar )?(?:a |o )?(?:mensalidade|mes))?(?: no grupo)?$/u.test(n)) return { tipo: 'lembrar' };
   if (/^(?:para|pare|parar) (?:de )?(?:cobrar|lembrar|com os lembretes|os lembretes) ?(?:a |da )?mensalidade$/u.test(n)) return { tipo: 'parar' };
@@ -259,6 +266,15 @@ export function querOsComandos(texto: string): boolean {
   if (texto.includes('?')) return false;
   const ps = normalizarNome(texto).replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter((p) => p && !/^(?:k{2,}|(?:ha|rs){2,})$/u.test(p));
   return ps.some((p) => QUER.has(p)) && ps.every((p) => QUER.has(p) || ENFEITE.has(p));
+}
+
+/** A data limite que a pessoa disse: 'sexta', 'até dia 10', 'sem data'. `null`: não entendi. */
+export function lerPrazo(texto: string, now: Date): string | null {
+  const t = normalizarNome(texto).replace(/[.!]+$/u, '').trim();
+  if (/(?:^| )(?:sem (?:data|limite|prazo)|nao (?:tem|precisa(?: de)?|coloca|bota|poe) (?:data|limite|prazo)|quando (?:puder|der)|livre)(?: |$)/u.test(t) || /^(?:sem|nenhuma|nao precisa)$/u.test(t)) return SEM_DATA;
+  // "pode ser até sexta", "bota pro dia 10", "no dia 5 msm": o pedaço que é uma data.
+  const limpo = t.replace(/^(?:(?:pode ser|bota|coloca|poe|deixa|marca|ate|acho que|entao|vamos|a data|data|e|limite|no|na|o|a|pro|pra|para|com)\s+)+/u, '').replace(/\s+(?:msm|mesmo|ta bom|pfv?|por favor|ok|blz|entao)$/u, '').trim();
+  return lerData(limpo, now);
 }
 
 /** A resposta a "solto a lista agora ou espero?". `null`: não diz qual das duas. */
