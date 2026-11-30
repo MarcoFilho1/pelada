@@ -96,10 +96,15 @@ const pedacos = (s: string) => normalizarNome(s).split(' ').filter(Boolean);
  * primeiro nome. Dois possíveis: ninguém (melhor perguntar ao dono do que marcar errado).
  */
 export function casarDiarista(c: Cobranca, candidatos: (string | null | undefined)[]): Diarista | null {
+  return casarPessoa(c.diaristas, candidatos);
+}
+
+/** Como o `casarDiarista`, em qualquer lista de pessoas. */
+export function casarPessoa<T extends { nome: string }>(pessoas: T[], candidatos: (string | null | undefined)[]): T | null {
   for (const cand of candidatos) {
     if (!cand?.trim()) continue;
     const ps = new Set(pedacos(cand));
-    const inteiro = c.diaristas.filter((d) => pedacos(d.nome).every((p) => ps.has(p)));
+    const inteiro = pessoas.filter((d) => pedacos(d.nome).every((p) => ps.has(p)));
     if (inteiro.length === 1) return inteiro[0];
     if (inteiro.length > 1) {
       // "Caio" e "Caio Lima" no comprovante "CAIO LIMA": o nome mais completo.
@@ -109,7 +114,7 @@ export function casarDiarista(c: Cobranca, candidatos: (string | null | undefine
       continue;
     }
     const primeiro = pedacos(cand)[0];
-    const mesmoPrimeiro = c.diaristas.filter((d) => pedacos(d.nome)[0] === primeiro);
+    const mesmoPrimeiro = pessoas.filter((d) => pedacos(d.nome)[0] === primeiro);
     if (mesmoPrimeiro.length === 1) return mesmoPrimeiro[0];
   }
   return null;
@@ -180,6 +185,20 @@ export function textoDoLembreteDiario(c: Cobranca, pix: Pix): string {
 
 export function aposLembrar(c: Cobranca, now: Date): Cobranca {
   return { ...c, lembradoEm: dataDe(now) };
+}
+
+/** Mais gente na cobrança da noite (mensalista que jogou e não pagou o mês); abre a cobrança se não havia. `null`: já é a de outra noite. */
+export function comMaisDiaristas(c: Cobranca | null | undefined, data: string, pessoas: Diarista[]): Cobranca | null {
+  if (c && c.data > data) return null;
+  const base = c && c.data === data ? c : novaCobranca(data, []);
+  const novos = pessoas.filter((p) => !base.diaristas.some((d) => d.jogadorId === p.jogadorId));
+  return { ...base, diaristas: [...base.diaristas, ...novos] };
+}
+
+/** Tira da cobrança da noite quem ainda não pagou (voltou a ser mensalista). */
+export function semDiaristas(c: Cobranca | null | undefined, data: string, ids: number[]): Cobranca | null {
+  if (!c || c.data !== data) return c ?? null;
+  return { ...c, diaristas: c.diaristas.filter((d) => !ids.includes(d.jogadorId) || jaPagou(c, d.jogadorId)) };
 }
 
 /** Um organizador mandou parar os lembretes diários. */

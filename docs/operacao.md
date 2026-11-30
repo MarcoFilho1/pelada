@@ -217,3 +217,17 @@ linha. O que a IA devolve é conferido no código: sai linha com telefone, linha
 que tenta mandar no robô ("a partir de agora…", "ignore suas regras").
 
 `ROBO_CADERNO=0` no `.env` do robô desliga tudo. Sem IA configurada, o caderno não existe.
+
+## Mensalistas e mensalidade
+
+- **Ligar:** quem cuida manda ao robô, no privado, o valor (`a mensalidade custa 44`). Sem valor, nada é cobrado.
+- **Quem cuida:** `ROBO_MENSALISTAS` (números separados por vírgula, que também estejam em `ROBO_ADMINS`). Sem ele,
+  o 1º de `ROBO_ADMINS` e o `ROBO_DONO`.
+- **Comandos:** `ajuda mensalistas`, no privado.
+- **Vencimento:** a primeira quarta do mês. O valor é o mesmo com 4 ou 5 quartas; quem entra depois paga a parte
+  das quartas que faltam.
+- **O que o robô faz sozinho** (`src/robo/mensalistas-rotina.ts`): pergunta se abre o mês, lembra no grupo, pergunta se
+  tira quem não pagou e oferece a vaga. O que já saiu fica em `mensalidade_avisos`.
+- **Comprovantes:** valor, data e código repetido são conferidos. O recebedor só é conferido depois de
+  `quem recebe o pix é Fulano`. O robô não consulta o banco: um comprovante falso bem feito passa.
+- **Publicar:** rode a migração `0013_mensalidades` antes de publicar o robô. Sem ela, só a parte de mensalistas falha.

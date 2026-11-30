@@ -33,7 +33,14 @@ import { montarMensagem } from './mensagem';
 import { apelidosDoEnv, calvinhoDoEnv, configDasRespostas, podeGravarLista, responder, type Cancelamento, type MensagemRecebida } from './responder';
 import { anuncioDeGuardado, anuncioParaGuardar, deGuardada, ehAdmin, importarTimesColados, paraGuardar, propostaVencida, salvarProposta, sortearTimesDaNoite, trocarNaProposta, type Proposta } from './sorteio-zap';
 import { PedidosDoPrivado } from './juntar';
-import { MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, cobrancaAtiva, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
+import { Mensalistas, type Gestor } from './mensalistas';
+import { decidirComprovante } from './mensalistas-comprovante';
+import { legendaEhNome } from './mensalistas-comandos';
+import { acharJogador } from '@/domain/nome';
+import { rotinaDosMensalistas } from './mensalistas-rotina';
+import * as Mensalidades from '@/server/mensalidades';
+import { mesDaVez, lerValor, quartasDoMes, valorProporcional } from '@/domain/mensalidade';
+import { comMaisDiaristas, semDiaristas, MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, casarPessoa, cobrancaAtiva, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
 import { lerComprovante } from './comprovante';
 import { MAX_NATURAIS_POR_DIA, naturalizar } from './natural';
 import { marcaDe } from '@/domain/lista';
@@ -324,6 +331,7 @@ async function laco(): Promise<void> {
     estado = { ...estado, desde: new Date().toISOString() };
     gravar(estado);
   }
+  let conversaMensalistas: Mensalistas | null = null;
   // Uma conexão só, aberta abaixo; mensagens que chegam enquanto ela abre esperam por ela.
   let conexao: Promise<WhatsApp> | null = null;
   /**
@@ -423,6 +431,7 @@ async function laco(): Promise<void> {
    * de sair; sem ele, vai palavra por palavra (times, listas, erros).
    */
   const avisarOrganizadores = async (textoFixo: string, exceto: string[], fixos?: string[]) => {
+    conversaMensalistas?.falouOutraCoisa();
     const wa = await conexao!;
     const texto = fixos ? await natural(textoFixo, 'organizador', fixos) : textoFixo;
     for (const admin of admins) {
@@ -480,6 +489,7 @@ async function laco(): Promise<void> {
     if (emSilencio(now)) return;
     const wa = await conexao!;
     const textoDaBateriaNatural = await natural(r.texto, 'organizador');
+    conversaMensalistas?.falouOutraCoisa();
     let saiu = 0;
     let motivo = '';
     for (const numero of avisadosDaBateria) {
@@ -513,6 +523,7 @@ async function laco(): Promise<void> {
   }
   /** Mensagens ao dono (1º de ROBO_ADMINS), numa entrega só pelo ZapGate; lança se não saiu. */
   const avisarDono = async (partes: string[]) => {
+    conversaMensalistas?.falouOutraCoisa();
     const wa = await conexao!;
     const jid = admins[0] ? await conversaDe(admins[0]) : null;
     if (!jid) throw new Error('sem conversa com o dono');
@@ -721,8 +732,8 @@ async function laco(): Promise<void> {
         mudarNota: (nome, nota) => mudarNota(db, nome, nota),
         urlSite,
         // Leitura primeiro, ações depois: a ordem das ferramentas é fixa (prefixo do cache).
-        perguntar: (texto, { agora, acoes, quem, ehJonas, jogador, privado, historico }) =>
-          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico }),
+        perguntar: (texto, { agora, acoes, quem, ehJonas, jogador, privado, historico, contexto }) =>
+          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico, contexto }),
         enviar: async (texto: string, op?: { cancelavel?: () => boolean }) => {
           const r = await enviar(texto, op);
           if (r !== 'cancelada') enviado.push(texto);
@@ -741,6 +752,7 @@ async function laco(): Promise<void> {
         ...(m.id ? { reagir: reagirEm(m.grupoId, m.id) } : {}),
         ...(cancelar ? { cancelar } : {}),
         pix: pixDosOrganizadores,
+        ...(conversaMensalistas ? { mensalistas: { gestor: (t: string, n: string | null) => gestorPeloTelefone(t, n), conversa: conversaMensalistas } } : {}),
         log,
       });
       if (proposta.atual !== propostaGravada || anuncio.atual !== anuncioGravado) {
@@ -788,30 +800,125 @@ async function laco(): Promise<void> {
   const telefoneDaCopia = (process.env.ROBO_PIX_COPIA ?? '').replace(/\D/g, '');
   let conversaDaCopia: string | null = null;
 
-  /** Foto ou PDF no grupo enquanto o Pix da noite está aberto: a IA confere; comprovante ganha ✅. */
-  const talvezComprovante = async (m: MensagemRecebida) => {
-    const c = estado.cobranca;
+  /** Imagens olhadas sem cobrança da noite aberta (só mensalidade): um teto por dia. */
+  let olhadasSemCobranca = { dia: '', quantas: 0 };
+
+  /** Quem pode pagar a mensalidade agora; vazio se o mês não está aberto (ou o banco não respondeu). */
+  const mensalidadesAPagar = async (now: Date) => {
+    try {
+      const mes = mesDaVez(now);
+      const aberto = await Mensalidades.lerMes(db, mes);
+      if (!aberto) return null;
+      const pessoas = aberto.itens
+        .filter((i) => i.situacao !== 'cancelada')
+        .map((i) => ({
+          jogadorId: i.jogadorId,
+          nome: i.nome,
+          valorCentavos: i.situacao === 'retirada' ? valorProporcional(aberto.valorCentavos, mes, now) : i.valorCentavos,
+          deve: i.situacao === 'aberta' || i.situacao === 'oferta' || i.situacao === 'retirada',
+        }));
+      // Comprovante de antes da última pelada do mês anterior é de outra mensalidade.
+      const [ano, m] = mes.split('-').map(Number);
+      const anterior = m === 1 ? `${ano - 1}-12` : `${ano}-${String(m - 1).padStart(2, '0')}`;
+      return { mes, pessoas, desde: quartasDoMes(anterior).at(-1)!, recebedor: (await Mensalidades.lerConfig(db))?.recebedor ?? null };
+    } catch (err) {
+      log(`mensalistas: não li o mês para conferir o comprovante (${(err as Error).message})`);
+      return null;
+    }
+  };
+
+  /** Foto ou PDF (no grupo, ou no privado de quem cuida) com algo a pagar em aberto: a IA confere; comprovante ganha ✅. */
+  const talvezComprovante = async (m: MensagemRecebida): Promise<boolean> => {
     const now = new Date();
-    if (!m.midia || !m.id || !cobrancaAtiva(c, now)) return;
-    if (!ia || !clienteIA) return log('comprovante: a IA está desligada, não dá para conferir a imagem');
-    if (analisadasHoje(c, now) >= MAX_ANALISES) return log(`comprovante: já olhei ${MAX_ANALISES} imagens hoje; esta fica sem conferir`);
-    const telefoneDoJogador = m.remetenteTelefone ? apelidos.find((a) => ehAdmin(m.remetenteTelefone!, [a.telefone]))?.nome : null;
-    // Quem já pagou pode mandar foto à vontade (resenha, print): não gasta IA.
-    const pelosNomes = casarDiarista(c, [telefoneDoJogador, m.remetenteNome]);
-    if (pelosNomes && jaPagou(c, pelosNomes.jogadorId)) return;
+    const c = cobrancaAtiva(estado.cobranca, now) ? estado.cobranca : null;
+    if (!m.midia || !m.id) return false;
+    const mens = await mensalidadesAPagar(now);
+    const aPagar = mens?.pessoas ?? [];
+    if (!c && !aPagar.some((x) => x.deve)) return false;
+    if (!ia || !clienteIA) {
+      log('comprovante: a IA está desligada, não dá para conferir a imagem');
+      return false;
+    }
+    const hoje = dataDe(now);
+    if (olhadasSemCobranca.dia !== hoje) olhadasSemCobranca = { dia: hoje, quantas: 0 };
+    if ((c ? analisadasHoje(c, now) : 0) + olhadasSemCobranca.quantas >= MAX_ANALISES) {
+      log(`comprovante: já olhei ${MAX_ANALISES} imagens hoje; esta fica sem conferir`);
+      return false;
+    }
+    // No privado, quem manda é o organizador (encaminhou): vale a legenda ou o pagador do comprovante.
+    const telefoneDoJogador = !m.privado && m.remetenteTelefone ? apelidos.find((a) => ehAdmin(m.remetenteTelefone!, [a.telefone]))?.nome : null;
+    const nomesDeQuemMandou = m.privado ? [m.texto] : [telefoneDoJogador, m.remetenteNome];
+    // Quem já pagou tudo pode mandar foto à vontade (resenha, print): não gasta IA.
+    const pelosNomes = c ? casarDiarista(c, nomesDeQuemMandou) : null;
+    const deveMensalidade = casarPessoa(aPagar.filter((x) => x.deve), nomesDeQuemMandou);
+    if (c && pelosNomes && jaPagou(c, pelosNomes.jogadorId) && !deveMensalidade) return false;
     const wa = await conexao!;
-    if (!wa.baixarMidia) return;
+    if (!wa.baixarMidia) return false;
     const arquivo = await wa.baixarMidia(m.midia.id);
     const leitura = await lerComprovante(clienteIA, ia.modelo || 'claude-haiku-5-5', arquivo.bytes, m.midia.mime ?? arquivo.mime, registrarUso);
     // Sobre o estado de agora: a leitura demora, e outra coisa pode ter mudado a cobrança no meio.
-    estado = { ...estado, cobranca: contarAnalise(estado.cobranca ?? c, now) };
-    gravar(estado);
-    if (!leitura.ehComprovante) return;
-    const atual = estado.cobranca!;
-    const d = pelosNomes ?? casarDiarista(atual, [leitura.pagador]);
-    reagirEm(m.grupoId, m.id)('✅');
-    reacoes.delete(m.id);
-    if (d && jaPagou(atual, d.jogadorId)) return;
+    if (estado.cobranca && c) {
+      estado = { ...estado, cobranca: contarAnalise(estado.cobranca, now) };
+      gravar(estado);
+    } else olhadasSemCobranca.quantas++;
+    if (!leitura.ehComprovante) return false;
+    const decisao = decidirComprovante({
+      leitura,
+      doTelefone: telefoneDoJogador,
+      remetente: m.privado ? m.texto : m.remetenteNome,
+      doMes: aPagar,
+      diaristas: c?.diaristas ?? null,
+      diariaCentavos: pix ? lerValor(pix.valor) : null,
+      recebedor: mens?.recebedor ?? null,
+      hoje,
+      desde: mens?.desde ?? hoje,
+    });
+    const ok = () => {
+      reagirEm(m.grupoId, m.id!)('✅');
+      reacoes.delete(m.id!);
+    };
+    const novo = { codigo: leitura.codigo ?? null, mensagemId: m.id, pagador: leitura.pagador, valorCentavos: leitura.valor === null ? null : Math.round(leitura.valor * 100), quando: now };
+    if (decisao.tipo === 'ignorar') return true;
+    if (decisao.tipo === 'ja_pago') {
+      await Mensalidades.guardarJaPago(db, mens!.mes, novo);
+      ok();
+      return true;
+    }
+    if (decisao.tipo === 'recusado') {
+      log(`comprovante de mensalidade recusado (${decisao.motivo})`);
+      await conversaMensalistas?.recado([`Chegou um comprovante${leitura.pagador ? ` de ${leitura.pagador}` : ''} e não marquei: ${decisao.motivo}`, 'Se estiver certo, é só me dizer quem pagou a mensalidade'], now);
+      return true;
+    }
+    if (decisao.tipo === 'mensalidade' || decisao.tipo === 'duvida') {
+      if (await Mensalidades.comprovanteJaVisto(db, novo.codigo, novo.mensagemId)) {
+        log('comprovante de mensalidade repetido: não marquei de novo');
+        await conversaMensalistas?.recado([`Chegou de novo um comprovante que eu já tinha visto${leitura.pagador ? ` (${leitura.pagador})` : ''}. Não marquei nada`], now);
+        return true;
+      }
+      if (decisao.tipo === 'mensalidade') {
+        try {
+          await Mensalidades.marcarPagas(db, mens!.mes, [decisao.pessoa.jogadorId], { quem: 'comprovante', descricao: `marcar ${decisao.pessoa.nome} como pago (comprovante)`, now, origem: 'comprovante', comprovante: novo });
+          await Mensalidades.anotarAviso(db, mens!.mes, 'novidade', now);
+          ok();
+          log(`mensalidade de ${decisao.pessoa.nome} paga por comprovante`);
+          return true;
+        } catch (err) {
+          if (!(err instanceof Mensalidades.ErroMensalidade)) throw err;
+          // Pagou para voltar, mas a vaga já foi: quem cuida decide.
+          log(`comprovante de ${decisao.pessoa.nome} não marcou: ${err.message}`);
+          await conversaMensalistas?.recado([`${decisao.pessoa.nome} mandou o comprovante, mas não marquei: ${err.message}`], now);
+          return true;
+        }
+      }
+      await Mensalidades.guardarDuvida(db, mens!.mes, novo);
+      log('comprovante sem dono certo: vou perguntar a quem cuida dos mensalistas');
+      return true;
+    }
+    const atual = estado.cobranca;
+    if (!atual) return true;
+    const d = decisao.pessoa;
+    ok();
+    if (d && jaPagou(atual, d.jogadorId)) return true;
     const nome = d?.nome ?? m.remetenteNome?.trim() ?? 'alguém';
     estado = {
       ...estado,
@@ -819,6 +926,7 @@ async function laco(): Promise<void> {
     };
     gravar(estado);
     log(`comprovante de ${nome}${d ? '' : ' (não sei qual diarista é)'}`);
+    return true;
   };
 
   /**
@@ -842,13 +950,16 @@ async function laco(): Promise<void> {
     // A lista desta pelada (depois das 22:30, "a da semana" já é a da quarta seguinte).
     const lista = await estadoDaPelada(db, peladaId, now);
     if (lista.cancelada) return marcar();
-    const diaristas = lista.principal.filter((i) => marcaDe(i) === 'D').map((i) => ({ jogadorId: i.jogadorId, nome: i.nome }));
+    // Quem perdeu a vaga de mensalista por não pagar e jogou já pode estar na cobrança desta noite.
+    const antes = estado.cobranca?.data === hoje ? estado.cobranca : null;
+    const daLista = lista.principal.filter((i) => marcaDe(i) === 'D').map((i) => ({ jogadorId: i.jogadorId, nome: i.nome }));
+    const diaristas = comMaisDiaristas(antes, hoje, daLista)!.diaristas;
     if (!diaristas.length) {
       log('lembrete do Pix: nenhum diarista na lista de hoje');
       return marcar();
     }
     await enviarNoFimDaPelada(await natural(textoDoLembrete(diaristas, pix, vez.ontem), 'grupo', diaristas.map((d) => d.nome)), vez.ate);
-    marcar(novaCobranca(hoje, diaristas));
+    marcar(comMaisDiaristas(antes ?? novaCobranca(hoje, []), hoje, diaristas)!);
     log(`lembrete do Pix mandado (${diaristas.length} diaristas${vez.ontem ? ', da pelada de ontem' : ''})`);
   };
 
@@ -878,6 +989,7 @@ async function laco(): Promise<void> {
     try {
       const destino = await enderecoDoDono();
       if (!destino) throw new Error('o número do dono (ROBO_DONO) não tem WhatsApp');
+      conversaMensalistas?.falouOutraCoisa();
       await (await conexao!).enviar(destino, textoParaODono(c));
       estado = { ...estado, cobranca: { ...c, avisarDonoEm: null } };
       log('aviso do Pix mandado ao dono da pelada');
@@ -935,6 +1047,66 @@ async function laco(): Promise<void> {
     },
   };
 
+  // ---- Mensalistas: quem cuida (ROBO_MENSALISTAS; sem ele, o 1º organizador e o dono da pelada) ----
+  const numerosDeQuemCuida = ((process.env.ROBO_MENSALISTAS ?? '').split(',').map((n) => n.trim()).filter(Boolean).length
+    ? process.env.ROBO_MENSALISTAS!.split(',')
+    : [admins[0] ?? '', process.env.ROBO_DONO ?? '']
+  )
+    .map((n) => n.trim())
+    .filter(Boolean)
+    // Quem cuida é sempre organizador (o privado só atende organizador), sem repetir a mesma pessoa.
+    .filter((n, i, l) => ehAdmin(n, admins) && l.findIndex((o) => ehAdmin(n, [o])) === i);
+  const gestorPeloTelefone = (telefone: string, nome: string | null): Gestor | null => {
+    const indice = numerosDeQuemCuida.findIndex((n) => ehAdmin(telefone, [n]));
+    return indice < 0 ? null : { indice, nome: nome?.trim() || `organizador ${indice + 1}` };
+  };
+  conversaMensalistas = numerosDeQuemCuida.length
+    ? new Mensalistas({
+        db,
+        gestores: numerosDeQuemCuida.length,
+        pixChave: pix?.chave ?? null,
+        enviarGrupo: async (texto, fixos) => enviarNoGrupo(await natural(texto, 'grupo', fixos)),
+        enviarGestor: async (i, partes, op) => {
+          if (emSilencio(new Date())) throw new Error('silêncio');
+          const wa = await conexao!;
+          const jid = await conversaDe(numerosDeQuemCuida[i]);
+          if (!jid) throw new Error('o número não tem WhatsApp');
+          const enviar = async () => {
+            if (wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
+            else for (const p of partes) await wa.enviar(jid, p);
+          };
+          // Só o aviso em segundo plano espera o limite: na fila, a espera seguraria todas as respostas.
+          if (!op?.esperar) return enviar();
+          await comEsperaDoLimite(enviar, { aoEsperar: (tipo, ms) => log(`mensalistas: recado segurado pelo limite (por ${tipo}); tenta de novo em ${Math.round(ms / 1000)} s`) });
+        },
+        cobrarDiaria: (data, pessoas) => {
+          const nova = comMaisDiaristas(estado.cobranca, data, pessoas);
+          if (!nova) return false;
+          estado = { ...estado, cobranca: nova };
+          gravar(estado);
+          return true;
+        },
+        naoCobrarDiaria: (data, ids) => {
+          estado = { ...estado, cobranca: semDiaristas(estado.cobranca, data, ids) };
+          gravar(estado);
+        },
+        diariaDe: (nome) => {
+          const c = estado.cobranca;
+          if (!cobrancaAtiva(c, new Date())) return null;
+          const a = acharJogador(nome, c.diaristas);
+          return a && 'jogador' in a ? { nome: a.jogador.nome, situacao: jaPagou(c, a.jogador.jogadorId) ? 'paga' : 'falta' } : null;
+        },
+        marcarDiaria: (nome, n) => pixDosOrganizadores.marcar(nome, n),
+        log,
+      })
+    : null;
+  let rotinaEm = 0;
+  const talvezMensalistas = async (now: Date) => {
+    if (!conversaMensalistas || now.getTime() - rotinaEm < 5 * 60_000) return;
+    rotinaEm = now.getTime();
+    await rotinaDosMensalistas(now, { db, m: conversaMensalistas, log });
+  };
+
   const aoReceber = (m: MensagemRecebida) => {
     // O ouvido do caderno: tudo o que o grupo escreve, com ou sem marcação. O robô só guarda; não responde por isso.
     if (cadernoLigado && !m.privado && m.grupoId === grupoId && m.texto.trim()) ouvir(pastaDoOuvido, { quando: m.quando, quem: m.remetenteNome, texto: m.texto });
@@ -942,6 +1114,16 @@ async function laco(): Promise<void> {
     const grupoDoPix = m.grupoId === grupoId || (grupoDeTesteDoPix !== null && m.grupoId === grupoDeTesteDoPix);
     if (m.midia && !m.privado && grupoDoPix && !m.mencionaORobo && !m.respondeAoRobo) {
       void emFila(() => talvezComprovante(m)).catch((err) => log(`comprovante: ${(err as Error).message}`));
+      return;
+    }
+    // Comprovante que quem cuida dos mensalistas encaminhou no privado: sem legenda ou com o nome de quem pagou.
+    if (m.midia && m.privado && m.remetenteTelefone && gestorPeloTelefone(m.remetenteTelefone, m.remetenteNome) && legendaEhNome(m.texto)) {
+      void emFila(() => talvezComprovante(m))
+        // Não era comprovante: a legenda é um pedido como outro qualquer.
+        .then((era) => {
+          if (!era && m.texto.trim()) pedidosDoPrivado.receber({ ...m, midia: undefined });
+        })
+        .catch((err) => log(`comprovante: ${(err as Error).message}`));
       return;
     }
     // Mídia sem texto (no privado ou com marcação): nada para responder.
@@ -1033,6 +1215,7 @@ async function laco(): Promise<void> {
     await emFila(() => talvezLembrete(now)).catch((err) => log(`lembrete do Pix falhou: ${(err as Error).message}`));
     await emFila(() => talvezLembreteDiario(now)).catch((err) => log(`lembrete diário do Pix falhou: ${(err as Error).message}`));
     await emFila(() => talvezAvisarDono(now)).catch((err) => log(`aviso do Pix falhou: ${(err as Error).message}`));
+    await emFila(() => talvezMensalistas(now)).catch((err) => log(`mensalistas: ${(err as Error).message}`));
     await emFila(() => talvezBateria(now)).catch((err) => log(`aviso de bateria falhou: ${(err as Error).message}`));
     await emFila(() => talvezCaderno(now)).catch((err) => log(`caderno falhou: ${(err as Error).message}`));
     const dentro = dentroDaJanela(now);

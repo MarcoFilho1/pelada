@@ -1,0 +1,255 @@
+// Os pedidos dos organizadores sobre mensalistas, em português comum → um pedido. Tudo puro: não
+// depende da IA (ela só entra no que não couber aqui). O que não é claramente de mensalista devolve
+// `null` e segue o caminho normal ("tira o Caio" é a lista da semana; "tira o Caio dos mensalistas" é aqui).
+import { normalizarNome } from '@/domain/nome';
+import { dataDe } from '@/domain/tempo';
+
+export type Pedido =
+  | { tipo: 'mensalistas' | 'quem_falta' | 'total' | 'abrir' | 'lembrar' | 'parar' | 'voltar_lembretes' | 'tirar_devedores' | 'interessados' | 'quanto' | 'desfazer' | 'ajuda' }
+  /** `certo`: a frase fala da mensalidade; sem isso, "Caio pagou" pode ser a diária. */
+  | { tipo: 'pagou' | 'nao_pagou'; nomes: string[]; certo: boolean; mes?: number }
+  | { tipo: 'dispensa' | 'tirar' | 'botar'; nomes: string[] }
+  | { tipo: 'pausar'; nomes: string[]; ate: string }
+  | { tipo: 'trocar'; sai: string; entra: string }
+  | { tipo: 'quer' | 'nao_quer' | 'historico' | 'recebedor'; nome: string }
+  | { tipo: 'valor'; valor: string };
+
+/** Até quantos nomes num pedido. */
+export const MAX_NOMES = 16;
+
+const ARTIGO = /^(?:o|a|os|as|do|da|dos|das|de|pro|pra|para)\s+/iu;
+
+/** "o Caio, a Ana e João" → ['Caio', 'Ana', 'João']. */
+export function lerNomes(texto: string): string[] {
+  return texto
+    .split(/\s*[,;]\s*|\s+e\s+/iu)
+    .map((n) => {
+      let s = n.trim();
+      while (ARTIGO.test(s)) s = s.replace(ARTIGO, '');
+      return s.replace(/[\s.!?]+$/u, '').trim();
+    })
+    .filter(Boolean)
+    .slice(0, MAX_NOMES);
+}
+
+/** Palavras que não são o nome de ninguém: a frase não é um comando, é conversa. */
+const NAO_E_NOME = new Set([
+  'quem', 'todos', 'todo', 'toda', 'tudo', 'ninguem', 'alguem', 'ele', 'ela', 'eles', 'elas', 'eu', 'ja', 'voce', 'galera', 'pessoal', 'qual', 'quais', 'quanto', 'quantos', 'se', 'sera', 'que', 'nao', 'isso', 'esse', 'essa', 'mais',
+]);
+/** Palavras de frase ("Ana disse", "Caio nunca", "Caio machucou hoje"): com elas no meio, não é só o nome. */
+const DE_FRASE = new Set([
+  'nunca', 'nem', 'disse', 'falou', 'acho', 'acha', 'nao', 'que', 'talvez', 'hoje', 'ontem', 'amanha', 'so', 'somente', 'apenas', 'vai', 'ainda', 'quase', 'sempre', 'ja', 'jura', 'garante', 'garantiu', 'avisou', 'mas', 'porem', 'se', 'quando', 'tambem', 'tbm', 'mesmo', 'me', 'te', 'lhe', 'pagou', 'pagaram', 'confirmado', 'confirmou',
+]);
+const saoNomes = (nomes: string[]) =>
+  nomes.length > 0 &&
+  nomes.every((n) => {
+    const ps = normalizarNome(n).split(' ');
+    return n.length <= 40 && ps.length <= 4 && !/[?:"\n]/u.test(n) && !NAO_E_NOME.has(ps[0]) && !ps.some((p) => DE_FRASE.has(p));
+  });
+
+const SEMANA = ['domingo', 'segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'];
+
+/** "sexta", "amanhã", "dia 10", "10/12" → 'YYYY-MM-DD' (sempre de hoje em diante); `null` se não entendeu. */
+export function lerData(texto: string, now: Date): string | null {
+  const t = normalizarNome(texto).replace(/^(?:a|o|ate|proxima|proximo)\s+/u, '').replace(/-feira$/u, '').trim();
+  const hoje = dataDe(now);
+  const base = new Date(`${hoje}T12:00:00Z`);
+  const mais = (d: number) => new Date(base.getTime() + d * 86_400_000).toISOString().slice(0, 10);
+  if (t === 'hoje') return hoje;
+  if (t === 'amanha') return mais(1);
+  const sem = SEMANA.indexOf(t);
+  if (sem >= 0) return mais((sem - base.getUTCDay() + 7) % 7 || 7);
+  const m = /^(?:dia\s+)?(\d{1,2})(?:\/(\d{1,2}))?$/.exec(t);
+  if (!m) return null;
+  const dia = Number(m[1]);
+  const monta = (ano: number, mes: number) => {
+    const d = new Date(Date.UTC(ano, mes - 1, dia, 12));
+    return d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia ? d.toISOString().slice(0, 10) : null;
+  };
+  const [ano, mes] = hoje.split('-').map(Number);
+  let data = monta(ano, m[2] ? Number(m[2]) : mes);
+  if (data && data < hoje) data = m[2] ? monta(ano + 1, Number(m[2])) : mes === 12 ? monta(ano + 1, 1) : monta(ano, mes + 1);
+  return data;
+}
+
+const SIM = new Set([
+  'sim', 's', 'ss', 'pode', 'pode sim', 'sim pode', 'pode ser', 'ok', 'okay', 'blz', 'beleza', 'fechado', 'fechou', 'concordo', 'concordo sim', 'isso mesmo', 'confirmo', 'confirma', 'confirmado',
+  'claro', 'com certeza', 'uhum', 'aham', 'bora', 'de acordo', 'perfeito', 'positivo', 'ta bom', 'ta certo', 'certo', 'sim mensalidade', 'pode abrir', 'pode tirar', 'pode lembrar', 'sim pode tirar', '👍', '👍🏻', '👍🏼', '👍🏽', '👍🏾', '👍🏿', '✅',
+]);
+const NAO = new Set(['nao', 'n', 'nn', 'nao concordo', 'nao pode', 'nao precisa', 'deixa', 'deixa quieto', 'deixa pra la', 'cancela', 'cancelar', 'melhor nao', 'nao faz', 'nao faca', 'negativo', 'nao mensalidade', 'nao tira', '👎']);
+/** "Não por enquanto": não faz agora, e o robô pode perguntar de novo. */
+const DEPOIS = new Set(['agora nao', 'ainda nao', 'espera', 'espera um pouco', 'depois', 'mais tarde', 'amanha']);
+
+export type RespostaLida = { tipo: 'sim' | 'nao' | 'depois' } | { tipo: 'sim_menos' | 'sim_so'; nomes: string[] };
+
+/** A resposta a uma pergunta do robô: sim, não, "agora não", sim com exceções ("menos o João") ou só alguns ("só o João"); `null`: não é clara. */
+export function lerResposta(texto: string): RespostaLida | null {
+  const t = normalizarNome(texto).replace(/[.!,]+$/gu, '').replace(/\s*,\s*/gu, ' ').trim();
+  if (SIM.has(t)) return { tipo: 'sim' };
+  if (NAO.has(t)) return { tipo: 'nao' };
+  if (DEPOIS.has(t)) return { tipo: 'depois' };
+  const m = /^(.+?)[,\s]+(?:mas|menos|exceto|porem)\s+(.+)$/iu.exec(texto.trim().replace(/[.!]+$/u, ''));
+  if (!m || !SIM.has(normalizarNome(m[1]).replace(/,/g, ' ').trim())) return null;
+  // "mas só tira o João" / "mas tira só o João" / "mas só o João": só essas pessoas.
+  if (/(?:^|\s)(?:s[óo]|somente|apenas)(?:\s|$)/iu.test(m[2])) {
+    const so = m[2].replace(/(?:^|\s)(?:s[óo]|somente|apenas)(?=\s|$)/giu, ' ').trim();
+    // "só não tira o João" é uma exceção; qualquer outra negação junto fica sem entender.
+    const negado = /^(?:n[ãa]o|deixa|sem)\s/iu.test(so);
+    const nomesSo = lerNomes(so.replace(/^(?:(?:n[ãa]o|deixa|deixe|sem|tira|tirar|cobra|cobrar|lembra|lembrar)\s+)+/iu, ''));
+    return saoNomes(nomesSo) ? { tipo: negado ? 'sim_menos' : 'sim_so', nomes: nomesSo } : null;
+  }
+  // "mas tira o João" sem "não" nem "deixa" não diz se é exceção: melhor perguntar.
+  if (/^(?:tira|tirar|cobra|cobrar|lembra|lembrar)\s/iu.test(m[2])) return null;
+  const resto = m[2]
+    .replace(/^(?:(?:deixa|deixe|sem|n[ãa]o|tira|tirar|cobra|cobrar|lembra|lembrar|menos)\s+)+/iu, '')
+    .replace(/\s+(?:quiet[oa]s?|de fora|fora|em paz|por enquanto|de lado|pra l[áa])$/iu, '');
+  const nomes = lerNomes(resto);
+  return saoNomes(nomes) ? { tipo: 'sim_menos', nomes } : null;
+}
+
+/** O nome na resposta a "de quem é este comprovante?": "é do João", "foi o João", "João". `nenhum`: não é mensalidade. */
+export function lerDeQuem(texto: string): { nome: string } | 'nenhum' | null {
+  const t = normalizarNome(texto).replace(/[.!]+$/u, '').trim();
+  if (/^(?:ignora|ignore|de ninguem|ninguem|nao e (?:de )?mensalidade|nao e de mensalista|e diaria|nao)$/u.test(t)) return 'nenhum';
+  const m = /^((?:é|e|foi|esse é|esse e|eh)\s+)?(?:(?:d[eoa]|o|a)\s+)?(.+?)[.!]*$/iu.exec(texto.trim());
+  return m && saoNomes([m[2].trim()]) ? { nome: m[2].trim() } : null;
+}
+
+const MESES = ['janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+/** 'novembro' → 11; `undefined` se não é mês. */
+export const numeroDoMes = (t: string | undefined): number | undefined => {
+  const i = MESES.indexOf(normalizarNome(t ?? ''));
+  return i < 0 ? undefined : i + 1;
+};
+const MENS = '(?:a |o |da |de |do |na )?(?:mensalidades?|m[êe]s|mensal)(?: d[eo] (?<mes>\\p{L}+))?';
+
+/** Pedidos que só mostram: podem vir como pergunta. */
+const SO_MOSTRA = new Set<Pedido['tipo']>(['mensalistas', 'quem_falta', 'total', 'interessados', 'quanto', 'historico', 'ajuda']);
+
+/** A frase → pedido, ou `null` se não é claramente sobre mensalistas. Pergunta ("o Caio pagou?") nunca muda nada. */
+export function interpretarMensalistas(texto: string): Pedido | null {
+  // Mensagens juntadas ("João confirmado" e depois "Caio pagou") não são um comando só.
+  if (texto.trim().includes('\n')) return null;
+  const p = lerPedido(texto);
+  return p && texto.includes('?') && !SO_MOSTRA.has(p.tipo) ? null : p;
+}
+
+function lerPedido(texto: string): Pedido | null {
+  const bruto = texto.trim().replace(/\s+/g, ' ').replace(/[\s.!?]+$/u, '');
+  const n = normalizarNome(bruto);
+  if (!n || n.length > 200) return null;
+  const nomesDe = (s: string) => {
+    const l = lerNomes(s);
+    return saoNomes(l) ? l : null;
+  };
+  let m: RegExpExecArray | null;
+
+  if (/^ajuda (?:com |d[aeo]s? |n[ao]s? )?(?:os |as |a )?(?:mensalistas?|mensalidades?)$/u.test(n)) return { tipo: 'ajuda' };
+  if (/^(?:ver |mostra |mostrar |lista d[eo]s? |quem sao os |quais sao os )?(?:os )?mensalistas(?: do mes| desse mes| de \p{L}+)?$/u.test(n)) return { tipo: 'mensalistas' };
+  if (/^quem (?:ainda )?(?:falta|nao pagou|deve|ta devendo|esta devendo)(?: pagar)? (?:a |o |da |do )?(?:mensalidade|mes|mensal)(?: d[eo] \p{L}+)?$/u.test(n)) return { tipo: 'quem_falta' };
+  if (/^quem (?:ja )?pagou (?:a |o )?(?:mensalidade|mes)$/u.test(n) || n === 'quem falta pagar' || n === 'situacao da mensalidade' || n === 'mensalidade' || n === 'mensalidades') return { tipo: 'quem_falta' };
+  if (/^quanto (?:ja )?(?:entrou|recebeu|deu|arrecadou|arrecadamos|recebemos)(?: (?:de |da |com a )?mensalidades?)?(?: (?:n?este|n?esse|do|no) mes)?$/u.test(n)) return { tipo: 'total' };
+
+  if (/^(?:abre|abrir|abra|comeca|comecar|inicia|iniciar) a (?:cobranca da )?mensalidade(?: (?:de|do) .+)?$/u.test(n)) return { tipo: 'abrir' };
+  if (/^(?:lembra|lembre|lembrar|cobra|cobre|cobrar) (?:quem (?:ainda )?(?:falta|nao pagou|deve)|os que faltam)(?: (?:pagar )?(?:a |o )?(?:mensalidade|mes))?(?: no grupo)?$/u.test(n)) return { tipo: 'lembrar' };
+  if (/^(?:para|pare|parar) (?:de )?(?:cobrar|lembrar|com os lembretes|os lembretes) ?(?:a |da )?mensalidade$/u.test(n)) return { tipo: 'parar' };
+  if (/^(?:volta|volte|voltar) a (?:cobrar|lembrar) a mensalidade$/u.test(n)) return { tipo: 'voltar_lembretes' };
+  if (/^(?:tira|tire|tirar|remove|remover|remova) (?:todo mundo que |os que |quem )(?:ainda )?nao (?:pagou|pagaram)(?: (?:a |o )?(?:mensalidade|mes))?(?: d[oa]s? mensalistas?)?$/u.test(n)) return { tipo: 'tirar_devedores' };
+  if (/^(?:quem (?:quer|ta querendo|pediu pra) (?:ser|virar) mensalista|interessados(?: em ser mensalistas?)?|fila de mensalistas?)$/u.test(n)) return { tipo: 'interessados' };
+  if (/^quanto (?:.+ )?(?:paga|fica|custa|sai|pagaria)(?: .+)? (?:pra|para) (?:entrar|virar mensalista|ser mensalista)(?: agora| hoje)?$/u.test(n)) return { tipo: 'quanto' };
+  if (/^(?:desfaz|desfaca|desfazer) (?:a |o |isso d[ao] )?(?:ultima (?:mudanca )?(?:d[ao]s? )?)?(?:mensalidade|mensalistas?)$/u.test(n)) return { tipo: 'desfazer' };
+
+  if ((m = /^(?:a )?mensalidade (?:custa|[ée]|vale|vai ser|passa a ser|agora [ée])(?: de)? (.+)$/iu.exec(bruto)) && /\d/.test(m[1])) return { tipo: 'valor', valor: m[1].trim() };
+  if ((m = /^o valor da mensalidade (?:[ée]|vai ser)(?: de)? (.+)$/iu.exec(bruto)) && /\d/.test(m[1])) return { tipo: 'valor', valor: m[1].trim() };
+  if ((m = /^quem recebe (?:o pix )?(?:da mensalidade )?[ée] (?:o |a )?(.+)$/iu.exec(bruto))) return { tipo: 'recebedor', nome: m[1].trim() };
+  if ((m = /^hist[óo]rico (?:d[eoa] )?(.+)$/iu.exec(bruto)) && saoNomes([m[1].trim()])) return { tipo: 'historico', nome: m[1].trim() };
+
+  if ((m = /^(?:troca|troque|trocar) (.+?) (?:por|pelo|pela) (.+?) n?[oa]s mensalistas$/iu.exec(bruto))) {
+    const [sai] = nomesDe(m[1]) ?? [];
+    const [entra] = nomesDe(m[2]) ?? [];
+    if (sai && entra) return { tipo: 'trocar', sai, entra };
+  }
+  if ((m = /^(?:tira|tire|tirar|remove|remover|remova) (.+?) (?:d[aeo]s? )(?:lista d[eo]s? )?mensalistas?$/iu.exec(bruto))) {
+    const nomes = nomesDe(m[1]);
+    if (nomes) return { tipo: 'tirar', nomes };
+  }
+  if ((m = /^(?:bota|bote|botar|p[õo]e|coloca|coloque|colocar|adiciona|adicione|adicionar|p[ôo]r) (.+?) (?:de|como|n[oa]s?|na lista de|entre os) (?:lista d[eo]s? )?mensalistas?$/iu.exec(bruto))) {
+    const nomes = nomesDe(m[1]);
+    if (nomes) return { tipo: 'botar', nomes };
+  }
+  if ((m = /^(.+?) n[ãa]o quer(?:em)? mais (?:ser|virar) mensalistas?$/iu.exec(bruto))) {
+    const [nome] = nomesDe(m[1]) ?? [];
+    if (nome) return { tipo: 'nao_quer', nome };
+  }
+  if ((m = /^(.+?) quer(?:em)? (?:ser|virar) mensalistas?$/iu.exec(bruto))) {
+    const [nome] = nomesDe(m[1]) ?? [];
+    if (nome) return { tipo: 'quer', nome };
+  }
+  if ((m = /^n[ãa]o (?:cobra|cobre|cobrar|lembra|lembre) (.+?) at[ée] (.+)$/iu.exec(bruto))) {
+    const nomes = nomesDe(m[1]);
+    if (nomes) return { tipo: 'pausar', nomes, ate: m[2].trim() };
+  }
+  if ((m = new RegExp(`^(?:dispensa|dispense|dispensar) (.+?)(?: (?:d?este|d?esse|n?este|n?esse|do|no) m[êe]s| ${MENS}(?: d?este m[êe]s)?)$`, 'iu').exec(bruto))) {
+    const nomes = nomesDe(m[1]);
+    if (nomes) return { tipo: 'dispensa', nomes };
+  }
+  if ((m = new RegExp(`^(.+?) (?:ainda )?n[ãa]o (?:pagou|pagaram)(?<certo> ${MENS})?$`, 'iu').exec(bruto))) {
+    const nomes = nomesDe(m[1]);
+    if (nomes) return { tipo: 'nao_pagou', nomes, certo: !!m.groups?.certo, ...(m.groups?.mes ? { mes: numeroDoMes(m.groups.mes) ?? 0 } : {}) };
+  }
+  if ((m = new RegExp(`^(.+?) (?:j[áa] )?(?:pagou|pagaram)(?<certo> ${MENS})?$`, 'iu').exec(bruto))) {
+    const nomes = nomesDe(m[1]);
+    if (nomes) return { tipo: 'pagou', nomes, certo: !!m.groups?.certo, ...(m.groups?.mes ? { mes: numeroDoMes(m.groups.mes) ?? 0 } : {}) };
+  }
+  return null;
+}
+
+/** No grupo, depois da marcação: "quero ser mensalista". */
+export function querSerMensalista(texto: string): boolean {
+  return /^(?:eu )?(?:quero|queria|gostaria de|posso) (?:ser|virar) mensalista(?: tambem| tbm)?(?: (?:esse|este|do|no) mes)?$/u.test(normalizarNome(texto).replace(/[\s.,;:!?]+$/u, '').trim());
+}
+
+/** Todos os comandos, para quem cuida dos mensalistas ("ajuda mensalistas"). */
+export const TEXTO_AJUDA_MENSALISTAS = [
+  '🤖 Mensalistas, tudo aqui no privado. ✋ = eu mostro o que vou fazer e espero o *sim*',
+  '',
+  '👀 *Ver*',
+  '• mensalistas',
+  '• quem falta pagar o mês',
+  '• quanto entrou este mês',
+  '• histórico do Caio',
+  '',
+  '💰 *Pagamento*',
+  '• Caio pagou a mensalidade',
+  '• Caio e João pagaram a mensalidade',
+  '• Caio não pagou ✋',
+  '• dispensa o Caio este mês ✋',
+  '',
+  '📣 *Cobrança*',
+  '• a mensalidade custa 44',
+  '• abre a mensalidade de dezembro ✋',
+  '• lembra quem falta ✋',
+  '• não cobra o Caio até sexta',
+  '• para de cobrar a mensalidade',
+  '• volta a cobrar a mensalidade',
+  '',
+  '📋 *Lista*',
+  '• bota o Caio de mensalista ✋',
+  '• tira o Caio dos mensalistas ✋',
+  '• troca o Caio pelo João nos mensalistas ✋',
+  '• tira quem não pagou ✋',
+  '',
+  '🎟️ *Interessados*',
+  '• o João quer ser mensalista',
+  '• quem quer ser mensalista',
+  '• quanto o João paga pra entrar agora',
+  '',
+  '↩️ desfaz a mensalidade ✋',
+].join('\n');
+
+/** Legenda de um comprovante encaminhado: nenhuma, ou só o nome de quem pagou. */
+export function legendaEhNome(texto: string): boolean {
+  const t = texto.trim();
+  if (!t) return true;
+  return interpretarMensalistas(t) === null && lerResposta(t) === null && t.split(/\s+/).length <= 4 && typeof lerDeQuem(t) === 'object' && lerDeQuem(t) !== null;
+}

@@ -7,6 +7,14 @@ Como escrever: uma seção por dia (`## AAAA-MM-DD`), a mais nova em cima, uma l
 começando com `- `. Diga o que a pessoa passa a ver ou a poder fazer. Mudança que ninguém percebe
 (arrumação interna, teste) não entra.
 
+## 2026-11-30
+
+- O robô agora cuida dos mensalistas: abre a mensalidade, lembra quem falta e reconhece o comprovante. Mande ajuda mensalistas no privado.
+- Ele conta a vocês dois quem já pagou e quem falta, e pergunta antes de abrir, cobrar ou tirar alguém.
+- Quem não pagou só sai da lista de mensalistas com o sim de um dos dois, e dá para desfazer.
+- Quem não pagou e jogou a primeira pelada do mês entra na cobrança de diarista.
+- Quem quiser vaga de mensalista marca o robô no grupo e escreve quero ser mensalista.
+
 ## 2026-11-26
 
 - Todo dia, entre 12h e 20h, o robô lembra no grupo quem ainda não pagou o Pix, até todos pagarem.
