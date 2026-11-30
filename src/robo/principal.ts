@@ -35,6 +35,7 @@ import { anuncioDeGuardado, anuncioParaGuardar, deGuardada, ehAdmin, importarTim
 import { PedidosDoPrivado } from './juntar';
 import { Mensalistas, type Gestor } from './mensalistas';
 import { decidirComprovante } from './mensalistas-comprovante';
+import { apelidoDoEnv, chamouPeloApelido } from './chamado';
 import { legendaEhNome } from './mensalistas-comandos';
 import { acharJogador } from '@/domain/nome';
 import { rotinaDosMensalistas } from './mensalistas-rotina';
@@ -1108,9 +1109,16 @@ async function laco(): Promise<void> {
     await rotinaDosMensalistas(now, { db, m: conversaMensalistas, log });
   };
 
-  const aoReceber = (m: MensagemRecebida) => {
+  const apelidoDoRobo = apelidoDoEnv(process.env);
+  const aoReceber = (recebida: MensagemRecebida) => {
+    let m = recebida;
     // O ouvido do caderno: tudo o que o grupo escreve, com ou sem marcação. O robô só guarda; não responde por isso.
     if (cadernoLigado && !m.privado && m.grupoId === grupoId && m.texto.trim()) ouvir(pastaDoOuvido, { quando: m.quando, quem: m.remetenteNome, texto: m.texto });
+    // Chamado pelo apelido no grupo da pelada ("Bald, me confirma"): vale como marcação. Foto fica de fora: pode ser comprovante.
+    if (!m.privado && !m.midia && !m.mencionaORobo && m.grupoId === grupoId) {
+      const pedido = chamouPeloApelido(m.texto, apelidoDoRobo);
+      if (pedido !== null) m = { ...m, texto: pedido, mencionaORobo: true };
+    }
     // Foto ou PDF no grupo (sem marcar o robô): pode ser comprovante de Pix.
     const grupoDoPix = m.grupoId === grupoId || (grupoDeTesteDoPix !== null && m.grupoId === grupoDeTesteDoPix);
     if (m.midia && !m.privado && grupoDoPix && !m.mencionaORobo && !m.respondeAoRobo) {
