@@ -208,7 +208,7 @@ export function respostaFila(estado: EstadoDaSemana): string {
 }
 
 export const TEXTO_AJUDA = [
-  '🤖 Oi! Me marque com um comando:',
+  '🤖 Oi! Comece a mensagem com Bald (ou me marque), por exemplo: Bald, lista',
   '📋 lista — a lista completa da semana',
   '⏳ falta confirmar — quem ainda não confirmou',
   '📝 fila — quem está na fila',
@@ -251,4 +251,4 @@ export const TEXTO_AJUDA_PRIVADO = [
 export const TEXTO_AJUDA_PRIVADO_IA = '💬 Ou fale normal, por exemplo: "muda a nota do Caio pra 3", "sorteia em 3 times", "pode confirmar os times".';
 
 /** Com as perguntas livres ligadas, o `ajuda` lembra delas. */
-export const TEXTO_AJUDA_PERGUNTA = '💬 Ou fale normal, por exemplo: @robô o João está na lista? (resenha também vale 😄)';
+export const TEXTO_AJUDA_PERGUNTA = '💬 Ou fale normal, por exemplo: Bald, o João está na lista? (resenha também vale 😄)';
