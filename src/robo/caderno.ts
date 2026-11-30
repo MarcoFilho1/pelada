@@ -1,6 +1,6 @@
 // O caderno da resenha: o que o robô vai aprendendo do grupo, para a personalidade dele não ser
 // sempre a mesma. Durante o dia ele ouve o grupo (sem responder ao que não o marca); à noite a IA
-// lê o dia e propõe poucas linhas novas; de manhã o dono recebe "aprendi isso ontem" e pode vetar.
+// lê o dia e propõe poucas linhas novas; às 21h30 o dono recebe o que ele aprendeu e pode vetar.
 // As linhas só passam a valer depois que esse aviso chegou ao dono.
 //
 // O caderno é tempero, nunca regra: ele entra na mensagem do usuário, depois das instruções fixas,
@@ -87,13 +87,25 @@ export function citaORobo(texto: string): boolean {
   return /(^|[^\p{L}])(robo|robozinho|bot)([^\p{L}]|$)/u.test(semAcento(texto));
 }
 
+/** A hora em que o dia do caderno fecha: o dono recebe o que o robô aprendeu antes do silêncio da noite. */
+export const FECHA_HORA = 21;
+export const FECHA_MINUTO = 30;
+
+const fechou = (quando: Date) => {
+  const local = new Date(quando.getTime() + OFFSET_RECIFE_MS);
+  return local.getUTCHours() * 60 + local.getUTCMinutes() >= FECHA_HORA * 60 + FECHA_MINUTO;
+};
+
+/** O dia do caderno em que a fala entra: depois das 21h30, o de amanhã. */
+export const diaDoOuvido = (quando: Date) => dataDe(fechou(quando) ? new Date(quando.getTime() + DIA_MS) : quando);
+
 /** Guarda a fala no arquivo do dia (de Recife). Nunca lança: ouvir não pode atrapalhar o robô. */
 export function ouvir(pasta: string, m: { quando: Date; quem: string | null; texto: string }): void {
   try {
     const texto = m.texto.trim().replace(/\s+/g, ' ').slice(0, MAX_LETRAS_DA_FALA);
     if (!texto) return;
     mkdirSync(pasta, { recursive: true, mode: 0o700 });
-    const arquivo = join(pasta, `${dataDe(m.quando)}.jsonl`);
+    const arquivo = join(pasta, `${diaDoOuvido(m.quando)}.jsonl`);
     if (existsSync(arquivo) && statSync(arquivo).size > MAX_BYTES_DO_DIA) return;
     const fala: FalaDoGrupo = { quando: m.quando.toISOString(), quem: (m.quem ?? 'alguém').slice(0, 40), texto, cita: citaORobo(texto) };
     appendFileSync(arquivo, `${JSON.stringify(fala)}\n`, { mode: 0o600 });
@@ -106,7 +118,7 @@ const NOME_DE_DIA = /^(\d{4}-\d{2}-\d{2})\.jsonl$/;
 
 /**
  * Os dias prontos para a IA ler, do mais velho para o mais novo: os dias que já acabaram e o de
- * hoje depois das 23:30 (quando o grupo sossega). Dia com mais de 3 dias que ninguém leu é apagado
+ * hoje depois das 21h30 (o que vier depois entra no dia seguinte). Dia com mais de 3 dias que ninguém leu é apagado
  * aqui mesmo: as falas do grupo não ficam guardadas.
  */
 export function diasParaLer(pasta: string, agora: Date, lido: string | null): string[] {
@@ -117,8 +129,7 @@ export function diasParaLer(pasta: string, agora: Date, lido: string | null): st
     return [];
   }
   const hoje = dataDe(agora);
-  const local = new Date(agora.getTime() + OFFSET_RECIFE_MS);
-  const fechouHoje = local.getUTCHours() === 23 && local.getUTCMinutes() >= 30;
+  const fechouHoje = fechou(agora);
   const velho = dataDe(new Date(agora.getTime() - 3 * DIA_MS));
   const prontos: string[] = [];
   for (const n of nomes.sort()) {
@@ -285,17 +296,22 @@ export function comSemente(c: Caderno, dia: string, bruto: unknown): Caderno {
   return { ...c, pendente: { dia, novas: [...antes.novas, ...novas].slice(-MAX_NOVAS_POR_DIA * 2), tirar: antes.tirar } };
 }
 
-/** O aviso da manhã ao dono: o que entra, o que sai e como vetar. Null: nada pendente. */
-export function textoDoAnuncio(c: Caderno): string | null {
+/** O aviso da noite ao dono, em mensagens curtas: o que entra, o que sai e como vetar. Null: nada pendente. */
+export function partesDoAnuncio(c: Caderno, hoje: string): string[] | null {
   const p = c.pendente;
   if (!p) return null;
   const saem = c.notas.filter((n) => p.tirar.includes(n.id));
   if (!p.novas.length && !saem.length) return null;
-  const linhas = ['📓 *Caderno da resenha*'];
-  if (p.novas.length) linhas.push('', 'Aprendi com o grupo:', ...p.novas.map((t, i) => `${i + 1}. ${t}`));
-  if (saem.length) linhas.push('', 'Vou esquecer (ficou velho):', ...saem.map((n) => `• ${n.texto}`));
-  if (p.novas.length) linhas.push('', 'Já estou usando. Para vetar, mande *caderno tira 2* (ou *caderno tira tudo*). Para ver tudo o que eu sei, mande *caderno*.');
-  return linhas.join('\n');
+  const n = p.novas.length;
+  const ontem = dataDe(new Date(new Date(`${hoje}T12:00:00-03:00`).getTime() - DIA_MS));
+  const quando = p.dia === hoje ? 'hoje' : p.dia === ontem ? 'de ontem' : 'desses dias';
+  const partes: string[] = [];
+  if (n) partes.push(`Fiquei de olho na resenha ${quando} e guardei ${n === 1 ? 'uma coisa' : `${n} coisas`}`, ...p.novas.map((t, i) => (n === 1 ? t : `${i + 1}. ${t}`)));
+  if (saem.length === 1) partes.push(`Essa aqui ficou velha, vou esquecer: ${saem[0].texto}`);
+  else if (saem.length) partes.push(`E ${saem.length} ficaram velhas, vou esquecer`, ...saem.map((x) => x.texto));
+  if (n === 1) partes.push('Se não prestar, me manda *caderno tira 1*');
+  else if (n) partes.push('Se alguma não prestar, me manda *caderno tira 2*');
+  return partes;
 }
 
 /** O aviso chegou ao dono: a proposta passa a valer. As novas ficam numeradas para o veto. Pura. */
@@ -333,17 +349,17 @@ export function lerComandoDoCaderno(texto: string): ComandoDoCaderno | null {
 /** Faz o que o dono mandou e devolve o caderno novo e a resposta. Pura. */
 export function obedecer(c: Caderno, cmd: ComandoDoCaderno): { caderno: Caderno; resposta: string } {
   if (cmd.tipo === 'ver') {
-    if (!c.notas.length) return { caderno: { ...c, numeradas: [] }, resposta: '📓 Meu caderno da resenha está vazio. Toda manhã eu conto o que aprendi com o grupo no dia anterior.' };
+    if (!c.notas.length) return { caderno: { ...c, numeradas: [] }, resposta: 'Ainda não guardei nada da resenha. Toda noite eu te conto o que aprendi com o pessoal' };
     return {
       caderno: { ...c, numeradas: c.notas.map((n) => n.id) },
-      resposta: ['📓 *Caderno da resenha*', '', ...c.notas.map((n, i) => `${i + 1}. ${n.texto}`), '', 'Para apagar uma linha, mande *caderno tira 2*.'].join('\n'),
+      resposta: ['Isso é o que eu sei da resenha:', '', ...c.notas.map((n, i) => `${i + 1}. ${n.texto}`), '', 'Pra eu esquecer uma, me manda *caderno tira 2*'].join('\n'),
     };
   }
-  if (!c.numeradas.length) return { caderno: c, resposta: '📓 Mande *caderno* primeiro, para eu numerar as linhas.' };
+  if (!c.numeradas.length) return { caderno: c, resposta: 'Me manda *caderno* primeiro, que aí eu numero tudo' };
   const ids = cmd.tipo === 'tudo' ? c.numeradas : cmd.numeros.map((n) => c.numeradas[n - 1]).filter((id): id is number => id !== undefined);
   const saem = c.notas.filter((n) => ids.includes(n.id));
-  if (!saem.length) return { caderno: c, resposta: `📓 Não achei essa linha. A lista tem ${c.numeradas.length} ${c.numeradas.length === 1 ? 'linha' : 'linhas'}; mande *caderno* para ver.` };
+  if (!saem.length) return { caderno: c, resposta: `Não achei essa. Tenho ${c.numeradas.length} na lista, manda *caderno* pra ver` };
   // Os números continuam valendo para as linhas que ficaram ("tira 1" e depois "tira 3").
   const caderno = { ...c, notas: c.notas.filter((n) => !ids.includes(n.id)) };
-  return { caderno, resposta: ['🗑️ Esqueci:', ...saem.map((n) => `• ${n.texto}`)].join('\n') };
+  return { caderno, resposta: saem.length === 1 ? `Beleza, esqueci: ${saem[0].texto}` : ['Beleza, esqueci essas:', ...saem.map((n) => `• ${n.texto}`)].join('\n') };
 }

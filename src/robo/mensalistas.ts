@@ -3,24 +3,25 @@
 import type { DB } from '@/db/client';
 import { lerValor, mesDaVez, mesDeEntrada, mesSeguinte, primeiraQuarta, reais } from '@/domain/mensalidade';
 import { acharJogador, normalizarNome, sugerirNome } from '@/domain/nome';
-import { dataDe, diaMes, inicioJogo, MAX_MENSALISTAS, nomeDoMes } from '@/domain/tempo';
+import { dataDe, diaMes, inicioJogo, MAX_MENSALISTAS, nomeDoMes, prazoMensalista, proximaQuarta } from '@/domain/tempo';
 import { listarJogadores } from '@/server/jogadores';
 import * as M from '@/server/mensalidades';
 import { idDaPeladaDaData } from '@/server/pelada';
 import { juntarNomes } from './foto';
-import { interpretarMensalistas, lerData, lerDeQuem, lerResposta, AJUDA_MENSALISTAS, type Pedido, type RespostaLida } from './mensalistas-comandos';
+import { interpretarMensalistas, lerData, lerDeQuem, lerResposta, lerRespostaDaLista, naoEntendeu, querOsComandos, AJUDA_MENSALISTAS, COMO_FUNCIONA, UM_EXEMPLO, type Pedido, type RespostaLida } from './mensalistas-comandos';
 
 type Pessoa = { jogadorId: number; nome: string };
 
 /** O que o robô vai fazer quando vier o "sim" (guardado no banco, já com os ids). */
 export type Acao =
   | { acao: 'abrir'; mes: string; fora: Pessoa[] }
-  | { acao: 'lembrar'; mes: string }
+  | { acao: 'lembrar' | 'divulgar'; mes: string }
   | { acao: 'lembrete_marcado'; mes: string; dia: string; hora: number }
   | { acao: 'pagou' | 'nao_pagou' | 'dispensa' | 'botar'; mes: string; pessoas: Pessoa[] }
   | { acao: 'tirar'; mes: string; pessoas: Pessoa[]; porNaoPagar: boolean }
   | { acao: 'trocar'; mes: string; sai: Pessoa; entra: Pessoa }
   | { acao: 'comandos' }
+  | { acao: 'lista'; mes: string; quarta: string }
   | { acao: 'desfazer'; id: number }
   | { acao: 'de_quem'; mes: string; comprovante: number };
 
@@ -33,6 +34,8 @@ export type Dependencias = {
   db: DB;
   /** Quantos cuidam dos mensalistas (as posições 0..n-1). */
   gestores: number;
+  /** Qual deles é o dono da pelada (quem decide se a lista sai); sem dizer, o último. */
+  dono?: number;
   pixChave: string | null;
   /** Manda no grupo, em mensagens curtas (lança se não saiu). */
   enviarGrupo: (partes: string[]) => Promise<void>;
@@ -73,6 +76,17 @@ export function partesDaSituacao(m: M.MesAberto): string[] {
   return partes;
 }
 
+/** Os mensalistas do mês no grupo: quem é, quem já pagou, o prazo e o Pix. */
+export function partesDaDivulgacao(m: M.MesAberto, chave: string | null, now: Date): string[] {
+  const pg = pagos(m);
+  const dv = devedores(m);
+  const prazo = dataDe(now) <= m.vencimento ? `Vai até ${diaDoVencimento(m)}` : `Venceu dia ${diaMes(m.vencimento)}`;
+  const partes = [`Os mensalistas de ${mesCurto(m.mes)} são ${nomes([...dv, ...pg].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')))}`];
+  if (pg.length) partes.push(`Já ${plural(pg.length, 'pagou', 'pagaram')} ${nomes(pg)}`);
+  if (dv.length) partes.push(`${prazo}, ${reais(m.valorCentavos)}${chave ? ` no Pix ${chave}` : ''}`, 'Quando pagar, manda o comprovante aqui');
+  return partes;
+}
+
 export function partesDaAbertura(m: M.MesAberto, chave: string | null): string[] {
   return [
     `Pessoal, abriu a mensalidade de ${mesCurto(m.mes)}, ${reais(m.valorCentavos)}`,
@@ -96,12 +110,25 @@ export function partesDoLembrete(m: M.MesAberto, faltam: Pessoa[], chave: string
 }
 
 export const APRESENTACAO = [
-  'Fala, tudo certo?',
-  'Agora eu também cuido dos mensalistas',
-  'Aviso quem já pagou e quem falta, lembro o pessoal no grupo e leio os comprovantes',
-  'Só tiro alguém da lista se um de vocês disser que sim, e dá pra desfazer',
+  'Fala, tudo certo? Tô de volta',
+  'Aprendi umas coisas novas, te conto rapidinho',
+  'No grupo nem precisa mais me marcar, é só começar com Bald ou Baldinho',
+  'E agora eu cuido dos mensalistas',
+  'Aviso quem pagou e quem falta, lembro o pessoal no grupo e leio os comprovantes',
+  'Quem não pagar e jogar a primeira do mês entra como diarista',
+  'Não tiro ninguém da lista sem o sim de um de vocês, e dá pra desfazer',
   'Quer que eu te mande os comandos?',
 ];
+
+/** A apresentação já conta as novidades até este dia (as seções do NOVIDADES.md). */
+export const DIA_DA_APRESENTACAO = '2026-11-30';
+
+/** O que mudou numa atualização: até 5 mensagens curtas. */
+export function partesDasNovidades(linhas: string[]): string[] {
+  const soltas = linhas.map((l) => l.trim().replace(/\.$/, '')).filter(Boolean);
+  const cabe = soltas.length <= 4 ? soltas : [...soltas.slice(0, 3), 'O resto tá no app, em Ajustes'];
+  return cabe.length ? ['Me atualizei, te conto o que mudou', ...cabe] : [];
+}
 
 export const TEXTO_SO_GESTOR = '🔐 Só quem cuida dos mensalistas mexe nisso.';
 export const TEXTO_PERGUNTE_DE_NOVO = '🤔 Não entendi se é sim ou não. Responde *sim* ou *não*?';
@@ -111,6 +138,8 @@ const naoAchei = (texto: string, candidatos: Pessoa[]) => {
   return s ? `🤔 Não achei "${texto}". Você quis dizer ${s.nome}?` : `🤔 Não achei "${texto}".`;
 };
 
+export type Novidades = { dia: string; linhas: string[] };
+
 export class Mensalistas {
   /** Quem fez a última mudança por aqui (o "desfaz" sozinho vale para ela até mexerem na lista da semana). */
   private desfazDe = new Set<number>();
@@ -118,6 +147,9 @@ export class Mensalistas {
   /** Quantas perguntas já fiz a cada um, e a quem a última coisa que eu disse foi uma pergunta minha. */
   private perguntas = new Map<number, number>();
   private ultimaFoiPergunta = new Set<number>();
+
+  /** Quando expliquei os comandos a cada um (para quem responde que não entendeu). */
+  private explicou = new Map<number, number>();
 
   constructor(private readonly d: Dependencias) {}
 
@@ -151,7 +183,25 @@ export class Mensalistas {
   /** Mensagem no privado de quem cuida: as partes da resposta, ou `null` se não é sobre mensalistas. */
   async tratar(texto: string, g: Gestor, now: Date, op: { temTimes?: boolean } = {}): Promise<string[] | null> {
     const p = await this.perguntaAberta(g.indice, now);
-    if (p) {
+    // Pedindo "os comandos" com todas as letras, vale mesmo depois de outro assunto.
+    if (p?.acao.acao === 'comandos' && querOsComandos(texto) && (/comandos/iu.test(texto) || (this.ultimaFoiPergunta.has(g.indice) && !op.temTimes))) {
+      return this.responder(p, { tipo: 'sim' }, g, now);
+    }
+    if (p?.acao.acao === 'lista') {
+      const r = lerRespostaDaLista(texto);
+      const daLista = /lista/iu.test(texto);
+      if (r && (this.ultimaFoiPergunta.has(g.indice) || daLista) && !(op.temTimes && !daLista) && !interpretarMensalistas(texto)) return this.decidirLista(p.acao.mes, p.acao.quarta, r, g, now);
+      if (!r && this.ultimaFoiPergunta.has(g.indice) && lerResposta(texto)?.tipo === 'sim') {
+        this.marcarPergunta(g.indice);
+        return ['Sim pra qual? Solto a lista *agora* ou *espero*?'];
+      }
+    }
+    const explicadoHa = now.getTime() - (this.explicou.get(g.indice) ?? 0);
+    if (explicadoHa < 30 * 60_000 && naoEntendeu(texto) && !interpretarMensalistas(texto)) {
+      this.explicou.delete(g.indice);
+      return UM_EXEMPLO;
+    }
+    if (p && p.acao.acao !== 'lista') {
       const t = normalizarNome(texto).replace(/[.!]+$/u, '').trim();
       const explicito = /^(?:sim|nao) mensalidade$/.test(t);
       const daVez = this.ultimaFoiPergunta.has(g.indice);
@@ -204,6 +254,7 @@ export class Mensalistas {
     const p = await this.perguntaAberta(g.indice, now);
     if (!p) return ['Não tenho nenhuma pergunta de mensalidade esperando você'];
     if (p.acao.acao === 'de_quem') return ['Me diz só o nome: de quem é o comprovante?'];
+    if (p.acao.acao === 'lista') return ['Me diz só: solto a lista *agora* ou *espero*?'];
     if (resposta === 'nao') return this.responder(p, { tipo: 'nao' }, g, now);
     if (op.exceto?.length && op.somente?.length) return [TEXTO_PERGUNTE_DE_NOVO];
     const r: RespostaLida = op.somente?.length ? { tipo: 'sim_so', nomes: op.somente } : op.exceto?.length ? { tipo: 'sim_menos', nomes: op.exceto } : { tipo: 'sim' };
@@ -264,7 +315,15 @@ export class Mensalistas {
 
     switch (pedido.tipo) {
       case 'ajuda':
+        this.explicou.set(g.indice, now.getTime());
         return AJUDA_MENSALISTAS;
+      case 'solta_lista':
+      case 'segura_lista':
+        if (proximaQuarta(now) !== primeiraQuarta(mes) || aberto) return ['A lista de quarta já tá liberada, eu só seguro na primeira semana do mês, antes de abrir a mensalidade'];
+        return this.decidirLista(mes, primeiraQuarta(mes), pedido.tipo === 'solta_lista' ? 'solta' : 'segura', g, now);
+      case 'explica':
+        this.explicou.set(g.indice, now.getTime());
+        return COMO_FUNCIONA;
       case 'mensalistas': {
         if (aberto) return partesDaSituacao(aberto);
         const l = await M.nomesDosMensalistas(db, mes);
@@ -281,12 +340,26 @@ export class Mensalistas {
         const v = lerValor(pedido.valor);
         if (v === null) return ['🤔 Não entendi o valor. Manda assim: *a mensalidade custa 44*'];
         await M.definirValor(db, v, now);
+        // Falta só abrir: já pergunta, em vez de deixar a pessoa adivinhar o próximo passo.
+        if (!aberto && mesDeEntrada(now) === mes && (await M.listaParaAbrir(db, mes)).mensalistas.length) return [`Anotei, ${reais(v)} por mês`, ...(await this.confirmar({ acao: 'abrir', mes, fora: [] }, g, now))];
         return [`✅ Mensalidade em ${reais(v)}${aberto ? `. ${mesCurto(mes)} já estava aberto e continua em ${reais(aberto.valorCentavos)}` : ''}`];
       }
       case 'recebedor': {
         const ok = await M.definirRecebedor(db, pedido.nome.slice(0, 80), now);
         return ok ? [`✅ Só aceito comprovante de mensalidade com ${pedido.nome} recebendo`] : ['🤔 Primeiro me diz o valor. Manda assim: *a mensalidade custa 44*'];
       }
+      case 'organizar': {
+        if (aberto) return [`A mensalidade de ${mesCurto(mes)} já tá aberta`, ...partesDaSituacao(aberto)];
+        const l = await M.nomesDosMensalistas(db, mes);
+        if (!l.length) return [`${mesCurto(mes)} ainda não tem mensalista`, 'Me diz quem entra, tipo *bota o Caio e o João de mensalista*'];
+        const partes = [`Bora. Usando a lista de agora, os mensalistas de ${mesCurto(mes)} são ${l.length}: ${nomes(l)}`, 'Se alguém sai ou entra, me fala: *tira o Caio dos mensalistas* ou *bota o João de mensalista*'];
+        if (!(await M.lerConfig(db))) return [...partes, 'Só falta o valor, manda *a mensalidade custa 44*'];
+        await this.confirmar({ acao: 'abrir', mes, fora: [] }, g, now);
+        return [...partes, 'Se tá certo assim, posso abrir a cobrança e avisar no grupo com o Pix?'];
+      }
+      case 'divulgar':
+        // Sem a cobrança aberta, divulgar é abrir (que avisa no grupo com nomes, prazo e Pix).
+        return this.confirmar({ acao: aberto ? 'divulgar' : 'abrir', mes, ...(aberto ? {} : { fora: [] }) } as Acao, g, now);
       case 'abrir': {
         if (aberto) return [`A mensalidade de ${mesCurto(mes)} já está aberta`, ...partesDaSituacao(aberto)];
         return this.confirmar({ acao: 'abrir', mes, fora: [] }, g, now);
@@ -483,8 +556,10 @@ export class Mensalistas {
         const { mensalistas, novos } = await M.listaParaAbrir(db, a.mes);
         const l = [...mensalistas, ...(now < inicioJogo(primeiraQuarta(a.mes)) ? novos : [])].filter((m) => !a.fora.some((f) => f.jogadorId === m.jogadorId));
         if (!l.length) throw new M.ErroMensalidade('Não tem nenhum mensalista para cobrar neste mês');
-        return `Vou abrir a mensalidade de ${mesCurto(a.mes)} por ${reais(c.valorCentavos)} e avisar no grupo. São ${l.length}: ${nomes(l)}`;
+        return `Vou abrir a mensalidade de ${mesCurto(a.mes)} por ${reais(c.valorCentavos)} e avisar no grupo, com o prazo${this.d.pixChave ? ' e o Pix' : ''}. São ${l.length}: ${nomes(l)}`;
       }
+      case 'divulgar':
+        return `Vou mandar no grupo os mensalistas de ${mesCurto(a.mes)}, quem já pagou, quem falta, o prazo${this.d.pixChave ? ' e o Pix' : ''}. A lista de presença de quarta eu não mando agora`;
       case 'lembrar': {
         const m = await M.lerMes(db, a.mes);
         return `Vou lembrar no grupo: ${m ? nomes(cobraveis(m, now)) : ''}`;
@@ -580,7 +655,7 @@ export class Mensalistas {
     const op = (descricao: string) => ({ quem: g.nome, descricao, now });
     const feito = async (texto: string, extra: string[] = [], aoOutro = texto) => {
       this.d.log(`mensalistas: ${a.acao} por ${g.nome}`);
-      if (a.acao !== 'lembrar' && a.acao !== 'lembrete_marcado' && a.acao !== 'abrir') this.desfazDe.add(g.indice);
+      if (a.acao !== 'lembrar' && a.acao !== 'divulgar' && a.acao !== 'lembrete_marcado' && a.acao !== 'abrir') this.desfazDe.add(g.indice);
       await this.contarAoOutro(g, [`${g.nome}: ${aoOutro}`]);
       return [texto, ...extra];
     };
@@ -590,6 +665,11 @@ export class Mensalistas {
         if (r.jaAberta) return [`A mensalidade de ${mesCurto(a.mes)} já estava aberta`];
         const saiu = await this.avisarAbertura(a.mes, now);
         return feito(`✅ Abri a mensalidade de ${mesCurto(a.mes)}`, [saiu ? 'Já avisei no grupo' : 'O aviso no grupo sai assim que der']);
+      }
+      case 'divulgar': {
+        const m = await M.lerMes(db, a.mes);
+        if (!m) return [`A mensalidade de ${mesCurto(a.mes)} ainda não foi aberta`];
+        return (await this.tentarGrupo(partesDaDivulgacao(m, this.d.pixChave, now))) ? feito('Mandei lá no grupo', [], 'mandou os mensalistas no grupo') : ['Não consegui mandar no grupo agora. Entre 22h e 8h eu não começo conversa'];
       }
       case 'lembrar': {
         const ok = await this.lembrarNoGrupo(a.mes, now);
@@ -630,8 +710,11 @@ export class Mensalistas {
         await M.trocarParaODepois(db, a.mes, a.sai.jogadorId, a.entra.jogadorId, d);
         return feito(`🔁 Saiu ${a.sai.nome}, e ${a.entra.nome} entra em ${mesCurto(mesSeguinte(a.mes))}`);
       }
+      case 'lista':
+        return [TEXTO_PERGUNTE_DE_NOVO];
       case 'comandos':
-        return AJUDA_MENSALISTAS;
+        this.explicou.set(g.indice, now.getTime());
+        return COMO_FUNCIONA;
       case 'desfazer': {
         const mes = mesDaVez(now);
         const retirados = (await M.lerMes(db, mes))?.itens.filter((i) => i.situacao === 'retirada').map((i) => i.jogadorId) ?? [];
@@ -765,7 +848,8 @@ export class Mensalistas {
     for (let i = 0; i < this.d.gestores; i++) {
       const outra = await this.perguntaAberta(i, now);
       // O "quer ver os comandos?" da apresentação não segura as perguntas do mês.
-      if (outra && outra.acao.acao !== 'comandos') return false;
+      // A da lista também não: acertar os mensalistas vem antes (e "solta a lista" vale a qualquer hora).
+      if (outra && outra.acao.acao !== 'comandos' && outra.acao.acao !== 'lista') return false;
     }
     const grupo = `${acao.acao}:${now.getTime()}`;
     const p: Pergunta = { acao, texto, grupo, ate: new Date(now.getTime() + horas * 3_600_000).toISOString() };
@@ -791,11 +875,105 @@ export class Mensalistas {
       try {
         await this.d.enviarGestor(i, APRESENTACAO);
         await M.anotarAviso(this.d.db, 'sempre', `apresentacao:${i}`, now);
+        // O que ela já contou não volta como novidade.
+        await M.anotarAviso(this.d.db, 'sempre', `novidades:${DIA_DA_APRESENTACAO}:${i}`, now);
         const p: Pergunta = { acao: { acao: 'comandos' }, texto: 'mandar os comandos de mensalistas', grupo: null, ate: new Date(now.getTime() + 24 * 3_600_000).toISOString() };
         await M.guardarPergunta(this.d.db, String(i), JSON.stringify(p), now);
         this.marcarPergunta(i);
       } catch (e) {
         this.d.log(`mensalistas: apresentação fica para depois: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  // ---- A lista da semana no começo do mês ----
+
+  /**
+   * A lista da semana pode ir ao grupo? Na semana da primeira pelada do mês, só depois de os mensalistas
+   * estarem acertados (a mensalidade aberta) ou de alguém mandar soltar.
+   */
+  async listaLiberada(now: Date): Promise<boolean> {
+    const mes = mesDaVez(now);
+    const quarta = proximaQuarta(now);
+    if (quarta !== primeiraQuarta(mes) || (await M.lerMes(this.d.db, mes))) return true;
+    return (await M.avisosDoMes(this.d.db, mes)).has(`lista-solta:${quarta}`);
+  }
+
+  private async decidirLista(mes: string, quarta: string, r: 'solta' | 'segura', g: Gestor, now: Date): Promise<string[]> {
+    const { db } = this.d;
+    for (let i = 0; i < this.d.gestores; i++) {
+      const l = await M.lerPergunta(db, String(i));
+      if (l && (JSON.parse(l.dados) as Pergunta).acao.acao === 'lista') await M.apagarPergunta(db, String(i));
+    }
+    if (r === 'solta') {
+      await M.anotarAviso(db, mes, `lista-solta:${quarta}`, now);
+      await M.apagarAviso(db, mes, `lista-segura:${quarta}`);
+      await this.contarAoOutro(g, [`${g.nome} mandou soltar a lista de quarta`]);
+      return [this.variante(['Fechou, vou soltar a lista', 'Beleza, já já a lista sai lá', 'Tranquilo, solto a lista'])];
+    }
+    await M.anotarAviso(db, mes, `lista-segura:${quarta}`, now);
+    await M.apagarAviso(db, mes, `lista-solta:${quarta}`);
+    await this.contarAoOutro(g, [`${g.nome} pediu pra segurar a lista de quarta até acertar os mensalistas`]);
+    return ['Beleza, seguro a lista', 'Quando quiser é só mandar *solta a lista*, e se a mensalidade abrir antes eu solto'];
+  }
+
+  /**
+   * Com a lista segurada, pergunta ao dono da pelada se solta ou espera. Sem resposta em 4 horas, pergunta
+   * também aos outros que cuidam; quem mandou esperar ouve a pergunta de novo só no dia seguinte.
+   */
+  async perguntarDaLista(now: Date, jaSaiu: boolean): Promise<void> {
+    if (await this.listaLiberada(now)) return;
+    const mes = mesDaVez(now);
+    const quarta = proximaQuarta(now);
+    const hoje = dataDe(now);
+    const avisos = await M.avisosDoMes(this.d.db, mes);
+    const antes = avisos.get(`perguntou-lista:${quarta}`);
+    const segura = avisos.get(`lista-segura:${quarta}`);
+    if (segura && dataDe(segura) === hoje) return;
+    // Acabou de se apresentar: deixa a pessoa responder primeiro.
+    const apresentei = (await M.avisosDoMes(this.d.db, 'sempre')).get(`apresentacao:${this.d.dono ?? this.d.gestores - 1}`);
+    if (apresentei && now.getTime() - apresentei.getTime() < 45 * 60_000) return;
+    if (antes && dataDe(antes) === hoje && now.getTime() - antes.getTime() < 4 * 3_600_000) return;
+    const dono = this.d.dono ?? this.d.gestores - 1;
+    const quem = antes && !segura ? [...Array(this.d.gestores).keys()] : [dono];
+    const partes = antes
+      ? ['E a lista de quarta, solto agora ou continuo segurando?']
+      : jaSaiu
+        ? [`Já soltei a lista de quarta, mas os mensalistas de ${mesCurto(mes)} ainda não tão acertados`, 'Continuo mandando ou espero vocês acertarem?']
+        : ['Começo de mês, então antes de soltar a lista de quarta quero ver contigo', `Os mensalistas de ${mesCurto(mes)} ainda não tão acertados`, 'Solto a lista agora ou espero vocês acertarem?'];
+    // Perto da hora, quem decide precisa saber do prazo.
+    if (antes && hoje === quarta && now < prazoMensalista(quarta)) partes.unshift('Hoje às 14h fecha o prazo dos mensalistas confirmarem');
+    let saiu = false;
+    for (const i of quem) {
+      if (await this.perguntaAberta(i, now).then((o) => o && o.acao.acao !== 'comandos' && o.acao.acao !== 'lista')) continue;
+      try {
+        await this.d.enviarGestor(i, partes);
+        const p: Pergunta = { acao: { acao: 'lista', mes, quarta }, texto: 'soltar a lista de quarta no grupo agora ou esperar acertar os mensalistas', grupo: null, ate: new Date(now.getTime() + 20 * 3_600_000).toISOString() };
+        await M.guardarPergunta(this.d.db, String(i), JSON.stringify(p), now);
+        this.marcarPergunta(i);
+        saiu = true;
+      } catch (e) {
+        this.d.log(`lista: a pergunta fica para depois: ${(e as Error).message}`);
+      }
+    }
+    if (saiu) await M.anotarAviso(this.d.db, mes, `perguntou-lista:${quarta}`, now);
+  }
+
+  /** O que mudou na atualização, uma vez para cada um; espera a pessoa responder o que ela já tem em aberto. */
+  async contarNovidades(novidades: Novidades | null, now: Date): Promise<void> {
+    if (!novidades) return;
+    const partes = partesDasNovidades(novidades.linhas);
+    if (!partes.length) return;
+    const ja = await M.avisosDoMes(this.d.db, 'sempre');
+    for (let i = 0; i < this.d.gestores; i++) {
+      const chave = `novidades:${novidades.dia}:${i}`;
+      if (!ja.has(`apresentacao:${i}`) || ja.has(chave) || (await this.perguntaAberta(i, now))) continue;
+      try {
+        await this.d.enviarGestor(i, partes);
+        await M.anotarAviso(this.d.db, 'sempre', chave, now);
+        this.ultimaFoiPergunta.delete(i);
+      } catch (e) {
+        this.d.log(`novidades: ficam para depois: ${(e as Error).message}`);
       }
     }
   }

@@ -8,6 +8,8 @@ export type DepsDaVolta = {
   lerLista: (now: Date) => Promise<EstadoDaSemana>;
   /** Resolve só com o envio confirmado pelo WhatsApp. */
   enviar: (texto: string) => Promise<void>;
+  /** `false`: a lista está segurada (os mensalistas do mês ainda não foram acertados). */
+  podeMandar?: () => Promise<boolean>;
   gravar: (estado: EstadoDoRobo) => void;
   log: (linha: string) => void;
 };
@@ -24,6 +26,11 @@ export async function umaVolta(now: Date, estado: EstadoDoRobo, d: DepsDaVolta):
     const tipo = decidir(now, foto, estado);
     if (!tipo) {
       d.log('nada a enviar');
+      return estado;
+    }
+    // Cancelar (ou voltar) a pelada não espera os mensalistas.
+    if (tipo !== 'cancelada' && tipo !== 'voltou' && d.podeMandar && !(await d.podeMandar())) {
+      d.log(`lista segurada até acertar os mensalistas (${tipo})`);
       return estado;
     }
     await d.enviar(montarMensagem(tipo, lista, foto, estado.ultimo?.foto ?? null));

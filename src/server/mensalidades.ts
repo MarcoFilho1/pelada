@@ -474,6 +474,10 @@ export async function anotarAviso(db: DB, mes: string, chave: string, now: Date)
   await db.insert(mensalidadeAvisos).values({ mes, chave, quando: now }).onConflictDoUpdate({ target: [mensalidadeAvisos.mes, mensalidadeAvisos.chave], set: { quando: now } });
 }
 
+export async function apagarAviso(db: DB, mes: string, chave: string): Promise<void> {
+  await db.delete(mensalidadeAvisos).where(and(eq(mensalidadeAvisos.mes, mes), eq(mensalidadeAvisos.chave, chave)));
+}
+
 export async function guardarRecado(db: DB, para: string, partes: string[], now: Date): Promise<void> {
   await db.insert(mensalidadeRecados).values({ para, partes: JSON.stringify(partes), quando: now });
 }

@@ -4,17 +4,20 @@ O que mudou no robô, escrito para o dono da pelada (sem termo técnico). O app 
 primeira seção em Ajustes › Última atualização, cada vez que o robô é atualizado.
 
 Como escrever: uma seção por dia (`## AAAA-MM-DD`), a mais nova em cima, uma linha por novidade
-começando com `- `. Diga o que a pessoa passa a ver ou a poder fazer. Mudança que ninguém percebe
+começando com `- `. Diga o que a pessoa passa a ver ou a poder fazer,
+na voz do robô ("agora eu…"): ele manda as primeiras linhas no privado de quem cuida dele. Mudança que ninguém percebe
 (arrumação interna, teste) não entra.
 
 ## 2026-11-30
 
-- No grupo, dá para chamar o robô de Bald ou Baldinho no começo da mensagem, sem marcar: Bald, me confirma na pelada.
-- O robô agora cuida dos mensalistas: abre a mensalidade, lembra quem falta e reconhece o comprovante. Mande ajuda mensalistas no privado.
-- Ele conta a vocês dois quem já pagou e quem falta, e pergunta antes de abrir, cobrar ou tirar alguém.
-- Quem não pagou só sai da lista de mensalistas com o sim de um dos dois, e dá para desfazer.
+- No grupo, dá pra me chamar de Bald ou Baldinho no começo da mensagem, sem marcar: Bald, me confirma na pelada.
+- Agora eu cuido dos mensalistas: abro a mensalidade, lembro quem falta e reconheço o comprovante. Manda ajuda mensalistas no privado.
+- Conto a vocês dois quem já pagou e quem falta, e pergunto antes de abrir, cobrar ou tirar alguém.
+- Quem não pagou só sai da lista de mensalistas com o sim de um dos dois, e dá pra desfazer.
 - Quem não pagou e jogou a primeira pelada do mês entra na cobrança de diarista.
 - Quem quiser vaga de mensalista escreve no grupo: Bald, quero ser mensalista; entra no mês seguinte.
+- Toda noite, às 21h30, conto ao dono o que aprendi com a resenha do dia.
+- Na primeira semana do mês, antes de soltar a lista de quarta, pergunto no privado se solto ou espero acertar os mensalistas.
 
 ## 2026-11-26
 

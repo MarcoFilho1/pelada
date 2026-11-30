@@ -116,7 +116,7 @@ export type ContextoDaResposta = {
   /** Mensalistas e mensalidade: quem cuida (pelo telefone) e a conversa. Ausente: desligado. */
   mensalistas?: {
     gestor: (telefone: string, nome: string | null) => Gestor | null;
-    conversa: Pick<Mensalistas, 'tratar' | 'executar' | 'responderPelaIA' | 'textoDaPergunta' | 'mexeuNaLista' | 'interessadoPeloNome' | 'quantasPerguntas' | 'respondeu'>;
+    conversa: Pick<Mensalistas, 'tratar' | 'executar' | 'responderPelaIA' | 'textoDaPergunta' | 'mexeuNaLista' | 'interessadoPeloNome' | 'listaLiberada' | 'quantasPerguntas' | 'respondeu'>;
   };
   /** Privado: descartar a resposta se chegar mais mensagem da pessoa antes dela sair. */
   cancelar?: Cancelamento;
@@ -818,6 +818,7 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
         'Manda a lista completa da semana no grupo (encaminhar, postar, mandar lá). Use só quando o organizador pedir para mandar a lista no grupo; ver_lista só mostra aqui. Devolve o texto para a conversa.',
       parametros: semParametros,
       async executar() {
+        await conferirQualLista(m, c);
         try {
           return new TextoPronto(await respostaMandarLista(m, c), 'acao');
         } catch (err) {
@@ -898,6 +899,7 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
       async executar(args) {
         const { texto } = args as { texto?: unknown };
         if (typeof texto !== 'string' || !texto.trim()) throw new ErroDeFerramenta('Faltou o texto do aviso.');
+        if (/mensalidade|mensalista/iu.test(texto)) throw new ErroDeFerramenta('Nada foi mandado. Aviso de mensalidade ou mensalistas não sai por aqui: use mensalistas_divulgar, que manda os nomes, o valor e o Pix certos.');
         if (texto.length > TAM_MAX_AVISO) throw new ErroDeFerramenta(`O aviso passou de ${TAM_MAX_AVISO} letras; resuma.`);
         try {
           const partes = texto.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
@@ -1129,6 +1131,20 @@ async function respostaDeMensalista(m: MensagemRecebida, c: ContextoDaResposta):
   }
 }
 
+/**
+ * "Manda a lista no grupo": a de presença ou a dos mensalistas? Na primeira semana do mês, com a lista
+ * segurada, ou no meio de uma conversa sobre mensalidade, só manda a de presença se a pessoa disse que é ela.
+ */
+async function conferirQualLista(m: MensagemRecebida, c: ContextoDaResposta): Promise<void> {
+  if (!c.mensalistas) return;
+  const t = normalizarNome(m.texto);
+  if (/(?:^| )(?:presenca|quarta|semana|pelada|jogo|confirmados)(?: |$)/u.test(t) && !/mensal/u.test(t)) return;
+  const falas = m.remetenteTelefone ? (c.memoria?.historico(m.remetenteTelefone, m.quando) ?? []) : [];
+  const sobreMensalidade = /mensal|pagando|pagar/u.test(t) || falas.slice(-6).some((f) => /mensalidade|mensalista/iu.test(f.texto));
+  if (!sobreMensalidade && (await c.mensalistas.conversa.listaLiberada(m.quando))) return;
+  throw new ErroDeFerramenta('Nada foi mandado. Pergunte qual lista ele quer no grupo: a dos mensalistas (com valor e Pix) ou a de presença de quarta? Se for a dos mensalistas, use mensalistas_divulgar.');
+}
+
 const comEnum = (campo: string, valores: string[], descricao: string, comOsNomes = false): Parametros => ({
   type: 'object',
   properties: { [campo]: { type: 'string', enum: valores, description: descricao }, ...(comOsNomes ? { nomes: { type: 'string', description: 'Os nomes, separados por vírgula (vazio se não precisa).' } } : {}) },
@@ -1175,6 +1191,9 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
   const escolha = (args: unknown, nome: string, mapa: Record<string, Pedido>) => mapa[campo(args, nome)] ?? null;
   return [
     ferramenta('mensalistas_ver', 'Mostra os mensalistas do mês: situacao (quem pagou e quem falta), total (quanto entrou), fila (quem quer ser mensalista) ou preco_para_entrar (quanto paga e quando começa quem entra agora). Use também para saber se uma pessoa pagou a mensalidade.', comEnum('o_que', ['situacao', 'total', 'fila', 'preco_para_entrar'], 'O que mostrar.'), (a) => escolha(a, 'o_que', { situacao: { tipo: 'mensalistas' }, total: { tipo: 'total' }, fila: { tipo: 'interessados' }, preco_para_entrar: { tipo: 'quanto' } }), false),
+    ferramenta('mensalistas_organizar', 'Começa a acertar os mensalistas do mês com quem pediu para organizar, montar, fechar ou começar os mensalistas ou a mensalidade: mostra quem são e pergunta se pode abrir.', semParametros, () => ({ tipo: 'organizar' }), false),
+    ferramenta('mensalistas_divulgar', 'Manda no grupo os MENSALISTAS do mês com o valor, o prazo e o Pix, pedindo para pagarem. Use quando pedirem para mandar no grupo a lista de mensalistas ou para o pessoal pagar a mensalidade (inclusive "manda a lista atual no grupo e pede pra irem pagando" numa conversa sobre mensalidade). Nunca use mandar_lista_no_grupo nem mandar_aviso_no_grupo para isso.', semParametros, () => ({ tipo: 'divulgar' })),
+    ferramenta('mensalistas_explicar', 'Explica como usar os mensalistas e a mensalidade. Use sempre que a pessoa pedir os comandos, perguntar como funciona ou o que dá para fazer, ou disser que não entendeu isso. Não explique com as suas palavras.', semParametros, () => ({ tipo: 'explica' }), false),
     ferramenta('mensalistas_historico', 'O histórico de mensalidades de uma pessoa.', comNome, (a) => ({ tipo: 'historico', nome: lerNome(a) }), false),
     ferramenta('mensalidade_pagou', 'Marca que uma ou mais pessoas pagaram a MENSALIDADE. Só quando o organizador afirmar que pagaram (não quando ele só conta o que alguém disse).', comTextos({ nomes: 'Os nomes, separados por vírgula.', mes: 'O mês, se ele disse (ex.: "novembro"); senão, vazio.' }), (a) => {
       const mes = numeroDoMes(campo(a, 'mes'));

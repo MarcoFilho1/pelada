@@ -5,8 +5,9 @@
 // (banco de ensaio; é carregado de node_modules se o pacote de ensaio trouxer).
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { novidadesDoTopo } from './android/novidades.mjs';
 
 const aqui = (arquivo) => fileURLToPath(new URL(`./android/${arquivo}`, import.meta.url));
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
@@ -21,6 +22,8 @@ await build({
   alias: { baileys: aqui('sem-baileys.cjs'), '@electric-sql/pglite': aqui('pglite-opcional.cjs') },
   // Dependências em CommonJS (pg) chamam require(): no formato ESM ele precisa ser criado.
   banner: { js: "import { createRequire as __criarRequire } from 'node:module';\nconst require = __criarRequire(import.meta.url);" },
+  // O que mudou, para o robô contar a quem cuida dele (a seção de cima do NOVIDADES.md).
+  define: { __NOVIDADES__: JSON.stringify(novidadesDoTopo(readFileSync('NOVIDADES.md', 'utf8'))) },
   logLevel: 'warning',
 });
 

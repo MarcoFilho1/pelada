@@ -5,7 +5,7 @@ import { normalizarNome } from '@/domain/nome';
 import { dataDe } from '@/domain/tempo';
 
 export type Pedido =
-  | { tipo: 'mensalistas' | 'quem_falta' | 'total' | 'abrir' | 'lembrar' | 'parar' | 'voltar_lembretes' | 'tirar_devedores' | 'interessados' | 'quanto' | 'desfazer' | 'ajuda' }
+  | { tipo: 'mensalistas' | 'quem_falta' | 'total' | 'abrir' | 'lembrar' | 'parar' | 'voltar_lembretes' | 'tirar_devedores' | 'interessados' | 'quanto' | 'desfazer' | 'ajuda' | 'explica' | 'solta_lista' | 'segura_lista' | 'organizar' | 'divulgar' }
   /** `certo`: a frase fala da mensalidade; sem isso, "Caio pagou" pode ser a diária. */
   | { tipo: 'pagou' | 'nao_pagou'; nomes: string[]; certo: boolean; mes?: number }
   | { tipo: 'dispensa' | 'tirar' | 'botar'; nomes: string[] }
@@ -124,7 +124,7 @@ export const numeroDoMes = (t: string | undefined): number | undefined => {
 const MENS = '(?:a |o |da |de |do |na )?(?:mensalidades?|m[êe]s|mensal)(?: d[eo] (?<mes>\\p{L}+))?';
 
 /** Pedidos que só mostram: podem vir como pergunta. */
-const SO_MOSTRA = new Set<Pedido['tipo']>(['mensalistas', 'quem_falta', 'total', 'interessados', 'quanto', 'historico', 'ajuda']);
+const SO_MOSTRA = new Set<Pedido['tipo']>(['mensalistas', 'quem_falta', 'total', 'interessados', 'quanto', 'historico', 'ajuda', 'explica']);
 
 /** A frase → pedido, ou `null` se não é claramente sobre mensalistas. Pergunta ("o Caio pagou?") nunca muda nada. */
 export function interpretarMensalistas(texto: string): Pedido | null {
@@ -144,6 +144,11 @@ function lerPedido(texto: string): Pedido | null {
   };
   let m: RegExpExecArray | null;
 
+  if (/^(?:pode )?(?:soltar?|solte|libera|liberar) (?:ja )?a lista(?: d[ea] quarta| da semana)?(?: agora| ja)?$/u.test(n)) return { tipo: 'solta_lista' };
+  if (/^(?:pode )?(?:segurar?|segure) a lista(?: d[ea] quarta| da semana)?(?: ai| por enquanto)?$/u.test(n)) return { tipo: 'segura_lista' };
+  if (!texto.includes('?') && /(?:^| )(?:organizar|organiza|acertar|acerta|fechar|montar|definir|comecar|arrumar)(?: |$)/u.test(n) && /(?:^| )mensalistas(?: |$)/u.test(n) && !/(?:^| )nao(?: |$)/u.test(n) && n.split(' ').length <= 25) return { tipo: 'organizar' };
+  if (!texto.includes('?') && /(?:^| )(?:manda|mande|mandar|posta|poste|avisa|avise|divulga|divulgue)(?: |$)/u.test(n) && /(?:^| )grupo(?: |$)/u.test(n) && (/(?:^| )(?:mensalistas?|mensalidade)(?: |$)/u.test(n) || (/(?:^| )lista(?: |$)/u.test(n) && /(?:^| )(?:pagar|pagando|pagarem|paguem)(?: |$)/u.test(n) && !/(?:^| )(?:diari\p{L}*|presenca|quarta)(?: |$)/u.test(n))) && !/(?:^| )nao(?: |$)/u.test(n) && n.split(' ').length <= 25) return { tipo: 'divulgar' };
+  if (/^(?:me )?explica(?:r)? (?:melhor )?(?:ai )?(?:isso )?(?:d[aeo]s? |os |as )?(?:mensalistas?|mensalidades?|comandos)(?: ai)?$/u.test(n) || /^como (?:e que )?funcionam? (?:isso )?(?:d[aeo]s? |os |as |a )?(?:mensalistas?|mensalidades?)$/u.test(n)) return { tipo: 'explica' };
   if (/^ajuda (?:com |d[aeo]s? |n[ao]s? )?(?:os |as |a )?(?:mensalistas?|mensalidades?)$/u.test(n)) return { tipo: 'ajuda' };
   if (/^(?:ver |mostra |mostrar |lista d[eo]s? |quem sao os |quais sao os )?(?:os )?mensalistas(?: do mes| desse mes| de \p{L}+)?$/u.test(n)) return { tipo: 'mensalistas' };
   if (/^quem (?:ainda )?(?:falta|nao pagou|deve|ta devendo|esta devendo)(?: pagar)? (?:a |o |da |do )?(?:mensalidade|mes|mensal)(?: d[eo] \p{L}+)?$/u.test(n)) return { tipo: 'quem_falta' };
@@ -222,6 +227,56 @@ export const AJUDA_MENSALISTAS = [
   'Nas mudanças mais sérias eu mostro o que vou fazer e espero o seu *sim*',
   'Esqueceu? Manda *ajuda mensalistas*',
 ];
+
+/** O jeito simples de explicar, um exemplo de cada; a lista inteira é a AJUDA_MENSALISTAS. */
+export const COMO_FUNCIONA = [
+  'Bora, é bem simples, pode falar comigo normal',
+  'Pra saber quem pagou e quem não pagou, manda *quem falta pagar o mês*',
+  'Quando alguém te pagar, manda *Caio pagou a mensalidade* que eu marco',
+  'Pra eu cobrar o pessoal no grupo, manda *lembra quem falta*',
+  'Pra pôr ou tirar gente, *bota o Caio de mensalista* ou *tira o Caio dos mensalistas*',
+  'Se fizer algo errado, *desfaz a mensalidade* volta como tava',
+  'Antes de mexer em coisa séria eu te pergunto, e só faço com o teu *sim*',
+  'E no grupo é só começar com Bald ou Baldinho que eu respondo, nem precisa marcar',
+  'Quer ver tudo que dá pra fazer? Manda *ajuda mensalistas*',
+];
+
+/** Quem não entendeu a explicação ganha um exemplo, não a mesma lista. */
+export const UM_EXEMPLO = [
+  'Deixa eu te dar um exemplo',
+  'Digamos que o Caio te pagou: tu me manda *Caio pagou a mensalidade* e eu marco',
+  'Se bater a dúvida de quem falta, manda *quem falta pagar o mês* e eu te digo os nomes',
+  'Quer que eu cobre essa galera? Manda *lembra quem falta* e eu aviso no grupo',
+  'Qual parte ficou confusa?',
+];
+
+const QUER = new Set(['manda', 'mande', 'mandar', 'envia', 'enviar', 'mostra', 'mostrar', 'quero', 'queria', 'pode', 'bora', 'sim', 'ss', 'claro', 'opa', 'show', 'demoro', 'demorou', 'blz', 'beleza', 'explica', 'diz', 'vai']);
+const ENFEITE = new Set(['me', 'ai', 'mano', 'vei', 'veio', 'boy', 'po', 'pow', 'os', 'comandos', 'comando', 'tudo', 'todos', 'por', 'favor', 'pf', 'pfv', 'ver', 'eu', 'isso', 'bald', 'baldinho', 'logo', 'entao', 'ta', 'la', 'ne', 'uai', 'oxe', 'irmao', 'cara', 'amigo']);
+
+/** "me manda ai mano", "quero ver", "bora": quer os comandos que o robô acabou de oferecer. Outra palavra no meio: é outro pedido. */
+export function querOsComandos(texto: string): boolean {
+  if (/(?:^| )(?:manda|mande|mandar|quero|envia|mostra)(?: |$)[\s\S]*(?:^| )comandos(?: |$)/u.test(normalizarNome(texto)) && !/(?:^| )nao(?: |$)/u.test(normalizarNome(texto))) return true;
+  if (texto.includes('?')) return false;
+  const ps = normalizarNome(texto).replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter((p) => p && !/^(?:k{2,}|(?:ha|rs){2,})$/u.test(p));
+  return ps.some((p) => QUER.has(p)) && ps.every((p) => QUER.has(p) || ENFEITE.has(p));
+}
+
+/** A resposta a "solto a lista agora ou espero?". `null`: não diz qual das duas. */
+export function lerRespostaDaLista(texto: string): 'solta' | 'segura' | null {
+  const t = normalizarNome(texto).replace(/[^\p{L}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+  // "me manda a lista" é o pedido de ver a lista aqui.
+  if (!t || t.split(' ').length > 10 || /^(?:me |nos )?(?:manda|mostra|ve|ver) (?:ai )?(?:a )?lista/u.test(t)) return null;
+  const segura = /(^| )(?:espera|espere|esperar|segura|segure|segurar|depois|mais tarde|ainda nao|agora nao|nao solta|nao manda|nao mande|para|pare|nao|deixa)( |$)/u.test(t);
+  const solta = /(^| )(?:solta|solte|soltar|libera|manda|mande|mandar|continua|continue|agora|pode)( |$)/u.test(t);
+  if (segura && solta) return /^(?:nao|agora nao|ainda nao|pode (?:segurar|esperar|deixar)|por agora)|(^| )nao (?:solta|manda|mande)|segura|espera/u.test(t) ? 'segura' : null;
+  return segura ? 'segura' : solta ? 'solta' : null;
+}
+
+/** "não tô entendendo nada, me explica melhor". */
+export function naoEntendeu(texto: string): boolean {
+  const t = normalizarNome(texto);
+  return /(^| )nao (?:to |tou |estou )?entend/u.test(t) || /(^| )explica/u.test(t) || /(^| )como assim( |$|\?)/u.test(t) || /confuso/u.test(t);
+}
 
 /** Legenda de um comprovante encaminhado: nenhuma, ou só o nome de quem pagou. */
 export function legendaEhNome(texto: string): boolean {

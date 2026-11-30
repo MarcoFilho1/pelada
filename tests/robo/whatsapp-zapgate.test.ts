@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ZapGateError, type MessageReceived } from '@/robo/zapgate';
-import { conectarMotor, erroDeLimite, explicarErro, lerEventoDoZapGate, partesParaEnvio } from '@/robo/whatsapp-zapgate';
+import { conectarMotor, erroDeLimite, explicarErro, lerEventoDoZapGate, lotesParaEnvio } from '@/robo/whatsapp-zapgate';
 import type { MensagemRecebida } from '@/robo/responder';
 import type { WhatsApp } from '@/robo/whatsapp';
 
@@ -217,10 +217,12 @@ scopes = ["read", "send"]
   });
 });
 
-describe('partesParaEnvio', () => {
-  it('no máximo 5 partes, sem vazias; as que sobram vão juntas na última', () => {
-    expect(partesParaEnvio(['a', ' ', 'b'])).toEqual(['a', 'b']);
-    expect(partesParaEnvio(['1', '2', '3', '4', '5', '6', '7'])).toEqual(['1', '2', '3', '4', '5\n\n6\n\n7']);
-    expect(partesParaEnvio(['só uma', ''])).toBe('só uma');
+describe('lotesParaEnvio', () => {
+  it('tira as vazias e nunca junta duas partes: passou de 5, vai em mais de um envio', () => {
+    expect(lotesParaEnvio(['a', ' ', 'b'])).toEqual([['a', 'b']]);
+    expect(lotesParaEnvio(['1', '2', '3', '4', '5', '6', '7'])).toEqual([['1', '2', '3', '4', '5'], ['6', '7']]);
+    expect(lotesParaEnvio(['1', '2', '3', '4', '5', '6'])).toEqual([['1', '2', '3', '4', '5'], '6']);
+    expect(lotesParaEnvio(['só uma', ''])).toEqual(['só uma']);
+    expect(lotesParaEnvio([''])).toEqual([]);
   });
 });

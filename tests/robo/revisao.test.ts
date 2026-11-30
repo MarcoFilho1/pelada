@@ -24,29 +24,46 @@ describe('ehPodeMergear', () => {
 });
 
 describe('avisoDaRevisao', () => {
-  it('nada a melhorar', () => {
-    expect(avisoDaRevisao({ quando: '', status: 'nada' })).toEqual(['🔎 Revisão de hoje: nada a melhorar. Tudo certo por aqui.']);
+  const MANHA = new Date('2026-11-25T08:05:00-03:00');
+  const Q = '2026-11-24T23:20:00-03:00';
+  it('nada a melhorar, e diz o dia certo mesmo quando a revisão virou a noite', () => {
+    expect(avisoDaRevisao({ quando: Q, status: 'nada' }, MANHA)).toEqual(['Dei uma olhada nas conversas de ontem e não achei nada pra arrumar']);
+    expect(avisoDaRevisao({ quando: '2026-11-25T00:31:00-03:00', status: 'nada' }, MANHA)[0]).toContain('de ontem');
+    expect(avisoDaRevisao({ quando: Q, status: 'nada' }, AGORA)[0]).toContain('de hoje');
+    expect(avisoDaRevisao({ quando: Q, status: 'nada' }, new Date('2026-11-28T09:00:00-03:00'))[0]).toContain('do dia 24/11');
+    expect(avisoDaRevisao({ quando: '', status: 'nada' }, MANHA)[0]).toContain('de hoje');
   });
-  it('falhou', () => {
-    expect(avisoDaRevisao({ quando: '', status: 'falhou', motivo: 'passou de 45 min' })).toEqual(['⚠️ A revisão de hoje falhou: passou de 45 min.']);
+  it('falhou: o motivo vai em outra mensagem', () => {
+    expect(avisoDaRevisao({ quando: Q, status: 'falhou', motivo: 'passou de 45 min.' }, MANHA)).toEqual(['Não consegui olhar as conversas de ontem', 'O motivo: passou de 45 min']);
   });
-  it('com PR: um resumo, uma parte por problema e o pedido do pode mergear', () => {
-    expect(avisoDaRevisao(COM_PR)).toEqual([
-      '🔎 Revisão de hoje: achei 2 coisas para melhorar.',
-      '1. O que vi: O aviso saiu em bloco.\nComo corrigi: Agora sai em partes.',
-      '2. O que vi: Ignorou o Silvio.\nComo corrigi: Acha pelo começo do nome.',
-      'PR: https://github.com/x/y/pull/70\n\nSe estiver bom, responda *pode mergear* que eu junto e me atualizo.',
+  it('com PR: mensagens curtas, sem bloco', () => {
+    const partes = avisoDaRevisao(COM_PR, MANHA);
+    expect(partes).toEqual([
+      'Dei uma olhada nas conversas de ontem e achei 2 coisas pra melhorar',
+      '1. O aviso saiu em bloco',
+      'Essa eu já arrumei: Agora sai em partes',
+      '2. Ignorou o Silvio',
+      'Essa eu já arrumei: Acha pelo começo do nome',
+      'As correções tão aqui: https://github.com/x/y/pull/70',
+      'Se tiver bom, responde *pode mergear*',
     ]);
+    expect(partes.every((p) => !p.includes('\n'))).toBe(true);
   });
-  it('com PR de um problema só: singular', () => {
-    expect(avisoDaRevisao({ ...COM_PR, problemas: COM_PR.problemas!.slice(0, 1) })[0]).toBe('🔎 Revisão de hoje: achei 1 coisa para melhorar.');
+  it('com PR de um problema só', () => {
+    expect(avisoDaRevisao({ ...COM_PR, problemas: COM_PR.problemas!.slice(0, 1) }, MANHA)).toEqual([
+      'Dei uma olhada nas conversas de ontem e achei uma coisa pra melhorar',
+      'O aviso saiu em bloco',
+      'Já arrumei: Agora sai em partes',
+      'A correção tá aqui: https://github.com/x/y/pull/70',
+      'Se tiver bom, responde *pode mergear*',
+    ]);
   });
 });
 
 describe('avisoDoMerge', () => {
   it('ok e falhou', () => {
-    expect(avisoDoMerge({ quando: '', status: 'ok', pr: 70 })).toBe('✅ PR #70 juntado. Estou no ar com a correção.');
-    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'os testes falharam' })).toBe('⚠️ Não juntei o PR #70: os testes falharam. Nada mudou.');
+    expect(avisoDoMerge({ quando: '', status: 'ok', pr: 70 })).toEqual(['Pronto, juntei a correção', 'Já tô usando']);
+    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'os testes falharam' })).toEqual(['Não consegui juntar a correção, ficou tudo como estava', 'O motivo: os testes falharam']);
   });
 });
 

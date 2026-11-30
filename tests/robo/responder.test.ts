@@ -686,6 +686,31 @@ describe('ferramentasDeAcao (comandos em linguagem natural pela IA)', () => {
     expect(c.listaMandadaNoGrupo).toHaveBeenCalledWith(expect.objectContaining({ foto: expect.any(Object) }));
   });
 
+  it('mandar_lista_no_grupo: com a lista segurada ou falando de mensalidade, pergunta qual lista em vez de mandar', async () => {
+    const conversa = (liberada: boolean) => ({ gestor: () => null, conversa: { listaLiberada: vi.fn(async () => liberada) } }) as unknown as NonNullable<ContextoDaResposta['mensalistas']>;
+    const manda = (texto: string, liberada: boolean) => {
+      const c = ctx({ mensalistas: conversa(liberada) });
+      return { c, f: achar(ferramentasDoOrganizador(msg(texto, { remetenteTelefone: ADMIN, privado: true }), c), 'mandar_lista_no_grupo').executar({}) };
+    };
+    for (const [texto, liberada] of [['manda a lista atual no grupo', false], ['manda a lista no grupo e pede pra irem pagando', true]] as const) {
+      const { c, f } = manda(texto, liberada);
+      await expect(f).rejects.toThrow(/qual lista/);
+      expect(c.anunciarNoGrupo).not.toHaveBeenCalled();
+    }
+    for (const [texto, liberada] of [['manda a lista de presença no grupo', false], ['manda a lista no grupo', true]] as const) {
+      const { c, f } = manda(texto, liberada);
+      await f;
+      expect(c.anunciarNoGrupo).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('mandar_aviso_no_grupo não fala de mensalidade: isso tem ferramenta própria', async () => {
+    const c = ctx();
+    const f = achar(ferramentasDoOrganizador(msg('avisa lá', { remetenteTelefone: ADMIN, privado: true }), c), 'mandar_aviso_no_grupo');
+    await expect(f.executar({ texto: 'A mensalidade de R$ 44 já tá aberta, bora pagar' })).rejects.toThrow(/mensalistas_divulgar/);
+    expect(c.anunciarNoGrupo).not.toHaveBeenCalled();
+  });
+
   it('mandar_lista_no_grupo que não sai (23h–8h, queda): erro para a IA, nada gravado', async () => {
     const c = ctx({ anunciarNoGrupo: vi.fn(async () => { throw new Error('passou das 23:00'); }), listaMandadaNoGrupo: vi.fn() });
     const f = achar(ferramentasDoOrganizador(msg('manda a lista lá', { remetenteTelefone: ADMIN, privado: true }), c), 'mandar_lista_no_grupo');
@@ -1780,7 +1805,7 @@ describe('mensalistas no responder', () => {
     mexeuNaLista: vi.fn(),
     interessadoPeloNome: vi.fn(async () => '📝 Zeca entrou na fila'),
     quantasPerguntas: vi.fn(() => 0),
-    respondeu: vi.fn(),
+    listaLiberada: vi.fn(async () => true), respondeu: vi.fn(),
   });
   // Só o primeiro organizador cuida dos mensalistas.
   const com = (k = conversa(), over: Partial<ContextoDaResposta> = {}) => ({
