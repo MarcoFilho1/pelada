@@ -38,6 +38,16 @@ describe('uma volta do laço', () => {
     expect(d.gravar).toHaveBeenCalledWith(novo);
   });
 
+  it('lista segurada: não manda nem grava; solta, sai na volta seguinte', async () => {
+    const preso = deps({ podeMandar: async () => false });
+    expect(await umaVolta(t('2026-11-09T14:00:30'), vazio, preso)).toBe(vazio);
+    expect(preso.enviar).not.toHaveBeenCalled();
+    expect(preso.gravar).not.toHaveBeenCalled();
+    const solto = deps({ podeMandar: async () => true });
+    expect((await umaVolta(t('2026-11-09T18:10:30'), vazio, solto)).aberturaEnviada).toBe('2026-11-11');
+    expect(solto.enviar).toHaveBeenCalledTimes(1);
+  });
+
   it('envio que falha: não grava nada e devolve o mesmo estado', async () => {
     const d = deps({ enviar: vi.fn(async () => Promise.reject(new Error('sem rede'))) });
     expect(await umaVolta(t('2026-11-09T14:00:30'), vazio, d)).toBe(vazio);

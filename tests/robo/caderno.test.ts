@@ -25,7 +25,7 @@ import {
   obedecer,
   ouvir,
   pedidoDoCaderno,
-  textoDoAnuncio,
+  partesDoAnuncio,
   type Caderno,
   type Nota,
 } from '@/robo/caderno';
@@ -39,9 +39,9 @@ const com = (notas: Nota[], extra: Partial<Caderno> = {}): Caderno => ({ ...CADE
 describe('o ouvido do grupo', () => {
   it('guarda a fala no arquivo do dia de Recife, com o nome e sem telefone', () => {
     const p = pasta();
-    ouvir(p, { quando: new Date('2026-11-25T01:30:00Z'), quem: 'Pepe', texto: '  esse   robô tá demais  ' });
+    ouvir(p, { quando: new Date('2026-11-25T00:10:00Z'), quem: 'Pepe', texto: '  esse   robô tá demais  ' });
     expect(readdirSync(p)).toEqual(['2026-11-24.jsonl']);
-    expect(lerFalas(p, '2026-11-24')).toEqual([{ quando: '2026-11-25T01:30:00.000Z', quem: 'Pepe', texto: 'esse robô tá demais', cita: true }]);
+    expect(lerFalas(p, '2026-11-24')).toEqual([{ quando: '2026-11-25T00:10:00.000Z', quem: 'Pepe', texto: 'esse robô tá demais', cita: true }]);
   });
 
   it('ignora texto vazio e corta fala comprida', () => {
@@ -74,11 +74,11 @@ describe('o ouvido do grupo', () => {
 describe('os dias prontos para ler', () => {
   const dia = (p: string, d: string) => ouvir(p, { quando: new Date(`${d}T15:00:00-03:00`), quem: 'Pepe', texto: 'oi' });
 
-  it('o dia de hoje só fica pronto depois das 23:30', () => {
+  it('o dia de hoje só fica pronto depois das 21h30', () => {
     const p = pasta();
     dia(p, '2026-11-25');
-    expect(diasParaLer(p, new Date('2026-11-25T23:29:00-03:00'), null)).toEqual([]);
-    expect(diasParaLer(p, new Date('2026-11-25T23:30:00-03:00'), null)).toEqual(['2026-11-25']);
+    expect(diasParaLer(p, new Date('2026-11-25T21:29:00-03:00'), null)).toEqual([]);
+    expect(diasParaLer(p, new Date('2026-11-25T21:30:00-03:00'), null)).toEqual(['2026-11-25']);
   });
 
   it('o dia de ontem fica pronto de manhã (o robô estava desligado à noite)', () => {
@@ -95,6 +95,16 @@ describe('os dias prontos para ler', () => {
     dia(p, '2026-11-25');
     expect(diasParaLer(p, new Date('2026-11-25T09:00:00-03:00'), '2026-11-24')).toEqual([]);
     expect(readdirSync(p)).toEqual(['2026-11-25.jsonl']);
+  });
+
+  it('o que falam depois das 21h30 entra no dia seguinte, e não se perde', () => {
+    const p = pasta();
+    ouvir(p, { quando: new Date('2026-11-25T21:29:59-03:00'), quem: 'Pepe', texto: 'antes' });
+    ouvir(p, { quando: new Date('2026-11-25T21:30:00-03:00'), quem: 'Pepe', texto: 'depois' });
+    expect(readdirSync(p).sort()).toEqual(['2026-11-25.jsonl', '2026-11-26.jsonl']);
+    apagarDia(p, '2026-11-25');
+    expect(diasParaLer(p, new Date('2026-11-25T21:40:00-03:00'), '2026-11-25')).toEqual([]);
+    expect(diasParaLer(p, new Date('2026-11-26T21:30:00-03:00'), '2026-11-25')).toEqual(['2026-11-26']);
   });
 
   it('apagarDia tira o arquivo do dia', () => {
@@ -163,8 +173,7 @@ describe('o caderno só muda depois que o dono foi avisado', () => {
     const c = aposLer(com([nota(1, 'linha um')]), '2026-11-25', { novas: ['linha nova da resenha'], tirar: [] });
     expect(c.lido).toBe('2026-11-25');
     expect(linhasDoCaderno(c)).toEqual(['linha um']);
-    expect(textoDoAnuncio(c)).toContain('1. linha nova da resenha');
-    expect(textoDoAnuncio(c)).toContain('caderno tira 2');
+    expect(partesDoAnuncio(c, '2026-11-25')).toEqual(['Fiquei de olho na resenha hoje e guardei uma coisa', 'linha nova da resenha', 'Se não prestar, me manda *caderno tira 1*']);
   });
 
   it('depois do aviso, a linha vale e fica numerada para o veto', () => {
@@ -178,13 +187,30 @@ describe('o caderno só muda depois que o dono foi avisado', () => {
   it('dia sem nada para contar não gera aviso', () => {
     const c = aposLer(com([nota(1, 'linha um', '2026-11-24')]), '2026-11-25', { novas: [], tirar: [] });
     expect(c.pendente).toBeNull();
-    expect(textoDoAnuncio(c)).toBeNull();
+    expect(partesDoAnuncio(c, '2026-11-25')).toBeNull();
   });
 
   it(`linha com mais de ${DIAS_DE_VIDA} dias sai sozinha, e o dono é avisado`, () => {
     const c = aposLer(com([nota(1, 'resenha velha', '2026-09-01'), nota(2, 'resenha de ontem', '2026-11-24')]), '2026-11-25', { novas: [], tirar: [] });
-    expect(textoDoAnuncio(c)).toContain('• resenha velha');
+    expect(partesDoAnuncio(c, '2026-11-25')).toEqual(['Essa aqui ficou velha, vou esquecer: resenha velha']);
     expect(linhasDoCaderno(aplicarPendente(c))).toEqual(['resenha de ontem']);
+  });
+
+  it('várias linhas: uma mensagem para cada, numeradas; e diz o dia certo quando chega depois', () => {
+    const c = aposLer(com([nota(1, 'velha um', '2026-09-01'), nota(2, 'velha dois', '2026-09-01')]), '2026-11-25', { novas: ['primeira linha nova', 'segunda linha nova'], tirar: [] });
+    const partes = partesDoAnuncio(c, '2026-11-25')!;
+    expect(partes).toEqual([
+      'Fiquei de olho na resenha hoje e guardei 2 coisas',
+      '1. primeira linha nova',
+      '2. segunda linha nova',
+      'E 2 ficaram velhas, vou esquecer',
+      'velha um',
+      'velha dois',
+      'Se alguma não prestar, me manda *caderno tira 2*',
+    ]);
+    expect(partes.every((p) => !p.includes('\n'))).toBe(true);
+    expect(partesDoAnuncio(c, '2026-11-26')![0]).toContain('de ontem');
+    expect(partesDoAnuncio(c, '2026-11-28')![0]).toContain('desses dias');
   });
 
   it('proposta de ontem que não chegou ao dono se junta à de hoje', () => {
@@ -224,7 +250,7 @@ describe('os comandos do dono', () => {
   it('tira pelo número da última lista, e os números continuam valendo', () => {
     const c = com([nota(4, 'linha a'), nota(7, 'linha b'), nota(9, 'linha c')], { numeradas: [4, 7, 9] });
     const um = obedecer(c, { tipo: 'tira', numeros: [1] });
-    expect(um.resposta).toContain('• linha a');
+    expect(um.resposta).toContain('linha a');
     const dois = obedecer(um.caderno, { tipo: 'tira', numeros: [3] });
     expect(linhasDoCaderno(dois.caderno)).toEqual(['linha b']);
   });
@@ -237,8 +263,8 @@ describe('os comandos do dono', () => {
   it('número que não existe e lista sem números explicam o que fazer', () => {
     const c = com([nota(4, 'linha a')], { numeradas: [4] });
     expect(obedecer(c, { tipo: 'tira', numeros: [5] }).resposta).toContain('Não achei');
-    expect(obedecer(com([nota(4, 'linha a')]), { tipo: 'tira', numeros: [1] }).resposta).toContain('Mande *caderno* primeiro');
-    expect(obedecer(com([]), { tipo: 'ver' }).resposta).toContain('vazio');
+    expect(obedecer(com([nota(4, 'linha a')]), { tipo: 'tira', numeros: [1] }).resposta).toContain('Me manda *caderno* primeiro');
+    expect(obedecer(com([]), { tipo: 'ver' }).resposta).toContain('Ainda não guardei');
   });
 });
 

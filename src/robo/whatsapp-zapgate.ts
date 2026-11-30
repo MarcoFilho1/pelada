@@ -9,7 +9,7 @@ import { createServer, type Server } from 'node:http';
 import { ZapGate, ZapGateError, createWebhookHandler, type MessageReceived, type SessionStatus } from './zapgate';
 import type { MensagemRecebida } from './responder';
 import { ErroFatalWhatsApp, type Grupo, type WhatsApp } from './whatsapp';
-import { EnvioIncerto, ErroDeLimite, type TipoDeLimite } from './limite';
+import { comEsperaDoLimite, EnvioIncerto, ErroDeLimite, type TipoDeLimite } from './limite';
 
 export type OpcoesMotor = {
   /** Ex.: http://127.0.0.1:8787 */
@@ -27,6 +27,12 @@ export type OpcoesMotor = {
   log: (linha: string) => void;
   aoFalhar?: (erro: ErroFatalWhatsApp) => void;
   aoReceber?: (mensagem: MensagemRecebida) => void;
+  /** Conectou, ao ligar: desde quando (null: não sei). */
+  aoLigar?: (conectadoDesde: Date | null) => void;
+  /** A conexão caiu ou voltou. */
+  aoMudar?: (conectado: boolean) => void;
+  /** Uma mensagem saiu. */
+  aoEnviar?: () => void;
 };
 
 /** Quanto um envio espera o ZapGate reconectar depois de uma queda curta. */
@@ -108,15 +114,21 @@ export function erroDeLimite(err: unknown): ErroDeLimite | null {
 export const MAX_PARTES = 5;
 
 /**
- * As partes como o ZapGate aceita: sem vazias e no máximo 5 (as que sobram vão juntas na última,
- * separadas por linha em branco). Uma parte só vira texto simples.
+ * As partes em envios que o ZapGate aceita: sem vazias e até 5 por envio. Passando disso, mais de um
+ * envio, um depois do outro: nunca junta duas partes numa mensagem só. Uma parte sozinha vira texto simples.
  */
-export function partesParaEnvio(partes: string[]): string | string[] {
+export function lotesParaEnvio(partes: string[]): (string | string[])[] {
   const cheias = partes.map((p) => p.trim()).filter(Boolean);
-  if (cheias.length <= 1) return cheias[0] ?? '';
-  if (cheias.length <= MAX_PARTES) return cheias;
-  return [...cheias.slice(0, MAX_PARTES - 1), cheias.slice(MAX_PARTES - 1).join('\n\n')];
+  const lotes: (string | string[])[] = [];
+  for (let i = 0; i < cheias.length; i += MAX_PARTES) {
+    const lote = cheias.slice(i, i + MAX_PARTES);
+    lotes.push(lote.length === 1 ? lote[0] : lote);
+  }
+  return lotes;
 }
+
+/** Quanto o segundo envio de uma fala comprida espera o limite por minuto liberar. */
+const ESPERA_ENTRE_LOTES_MS = 70_000;
 
 /** Explica em português uma recusa do ZapGate (o que fazer, se algo). */
 export function explicarErro(err: unknown): string {
@@ -185,7 +197,10 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
           }
           case 'session.state':
             if (PARADOS.has(evento.data.state)) falhar(new ErroFatalWhatsApp(MSG_PARADO[evento.data.state] ?? evento.data.state));
-            else op.log(`ZapGate: sessão ${evento.data.state}${evento.data.reason ? ` (${evento.data.reason})` : ''}`);
+            else {
+              op.aoMudar?.(evento.data.state === 'connected');
+              op.log(`ZapGate: sessão ${evento.data.state}${evento.data.reason ? ` (${evento.data.reason})` : ''}`);
+            }
             break;
           case 'session.risk':
             op.log(`ZapGate: risco ${evento.data.level} (${evento.data.signal})`);
@@ -205,12 +220,44 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
   try {
     const st = await esperarConectado(wa, op.prazoMs, op.log);
     eu = [st.own_address, st.own_lid].filter((e): e is string => !!e);
+    const desde = st.connected_since ? new Date(st.connected_since) : null;
+    op.aoLigar?.(desde && !Number.isNaN(desde.getTime()) ? desde : null);
     op.log(`ZapGate conectado (${st.own_address}); envio: ${st.sending}.`);
     if (st.sending === 'receive_only') op.log('Atenção: o envio está desligado no ZapGate. Para ligar: painel em http://127.0.0.1:8787/panel/ › Regras › Envio');
   } catch (err) {
     servidor.close();
     throw err;
   }
+
+  /** Um envio (texto simples ou até 5 partes), acompanhado até sair. */
+  const enviarUm = async (conversa: string, envio: string | string[], cancelar?: () => boolean): Promise<'enviada' | 'cancelada'> => {
+    if (fatal) throw fatal;
+    let ref: string;
+    try {
+      const opcoes = { wait: 'queued' as const };
+      ref = (Array.isArray(envio) ? await wa.sendParts(conversa, envio, opcoes) : await wa.sendText(conversa, envio, opcoes)).ref;
+    } catch (err) {
+      throw erroDeLimite(err) ?? new Error(explicarErro(err));
+    }
+    // Acompanha até sair; se a pessoa escrever de novo antes, cancela no ZapGate.
+    const fim = Date.now() + 180_000;
+    let tentouCancelar = false;
+    while (Date.now() < fim) {
+      if (!tentouCancelar && cancelar?.()) {
+        tentouCancelar = true;
+        // Cancelar falhou (rede): segue acompanhando; a mensagem pode sair normalmente.
+        if (await wa.cancel(ref).catch(() => false)) return 'cancelada';
+      }
+      const st = await wa.message(ref).catch(() => null);
+      if (st?.status === 'acked' || st?.status === 'delivered' || st?.status === 'read') {
+        op.aoEnviar?.();
+        return 'enviada';
+      }
+      if (st?.status === 'failed') throw new Error(`zapgate: a mensagem falhou (${(st as { error?: { code?: string } }).error?.code ?? '?'})`);
+      await new Promise((ok) => setTimeout(ok, 300));
+    }
+    throw new EnvioIncerto('O servidor do WhatsApp não confirmou a mensagem a tempo; ela pode ter saído.');
+  };
 
   return {
     async gruposChamados(nome: string): Promise<Grupo[]> {
@@ -228,6 +275,7 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
       const tentar = () => wa.sendText(conversa, texto, { timeoutS: 180 });
       try {
         await tentar();
+        op.aoEnviar?.();
       } catch (err) {
         // Queda curta: como a Baileys fazia, espera reconectar (até 1 min) e tenta mais uma vez.
         // Só quando nada saiu (não conectado); sem confirmação, a mensagem pode ter saído.
@@ -251,30 +299,19 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
     // Um texto ou várias partes (uma mensagem cada, uma só no limite). Cancela no ZapGate se
     // `cancelar()` ficar verdadeiro antes da 1ª sair.
     async enviarCancelavel(conversa: string, texto: string | string[], cancelar?: () => boolean): Promise<'enviada' | 'cancelada'> {
-      if (fatal) throw fatal;
-      let ref: string;
-      try {
-        const opcoes = { wait: 'queued' as const };
-        const envio = Array.isArray(texto) ? partesParaEnvio(texto) : texto;
-        ref = (Array.isArray(envio) ? await wa.sendParts(conversa, envio, opcoes) : await wa.sendText(conversa, envio, opcoes)).ref;
-      } catch (err) {
-        throw erroDeLimite(err) ?? new Error(explicarErro(err));
-      }
-      // Acompanha até sair; se a pessoa escrever de novo antes, cancela no ZapGate.
-      const fim = Date.now() + 180_000;
-      let tentouCancelar = false;
-      while (Date.now() < fim) {
-        if (!tentouCancelar && cancelar?.()) {
-          tentouCancelar = true;
-          // Cancelar falhou (rede): segue acompanhando; a mensagem pode sair normalmente.
-          if (await wa.cancel(ref).catch(() => false)) return 'cancelada';
+      const [primeiro = '', ...resto] = Array.isArray(texto) ? lotesParaEnvio(texto) : [texto];
+      const r = await enviarUm(conversa, primeiro, cancelar);
+      if (r === 'cancelada') return r;
+      // O começo já saiu: o resto vai até o fim, e uma falha aqui não pode fazer quem chamou repetir tudo.
+      for (const lote of resto) {
+        try {
+          await comEsperaDoLimite(() => enviarUm(conversa, lote), { maximoMs: ESPERA_ENTRE_LOTES_MS });
+        } catch (err) {
+          console.error(`zapgate: o fim de uma mensagem em partes não saiu (${(err as Error).message})`);
+          break;
         }
-        const st = await wa.message(ref).catch(() => null);
-        if (st?.status === 'acked' || st?.status === 'delivered' || st?.status === 'read') return 'enviada';
-        if (st?.status === 'failed') throw new Error(`zapgate: a mensagem falhou (${(st as { error?: { code?: string } }).error?.code ?? '?'})`);
-        await new Promise((ok) => setTimeout(ok, 300));
       }
-      throw new EnvioIncerto('O servidor do WhatsApp não confirmou a mensagem a tempo; ela pode ter saído.');
+      return 'enviada';
     },
     async baixarMidia(id: string): Promise<{ bytes: Buffer; mime: string }> {
       const r = await wa.downloadMedia(id);

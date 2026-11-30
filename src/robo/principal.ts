@@ -33,7 +33,7 @@ import { montarMensagem } from './mensagem';
 import { apelidosDoEnv, calvinhoDoEnv, configDasRespostas, podeGravarLista, responder, type Cancelamento, type MensagemRecebida } from './responder';
 import { anuncioDeGuardado, anuncioParaGuardar, deGuardada, ehAdmin, importarTimesColados, paraGuardar, propostaVencida, salvarProposta, sortearTimesDaNoite, trocarNaProposta, type Proposta } from './sorteio-zap';
 import { PedidosDoPrivado } from './juntar';
-import { Mensalistas, type Gestor } from './mensalistas';
+import { Mensalistas, type Gestor, type Novidades } from './mensalistas';
 import { decidirComprovante } from './mensalistas-comprovante';
 import { apelidosDoRobo, chamouPeloApelido } from './chamado';
 import { legendaEhNome } from './mensalistas-comandos';
@@ -50,8 +50,9 @@ import { configurarSegunda, horaDeMandarBomDia, textoDoBomDia } from './segunda'
 import { umaVolta } from './volta';
 import { comEsperaDoLimite } from './limite';
 import { PASTA_DO_DIARIO, limparDiario, registrarConversa } from './diario';
-import { MIN_FALAS, RECADO_DO_CADERNO, apagarDia, aplicarPendente, aposLer, comSemente, diasParaLer, gravarCaderno, lerCaderno, lerComandoDoCaderno, lerFalas, lerODia, linhasDoCaderno, obedecer, ouvir, textoDoAnuncio } from './caderno';
-import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, CaixaNoBanco, ehPodeMergear } from './revisao';
+import { Calma } from './calma';
+import { MIN_FALAS, RECADO_DO_CADERNO, apagarDia, aplicarPendente, aposLer, comSemente, diasParaLer, gravarCaderno, lerCaderno, lerComandoDoCaderno, lerFalas, lerODia, linhasDoCaderno, obedecer, ouvir, partesDoAnuncio } from './caderno';
+import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, CaixaNoBanco, diaDaRevisao, ehPodeMergear } from './revisao';
 import { anotarNoDiario, limparDiarioDoBanco, tirarRecado } from '@/server/ponte-do-robo';
 import type { WhatsApp } from './whatsapp';
 
@@ -61,6 +62,10 @@ setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
 const NOME_DO_GRUPO = 'Pelada 3.0';
 const VOLTA_MS = 60_000;
+
+/** A seção de cima do NOVIDADES.md, posta aqui ao compilar para o celular; rodando do código, não há. */
+declare const __NOVIDADES__: Novidades | null | undefined;
+const NOVIDADES: Novidades | null = typeof __NOVIDADES__ === 'undefined' ? null : (__NOVIDADES__ ?? null);
 
 const pasta = pastaDoRobo(process.env, homedir());
 const arquivoEstado = join(pasta, 'estado.json');
@@ -127,6 +132,12 @@ function usaZapGate(): boolean {
 }
 
 /** Conexão pelo ZapGate (ver docs/zapgate.md). Parear é com o próprio ZapGate: `zapgate pair pelada`. */
+/** Quieto depois de conectar e sem avisos em rajada (ver `calma.ts`). `ROBO_CALMA=0` desliga; no ensaio (banco de mentira) não vale. */
+const calma = new Calma();
+const comCalma = () => process.env.ROBO_CALMA !== '0' && !process.env.DATABASE_URL?.startsWith('pglite:');
+/** Quantas mensagens saíram: diz se um aviso do laço mandou alguma coisa. */
+let mensagensEnviadas = 0;
+
 async function conectarPeloZapGate(prazoMs?: number, aoReceber?: (m: MensagemRecebida) => void): Promise<WhatsApp> {
   const { conectarMotor } = await import('./whatsapp-zapgate');
   const { ErroFatalWhatsApp } = await import('./whatsapp');
@@ -147,6 +158,9 @@ async function conectarPeloZapGate(prazoMs?: number, aoReceber?: (m: MensagemRec
       prazoMs,
       log,
       aoReceber,
+      aoLigar: (desde) => calma.ligou(desde, new Date()),
+      aoMudar: (conectado) => calma.mudou(conectado, new Date()),
+      aoEnviar: () => void mensagensEnviadas++,
       aoFalhar: (e) => {
         log(e.message);
         process.exit(1);
@@ -531,13 +545,21 @@ async function laco(): Promise<void> {
     if (wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
     else for (const p of partes) await wa.enviar(jid, p);
   };
+  /** A abertura e o fecho de uma fala mudam um pouco a cada vez; o meio (os fatos) vai palavra por palavra. */
+  const comJeito = async (partes: string[], fixosDaAbertura: string[]): Promise<string[]> => {
+    if (partes.length < 3) return partes;
+    const ultima = partes.length - 1;
+    const abertura = await natural(partes[0], 'organizador', fixosDaAbertura.filter((f) => partes[0].includes(f)));
+    const fecho = await natural(partes[ultima], 'organizador');
+    return [abertura, ...partes.slice(1, ultima), fecho];
+  };
   // Entre 23:00 e 08:00 o ZapGate recusa mensagem que o robô começa (anti-ban): os avisos esperam a manhã.
   const conferirRevisao = async (now: Date) => {
     if (emSilencio(now)) return;
     const r = await caixa.novoResultado();
     if (r) {
       try {
-        await avisarDono(avisoDaRevisao(r));
+        await avisarDono(await comJeito(avisoDaRevisao(r, now), [diaDaRevisao(r.quando, now)]));
         log(`revisão: aviso mandado ao dono (${r.status}${r.pr ? `, PR #${r.pr}` : ''})`);
       } catch (err) {
         await caixa.devolverResultado(r);
@@ -548,14 +570,14 @@ async function laco(): Promise<void> {
     if (mg) {
       log(`revisão: merge do PR #${mg.pr} ${mg.status === 'ok' ? 'ok' : `falhou (${mg.motivo})`}`);
       try {
-        await avisarDono([avisoDoMerge(mg, noCelular)]);
+        await avisarDono(avisoDoMerge(mg, noCelular));
       } catch (err) {
         await caixa.devolverMerge(mg);
         log(`revisão: aviso do merge não saiu (tenta na próxima volta): ${(err as Error).message}`);
       }
     }
   };
-  // ---- O caderno da resenha (caderno.ts): ouvir o grupo de dia, ler à noite, contar ao dono de manhã ----
+  // ---- O caderno da resenha (caderno.ts): ouvir o grupo de dia, ler à noite, contar ao dono às 21h30 ----
   // Ligado quando há IA; `ROBO_CADERNO=0` desliga. Fica na pasta do robô: as falas do dia são apagadas depois de lidas.
   const cadernoLigado = !!ia && !!clienteIA && process.env.ROBO_CADERNO?.trim() !== '0';
   const arquivoDoCaderno = join(pasta, 'caderno.json');
@@ -603,12 +625,12 @@ async function laco(): Promise<void> {
         return;
       }
     }
-    // O que a IA propôs só vale depois que o dono recebeu o aviso; de madrugada o aviso espera as 08:00.
-    const aviso = textoDoAnuncio(caderno);
+    // O que a IA propôs só vale depois que o dono recebeu o aviso; no silêncio o aviso espera as 08:00.
+    const aviso = partesDoAnuncio(caderno, dataDe(now));
     if (caderno.pendente && !aviso) guardarCaderno(aplicarPendente(caderno));
     if (!aviso || emSilencio(now)) return;
     try {
-      await avisarDono([aviso]);
+      await avisarDono(await comJeito(aviso, ['caderno']));
       guardarCaderno(aplicarPendente(caderno));
       log(`caderno: aviso mandado ao dono; ${caderno.notas.length} linha(s) valendo`);
     } catch (err) {
@@ -635,7 +657,7 @@ async function laco(): Promise<void> {
     if (noCelular) {
       // Longe do Mac, o robô só deixa o pedido no banco: quem junta é o Mac, que confere a cada 5 minutos.
       log(`revisão: "pode mergear" do dono; pedido de juntar o PR #${pr} deixado para o Mac`);
-      return `⏳ Pedi para juntar o PR #${pr}: o Mac roda os testes e junta em alguns minutos. Te aviso quando terminar.`;
+      return 'Beleza, vou testar e juntar. Te aviso quando terminar';
     }
     const saida = openSync(join(homedir(), 'Library/Logs/PeladaRobo/revisao.log'), 'a');
     try {
@@ -646,7 +668,7 @@ async function laco(): Promise<void> {
       closeSync(saida);
     }
     log(`revisão: "pode mergear" do dono; juntando o PR #${pr}`);
-    return `⏳ Juntando o PR #${pr}: rodo os testes, junto e me reinicio. Te aviso quando voltar.`;
+    return 'Beleza, vou testar e juntar. Te aviso quando voltar';
   };
 
   // Memória curta de cada privado de organizador (falas e o que dá para desfazer), só enquanto o robô roda.
@@ -1065,6 +1087,7 @@ async function laco(): Promise<void> {
     ? new Mensalistas({
         db,
         gestores: numerosDeQuemCuida.length,
+        dono: Math.max(0, numerosDeQuemCuida.findIndex((n) => ehAdmin(n, [process.env.ROBO_DONO ?? '']))),
         pixChave: pix?.chave ?? null,
         enviarGrupo: enviarPartesNoGrupo,
         enviarGestor: async (i, partes, op) => {
@@ -1101,19 +1124,29 @@ async function laco(): Promise<void> {
         log,
       })
     : null;
-  // Recém-ligado (ou recém-pareado), espera 15 minutos antes de começar conversa.
-  let rotinaEm = Date.now() + 10 * 60_000;
+  // Quem segura a conversa logo depois de conectar é a calma.
+  let rotinaEm = 0;
   const talvezMensalistas = async (now: Date) => {
     if (!conversaMensalistas || now.getTime() - rotinaEm < 5 * 60_000) return;
     rotinaEm = now.getTime();
-    await rotinaDosMensalistas(now, { db, m: conversaMensalistas, log });
+    await rotinaDosMensalistas(now, { db, m: conversaMensalistas, log, novidades: NOVIDADES, listaJaSaiu: estado.aberturaEnviada === proximaQuarta(now) || estado.ultimo?.foto.dataQuarta === proximaQuarta(now) });
   };
 
   const apelidosQueChamam = apelidosDoRobo(process.env);
   const aoReceber = (recebida: MensagemRecebida) => {
-    let m = recebida;
+    const m = recebida;
     // O ouvido do caderno: tudo o que o grupo escreve, com ou sem marcação. O robô só guarda; não responde por isso.
     if (cadernoLigado && !m.privado && m.grupoId === grupoId && m.texto.trim()) ouvir(pastaDoOuvido, { quando: m.quando, quem: m.remetenteNome, texto: m.texto });
+    // Acabou de conectar: ninguém responde no mesmo segundo. Guarda e trata quando a calma passar.
+    const espera = comCalma() ? calma.falta(new Date()) : 0;
+    if (espera > 0) {
+      setTimeout(() => atender(recebida), espera + Math.round(Math.random() * 20_000));
+      return;
+    }
+    atender(recebida);
+  };
+  const atender = (recebida: MensagemRecebida) => {
+    let m = recebida;
     // Chamado pelo apelido no grupo da pelada ("Bald, me confirma"): vale como marcação. Foto fica de fora: pode ser comprovante.
     if (!m.privado && !m.midia && !m.mencionaORobo && m.grupoId === grupoId) {
       const pedido = chamouPeloApelido(m.texto, apelidosQueChamam);
@@ -1212,7 +1245,15 @@ async function laco(): Promise<void> {
   let diaDaLimpeza = '';
   for (;;) {
     const now = new Date();
-    await emFila(() => conferirRevisao(now)).catch((err) => log(`revisão: ${(err as Error).message}`));
+    const quieto = comCalma() && calma.falta(now) > 0;
+    /** Uma rotina que pode mandar mensagem: espera a calma e, se for um aviso, a vez dele. */
+    const rotina = async (nome: string, fazer: () => Promise<void>, temHora = false) => {
+      if (quieto || (comCalma() && !temHora && !calma.podeAvisar(new Date()))) return;
+      const antes = mensagensEnviadas;
+      await emFila(fazer).catch((err) => log(`${nome}: ${(err as Error).message}`));
+      if (mensagensEnviadas !== antes) calma.avisou(new Date());
+    };
+    await rotina('revisão', () => conferirRevisao(now));
     // Diário das conversas: uma limpeza por dia (na partida e na virada), fica só a última semana.
     if (diaDaLimpeza !== dataDe(now)) {
       diaDaLimpeza = dataDe(now);
@@ -1220,13 +1261,14 @@ async function laco(): Promise<void> {
       if (espelharNoBanco) void limparDiarioDoBanco(db, now).catch(() => {});
       if (apagados.length) log(`diário: apagados ${apagados.length} dia(s) com mais de 7 dias`);
     }
-    await emFila(() => talvezResumo(now)).catch((err) => log(`resumo da noite falhou: ${(err as Error).message}`));
-    await emFila(() => talvezLembrete(now)).catch((err) => log(`lembrete do Pix falhou: ${(err as Error).message}`));
-    await emFila(() => talvezLembreteDiario(now)).catch((err) => log(`lembrete diário do Pix falhou: ${(err as Error).message}`));
-    await emFila(() => talvezAvisarDono(now)).catch((err) => log(`aviso do Pix falhou: ${(err as Error).message}`));
-    await emFila(() => talvezMensalistas(now)).catch((err) => log(`mensalistas: ${(err as Error).message}`));
-    await emFila(() => talvezBateria(now)).catch((err) => log(`aviso de bateria falhou: ${(err as Error).message}`));
-    await emFila(() => talvezCaderno(now)).catch((err) => log(`caderno falhou: ${(err as Error).message}`));
+    // O fim da pelada tem hora certa: só espera a calma, não a vez entre avisos.
+    await rotina('resumo da noite falhou', () => talvezResumo(now), true);
+    await rotina('lembrete do Pix falhou', () => talvezLembrete(now), true);
+    await rotina('mensalistas', () => talvezMensalistas(now));
+    await rotina('lembrete diário do Pix falhou', () => talvezLembreteDiario(now));
+    await rotina('aviso do Pix falhou', () => talvezAvisarDono(now));
+    await rotina('aviso de bateria falhou', () => talvezBateria(now));
+    await rotina('caderno falhou', () => talvezCaderno(now));
     const dentro = dentroDaJanela(now);
     if (!dentro) {
       manterAcordado(false);
@@ -1235,10 +1277,12 @@ async function laco(): Promise<void> {
     } else {
       if (estavaDentro !== true) log(process.platform === 'darwin' ? 'janela aberta: o Mac fica acordado até quarta 20:30.' : 'janela aberta até quarta 20:30.');
       manterAcordado(true);
-      await emFila(async () => {
+      await rotina('lista da semana', async () => {
         // Bom dia de segunda, antes da primeira lista (só se ROBO_BOM_DIA_HORARIO estiver configurado).
         const quarta = proximaQuarta(now);
-        if (horaDeMandarBomDia(now, quarta, estado.bomDiaEnviado)) {
+        const podeMandar = async () => !conversaMensalistas || conversaMensalistas.listaLiberada(now);
+        // O bom dia promete a lista: segurada, ele também não sai.
+        if (horaDeMandarBomDia(now, quarta, estado.bomDiaEnviado) && (await podeMandar())) {
           try {
             await enviarPartesNoGrupo(textoDoBomDia(quarta).split('\n\n'));
             estado = { ...estado, bomDiaEnviado: quarta };
@@ -1251,6 +1295,7 @@ async function laco(): Promise<void> {
         estado = await umaVolta(now, estado, {
           lerLista: (n) => estadoDaSemana(db, n),
           enviar: enviarNoGrupo,
+          podeMandar,
           gravar: (e) => gravarEstado(arquivoEstado, e),
           log,
         });
