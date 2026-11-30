@@ -30,6 +30,8 @@ export class TextoPronto {
     readonly descartar?: () => void,
     /** Mudança na lista: de quem (a fala do modelo que só repete isso sai, o texto pronto já diz). */
     readonly nomes: string[] = [],
+    /** O texto já é a resposta inteira: a fala do modelo, que só o repetiria, não sai. */
+    readonly semFala = false,
   ) {}
 }
 

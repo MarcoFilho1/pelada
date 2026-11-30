@@ -113,7 +113,7 @@ export function MensalistasAdmin({ mes, jogadores, marcados, copiadoDe }: Props)
 
       <div className="hidden lg:col-start-3 lg:row-start-2 lg:mt-4 lg:flex lg:items-center lg:justify-end lg:gap-3">{acoes}</div>
 
-      <p className="mt-6 flex items-baseline gap-3 lg:col-span-3 lg:row-start-3">
+      <p className="mt-6 flex items-baseline gap-3 lg:col-span-2 lg:col-start-1 lg:row-start-3">
         <span className="font-placa text-numero font-semibold tabular-nums" aria-label={`${total} de ${MAX} vagas`}>
           {total}/{MAX}
         </span>
@@ -139,6 +139,13 @@ export function MensalistasAdmin({ mes, jogadores, marcados, copiadoDe }: Props)
         </Link>
         .
       </p>
+
+      <Link
+        href={`/admin/mensalistas/pagamentos?mes=${mes}`}
+        className="mt-2 inline-flex h-12 items-center gap-1 self-start text-base font-medium text-tinta underline underline-offset-4 lg:col-start-3 lg:row-start-3 lg:mt-6 lg:self-center lg:justify-self-end"
+      >
+        Pagamentos de {nomeDoMes(mes).split(' ')[0]}
+      </Link>
 
       {pendenteDeGravar && (
         <p className="mt-2 text-base text-apagado lg:col-span-3 lg:row-start-5">

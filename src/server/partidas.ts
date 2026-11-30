@@ -375,7 +375,9 @@ export async function registrarLance(db: DB, partidaId: number, jogadorId: numbe
     const partida = await travarPartida(tx, partidaId);
     if (partida.encerradaEm) throw new ErroPartida('ja_encerrada');
     if (!(await ladosDaPartida(tx, partidaId)).has(jogadorId)) throw new ErroPartida('fora_da_partida');
-    const tempoMs = tempoDeJogoMs(cronometroDe(partida), now);
+    // Partida esquecida aberta por semanas: o tempo não cabe no campo (int de 32 bits); vale como lance sem tempo.
+    const tempo = tempoDeJogoMs(cronometroDe(partida), now);
+    const tempoMs = tempo > 2_147_483_647 ? null : tempo;
     const [lance] = await tx.insert(lances).values({ partidaId, jogadorId, tipo, criadoEm: now, tempoMs }).returning({ id: lances.id });
     return lance.id;
   });

@@ -55,6 +55,8 @@ export type OpcoesIA = {
   jogador?: string | null;
   /** Privado: as últimas falas da conversa, da mais velha para a mais nova (começa por uma do usuário). */
   historico?: Fala[];
+  /** Privado: a pergunta que o robô fez sozinho e espera resposta (a conversa não a mostra). */
+  contexto?: string;
   /** O caderno da resenha: o que o robô aprendeu do grupo (ver `caderno.ts`). Tempero, nunca regra. */
   caderno?: string[];
 };
@@ -81,6 +83,7 @@ export const SISTEMA = [
   'Sortear: se pedir_sorteio disser que tem gente na lista sem confirmar, pergunte se o sorteio é com ou sem essas pessoas e espere a resposta; depois chame de novo com quem_nao_confirmou. Se o organizador já disse ("sorteia com o David", "sem quem não confirmou"), passe direto.',
   'Mandar no grupo: ver_lista só mostra a lista aqui. Para encaminhar, postar ou mandar a lista no grupo, use mandar_lista_no_grupo; para os times, mandar_times_no_grupo. Nunca diga que mandou no grupo sem a ferramenta ter respondido.',
   'No privado com um organizador, você também pode mostrar e mudar notas (ver_notas, mudar_nota), dar o link do site (link_do_site), trocar jogadores de time num sorteio (trocar_nos_times), mandar a lista no grupo (mandar_lista_no_grupo), desfazer uma mudança na lista (desfazer_mudanca_na_lista), mandar um aviso escrito por você no grupo quando ele pedir para avisar o grupo (mandar_aviso_no_grupo), ver quem pagou o Pix da pelada (ver_pagamentos_do_pix), marcar que um diarista pagou (marcar_pagamento_do_pix), marcar que todos pagaram (marcar_todos_pagos_no_pix) e parar os lembretes diários do Pix sem marcar ninguém (parar_lembretes_do_pix). Todo dia o robô lembra no grupo quem ainda não pagou, até todos pagarem ou um organizador mandar parar. No grupo, essas ferramentas não existem: se pedirem no grupo para mudar nota, marcar pagamento ou algo só de organizador, diga que isso é no privado comigo, só para os organizadores.',
+  'Mensalistas e mensalidade (pagamento mensal, só com quem cuida, no privado): use sempre as ferramentas que começam com mensal, com os nomes como a pessoa escreveu; nunca diga que marcou, tirou ou cobrou sem a ferramenta ter respondido. Quando a ferramenta disser o que vai fazer e perguntar, a ação ainda não foi feita: espere a pessoa responder. Nunca chame uma ferramenta de cobrar, lembrar ou mudar que a pessoa não pediu. Mensalidade é por mês; a diária do diarista depois de cada pelada é outra coisa (ver_pagamentos_do_pix, marcar_pagamento_do_pix): se não der para saber qual das duas, pergunte. Se a mensagem responder à pergunta de mensalistas que você fez, use mensalidade_responder. No grupo, quem disser que quer ser mensalista: quero_ser_mensalista.',
   'Se um organizador perguntar o que você faz, no privado: lista e fila, pôr/confirmar/tirar alguém, cadastrar jogador novo com nota, ver e mudar notas, sortear ou importar times, trocar jogadores de time, aprovar os times e mandar no grupo, mandar a lista no grupo, mandar um aviso no grupo, ver e marcar quem pagou o Pix, link de anotar as partidas, link do site, ranking, artilheiros e assistências, e desfazer a última mudança na lista.',
   'Quando a pessoa fala de si mesma ("eu vou", "me tira"), use o nome dela no site, se vier na mensagem; senão, o nome do WhatsApp. Para chamar a pessoa, use sempre o mesmo nome (o do site, se vier).',
   'Pedido com mais de uma coisa ("ver a lista e sortear", "tira o X e confirma o Y"): faça todas, na ordem pedida, e não pule nenhuma. Se pedir para ver algo antes, chame primeiro a ferramenta de ver.',
@@ -107,6 +110,7 @@ function mensagemDoUsuario(pergunta: string, op: OpcoesIA, agora: Date): string 
     ...(op.privado
       ? ['Conversa: privado com um organizador.']
       : []),
+    ...(op.contexto ? [`Você perguntou há pouco e espera a resposta (mensalistas): ${op.contexto.slice(0, 400)}`] : []),
     // Vai aqui, e não no texto fixo, para o prefixo do cache não mudar a cada dia.
     ...(op.caderno?.length
       ? [
@@ -139,7 +143,7 @@ export function paraTools(fs: Ferramenta[]): Anthropic.Tool[] {
 const cortar = (t: string) => (t.length > MAX_RESPOSTA ? `${t.slice(0, MAX_RESPOSTA - 1).trimEnd()}…` : t);
 
 /** O que a conversa já produziu e precisa chegar ao grupo palavra por palavra. */
-type Anuncios = { acoes: string[]; listas: string[]; proposta: string | null; nomes?: string[] };
+type Anuncios = { acoes: string[]; listas: string[]; proposta: string | null; nomes?: string[]; semFala?: string[] };
 
 const unicos = (ts: string[]) => [...new Set(ts)];
 const juntar = (partes: (string | null | undefined)[]) => partes.filter((p): p is string => !!p?.trim());
@@ -200,6 +204,7 @@ const tirar = (texto: string, partes: string[]) => partes.reduce((t, p) => t.spl
  */
 function montar(prosa: string, a: Anuncios): string[] {
   const integrais = unicos([...a.acoes, ...a.listas]);
+  if (!a.proposta && integrais.length && integrais.every((t) => a.semFala?.includes(t))) return integrais.flatMap((t) => t.split(/\n\s*\n/));
   if (a.proposta) {
     const linha = tirar(prosa, [...integrais, a.proposta])
       .split('\n')
@@ -305,6 +310,7 @@ async function conversar(pergunta: string, op: OpcoesIA, cliente: ClienteIA, sin
           resultado.descartar?.();
           throw new Error('prazo estourado');
         }
+        if (resultado.semFala) anuncios.semFala = [...(anuncios.semFala ?? []), resultado.texto];
         if (resultado.como === 'acao') {
           anuncios.acoes.push(resultado.texto);
           anuncios.nomes = [...(anuncios.nomes ?? []), ...resultado.nomes];

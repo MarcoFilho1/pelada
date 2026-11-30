@@ -29,6 +29,8 @@ import { fotografar, haMudanca, juntarNomes, mudancas, type FotoDaLista } from '
 import { LIMITE_RESPOSTAS, TEXTO_LIMITE, TEXTO_MUITA_GENTE, type Freio } from './freio';
 import { dentroDaJanela } from './janela';
 import { montarMensagem } from './mensagem';
+import { TEXTO_SO_GESTOR, type Gestor, type Mensalistas } from './mensalistas';
+import { interpretarMensalistas, lerNomes, numeroDoMes, querSerMensalista, type Pedido } from './mensalistas-comandos';
 import { ERRO_IA, MODELO_PADRAO, TEXTO_IA_FORA, TEXTO_MAX_MUDANCAS } from './ia';
 import { EnvioIncerto, ErroDeLimite } from './limite';
 import { daQuarta, ehAdmin, MAX_TROCAS, montarProposta, type AnuncioPendente, propostaVencida, TEXTO_SO_ADMIN, votar, type Proposta, type TimesPropostos, type TrocaNosTimes } from './sorteio-zap';
@@ -111,6 +113,11 @@ export type ContextoDaResposta = {
     /** Um organizador mandou parar os lembretes diários a quem falta. */
     pararLembretes?: (now: Date) => string;
   };
+  /** Mensalistas e mensalidade: quem cuida (pelo telefone) e a conversa. Ausente: desligado. */
+  mensalistas?: {
+    gestor: (telefone: string, nome: string | null) => Gestor | null;
+    conversa: Pick<Mensalistas, 'tratar' | 'executar' | 'responderPelaIA' | 'textoDaPergunta' | 'mexeuNaLista' | 'interessadoPeloNome' | 'quantasPerguntas' | 'respondeu'>;
+  };
   /** Privado: descartar a resposta se chegar mais mensagem da pessoa antes dela sair. */
   cancelar?: Cancelamento;
   /** Pausa enquanto o limite de envio segura a resposta (nos testes, instantânea). */
@@ -119,7 +126,7 @@ export type ContextoDaResposta = {
   /** A resposta da IA: um texto ou, em mensagens, a fala e os textos prontos (o privado manda uma por uma). */
   perguntar: (
     texto: string,
-    op: { agora: () => Date; acoes: Ferramenta[]; quem: string; ehJonas: boolean; jogador: string | null; privado: boolean; historico?: Fala[] },
+    op: { agora: () => Date; acoes: Ferramenta[]; quem: string; ehJonas: boolean; jogador: string | null; privado: boolean; historico?: Fala[]; contexto?: string },
   ) => Promise<string | string[]>;
   /** adicionar/confirmar/remover pelo nome, com as regras do jogador no site; `mudanca`: como desfazer. */
   mexerNaLista: (acao: AcaoNaLista, nome: string, now: Date) => Promise<{ texto: string; mudou: boolean; mudanca?: Desfazer }>;
@@ -492,7 +499,7 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
   const marca = { entrouOuConfirmou: false };
   // Uma ação que rodou sem erro vira ✅ no fim (as de leitura não contam: não estão aqui).
   let fez = false;
-  const acoes = (m.privado ? [...ferramentasDeAcao(m, c, marca), ...ferramentasDoOrganizador(m, c)] : ferramentasDeAcao(m, c, marca)).map(
+  const acoes = (m.privado ? [...ferramentasDeAcao(m, c, marca), ...ferramentasDoOrganizador(m, c), ...ferramentasDeMensalistas(m, c)] : ferramentasDeAcao(m, c, marca)).map(
     (f): Ferramenta => ({
       ...f,
       executar: async (args) => {
@@ -506,6 +513,8 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
   c.reagir?.(REACAO_PENSANDO);
   // No privado, a IA vê as últimas falas: "troca o Caio pelo Jonas" e "desfaz" dependem do que veio antes.
   const historico = m.privado && m.remetenteTelefone ? c.memoria?.historico(m.remetenteTelefone, m.quando) : undefined;
+  const gestor = gestorDe(m, c);
+  const contexto = gestor ? await c.mensalistas!.conversa.textoDaPergunta(gestor.indice, m.quando).catch(() => null) : null;
   const r = await c.perguntar(texto, {
     agora: () => m.quando,
     acoes,
@@ -514,6 +523,7 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
     jogador: jogadorDoRemetente(m, c),
     privado: m.privado === true,
     ...(historico?.length ? { historico } : {}),
+    ...(contexto ? { contexto } : {}),
   });
   c.freio.registrarPergunta();
   const partes = Array.isArray(r) ? r : [r];
@@ -713,6 +723,17 @@ export function ferramentasDeAcao(m: MensagemRecebida, c: ContextoDaResposta, ma
         return new TextoPronto(r.texto, 'acao');
       },
     },
+    ...(c.mensalistas && !m.privado
+      ? [
+          {
+            nome: 'quero_ser_mensalista',
+            descricao: 'Põe QUEM ESTÁ FALANDO na fila de vaga de mensalista. Só quando a própria pessoa pedir. Devolve o texto para o grupo.',
+            parametros: semParametros,
+            altera: true,
+            executar: async () => new TextoPronto(await c.mensalistas!.conversa.interessadoPeloNome(jogadorDoRemetente(m, c) ?? m.remetenteNome ?? '', m.quando), 'acao'),
+          },
+        ]
+      : []),
     {
       nome: 'pedir_sorteio',
       descricao:
@@ -1048,6 +1069,14 @@ export async function responder(m: MensagemRecebida, c: ContextoDaResposta): Pro
     c.log('marcação de remetente sem telefone (LID): não dá para saber se é organizador');
   }
 
+  // "@robô quero ser mensalista": qualquer pessoa do grupo entra na fila, com o nome dela.
+  if (c.mensalistas && querSerMensalista(m.texto)) {
+    const texto = await c.mensalistas.conversa.interessadoPeloNome(jogadorDoRemetente(m, c) ?? m.remetenteNome ?? '', m.quando).catch((e) => {
+      c.log(`mensalistas: ${(e as Error).message}`);
+      return TEXTO_MENSALISTAS_FORA;
+    });
+    return responderComando({ tipo: 'pronto', partes: [texto] }, m, c);
+  }
   return responderComando(cmd, m, c);
 }
 
@@ -1070,6 +1099,109 @@ function confirmaOsTimes(m: MensagemRecebida, c: ContextoDaResposta): boolean {
   return PALAVRAS_DE_APROVAR.has(normalizarNome(m.texto).replace(/[.,;:!?]+$/u, '').trim());
 }
 
+const TEXTO_MENSALISTAS_FORA = '😕 Não consegui ver os mensalistas agora. Tenta daqui a pouco';
+
+/** Quem mandou cuida dos mensalistas? (só no privado, pelo telefone) */
+function gestorDe(m: MensagemRecebida, c: ContextoDaResposta): Gestor | null {
+  if (!m.privado || !m.remetenteTelefone || !c.mensalistas) return null;
+  return c.mensalistas.gestor(m.remetenteTelefone, jogadorDoRemetente(m, c) ?? m.remetenteNome);
+}
+
+/** As partes da resposta, se a mensagem é sobre mensalistas. Banco fora não derruba o resto do privado. */
+async function respostaDeMensalista(m: MensagemRecebida, c: ContextoDaResposta): Promise<string[] | null> {
+  if (!c.mensalistas) return null;
+  const gestor = gestorDe(m, c);
+  const pedido = interpretarMensalistas(m.texto);
+  if (!gestor) {
+    // "Caio pagou" de outro organizador segue sendo a diária; o resto é só de quem cuida.
+    const daDiaria = pedido && (((pedido.tipo === 'pagou' || pedido.tipo === 'nao_pagou') && !pedido.certo) || pedido.tipo === 'quem_falta');
+    return pedido && !daDiaria ? [TEXTO_SO_GESTOR] : null;
+  }
+  try {
+    const p = c.proposta.atual;
+    const temTimes = c.anuncio.atual !== null || (!!p && !propostaVencida(p, m.quando) && !p.votos.some((v) => ehAdmin(v, [m.remetenteTelefone!])));
+    return await c.mensalistas.conversa.tratar(m.texto, gestor, m.quando, { temTimes });
+  } catch (e) {
+    c.log(`mensalistas: ${(e as Error).message}`);
+    // A diária não depende do banco de mensalidades: "Caio pagou" segue o caminho de sempre.
+    const daDiaria = pedido && (((pedido.tipo === 'pagou' || pedido.tipo === 'nao_pagou') && !pedido.certo) || pedido.tipo === 'quem_falta');
+    return pedido && !daDiaria ? [TEXTO_MENSALISTAS_FORA] : null;
+  }
+}
+
+const comEnum = (campo: string, valores: string[], descricao: string, comOsNomes = false): Parametros => ({
+  type: 'object',
+  properties: { [campo]: { type: 'string', enum: valores, description: descricao }, ...(comOsNomes ? { nomes: { type: 'string', description: 'Os nomes, separados por vírgula (vazio se não precisa).' } } : {}) },
+  required: [campo, ...(comOsNomes ? ['nomes'] : [])],
+  additionalProperties: false,
+});
+const comTextos = (campos: Record<string, string>): Parametros => ({
+  type: 'object',
+  properties: Object.fromEntries(Object.entries(campos).map(([k, d]) => [k, { type: 'string', description: d }])),
+  required: Object.keys(campos),
+  additionalProperties: false,
+});
+
+/** As ferramentas de mensalistas, só no privado de quem cuida; cada uma é o mesmo pedido do comando escrito. */
+export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaResposta): Ferramenta[] {
+  const gestor = gestorDe(m, c);
+  if (!gestor) return [];
+  const conversa = c.mensalistas!.conversa;
+  const campo = (args: unknown, nome: string): string => {
+    const v = (args as Record<string, unknown> | null)?.[nome];
+    return typeof v === 'string' ? v.trim().slice(0, 200) : '';
+  };
+  const nomesDe = (args: unknown): string[] => {
+    const l = lerNomes(campo(args, 'nomes'));
+    if (!l.length) throw new ErroDeFerramenta('Faltou o nome.');
+    return l;
+  };
+  const ferramenta = (nome: string, descricao: string, parametros: Parametros, pedido: (args: unknown) => Pedido | null, altera = true): Ferramenta => ({
+    nome,
+    descricao,
+    parametros,
+    altera,
+    async executar(args) {
+      const p = pedido(args);
+      if (!p) throw new ErroDeFerramenta('Pedido inválido.');
+      // A IA às vezes emenda um lembrete que ninguém pediu: a mensagem precisa falar disso.
+      if ((p.tipo === 'lembrar' && !/lembr|cobr|avis|cutuc|chama/iu.test(m.texto)) || (p.tipo === 'abrir' && !/abr|come[cç]|inici|cobr/iu.test(m.texto))) {
+        throw new ErroDeFerramenta('A pessoa não pediu isso agora. Só responda o que ela perguntou.');
+      }
+      // Numa pergunta ("o Caio pagou?"), nada é marcado sem confirmar.
+      return new TextoPronto((await conversa.executar(p, gestor, m.quando, { confirmar: m.texto.includes('?') })).join('\n\n'), altera ? 'acao' : 'lista', undefined, [], true);
+    },
+  });
+  const escolha = (args: unknown, nome: string, mapa: Record<string, Pedido>) => mapa[campo(args, nome)] ?? null;
+  return [
+    ferramenta('mensalistas_ver', 'Mostra os mensalistas do mês: situacao (quem pagou e quem falta), total (quanto entrou), fila (quem quer ser mensalista) ou preco_para_entrar (quanto paga e quando começa quem entra agora). Use também para saber se uma pessoa pagou a mensalidade.', comEnum('o_que', ['situacao', 'total', 'fila', 'preco_para_entrar'], 'O que mostrar.'), (a) => escolha(a, 'o_que', { situacao: { tipo: 'mensalistas' }, total: { tipo: 'total' }, fila: { tipo: 'interessados' }, preco_para_entrar: { tipo: 'quanto' } }), false),
+    ferramenta('mensalistas_historico', 'O histórico de mensalidades de uma pessoa.', comNome, (a) => ({ tipo: 'historico', nome: lerNome(a) }), false),
+    ferramenta('mensalidade_pagou', 'Marca que uma ou mais pessoas pagaram a MENSALIDADE. Só quando o organizador afirmar que pagaram (não quando ele só conta o que alguém disse).', comTextos({ nomes: 'Os nomes, separados por vírgula.', mes: 'O mês, se ele disse (ex.: "novembro"); senão, vazio.' }), (a) => {
+      const mes = numeroDoMes(campo(a, 'mes'));
+      return { tipo: 'pagou', nomes: nomesDe(a), certo: true, ...(mes ? { mes } : {}) };
+    }),
+    ferramenta('mensalidade_mudar', 'nao_pagou: desfaz um pagamento marcado. dispensar: não cobra a pessoa neste mês e mantém a vaga.', comEnum('acao', ['nao_pagou', 'dispensar'], 'O que fazer.', true), (a) => (campo(a, 'acao') === 'nao_pagou' ? { tipo: 'nao_pagou', nomes: nomesDe(a), certo: true } : campo(a, 'acao') === 'dispensar' ? { tipo: 'dispensa', nomes: nomesDe(a) } : null)),
+    ferramenta('mensalidade_cobranca', 'abrir: abre a cobrança do mês e avisa no grupo. lembrar: lembra no grupo quem falta. parar / voltar: os lembretes do mês. Só quando o organizador pedir.', comEnum('acao', ['abrir', 'lembrar', 'parar', 'voltar'], 'O que fazer.'), (a) => escolha(a, 'acao', { abrir: { tipo: 'abrir' }, lembrar: { tipo: 'lembrar' }, parar: { tipo: 'parar' }, voltar: { tipo: 'voltar_lembretes' } })),
+    ferramenta('mensalidade_pausar', 'Não cobra uma pessoa até um dia.', comTextos({ nomes: 'Os nomes, separados por vírgula.', ate: 'Até quando: "sexta", "dia 10" ou "10/12".' }), (a) => ({ tipo: 'pausar', nomes: nomesDe(a), ate: campo(a, 'ate') })),
+    ferramenta('mensalistas_mudar', 'Muda a lista de mensalistas do mês (não é a lista da semana): tirar, botar (novo entra no mês seguinte se este já começou), ou tirar_quem_nao_pagou (nomes vazio).', comEnum('acao', ['tirar', 'botar', 'tirar_quem_nao_pagou'], 'O que fazer.', true), (a) => (campo(a, 'acao') === 'tirar_quem_nao_pagou' ? { tipo: 'tirar_devedores' } : campo(a, 'acao') === 'tirar' || campo(a, 'acao') === 'botar' ? { tipo: campo(a, 'acao') as 'tirar' | 'botar', nomes: nomesDe(a) } : null)),
+    ferramenta('mensalistas_trocar', 'Troca um mensalista por outra pessoa na lista do mês.', comTextos({ sai: 'Quem sai.', entra: 'Quem entra.' }), (a) => (campo(a, 'sai') && campo(a, 'entra') ? { tipo: 'trocar', sai: campo(a, 'sai'), entra: campo(a, 'entra') } : null)),
+    ferramenta('mensalistas_fila', 'A fila de quem quer ser mensalista: por ou tirar uma pessoa.', comTextos({ acao: '"por" ou "tirar".', nome: 'O nome da pessoa.' }), (a) => ({ tipo: campo(a, 'acao') === 'tirar' ? 'nao_quer' : 'quer', nome: lerNome(a) })),
+    ferramenta('mensalidade_desfazer', 'Desfaz a última mudança de mensalistas ou mensalidade (não a da lista da semana).', semParametros, () => ({ tipo: 'desfazer' })),
+    ferramenta('mensalidade_valor', 'Define o valor da mensalidade. Só quando o organizador disser o valor novo.', comTextos({ valor: 'O valor, ex.: "44".' }), (a) => ({ tipo: 'valor', valor: campo(a, 'valor') })),
+    {
+      nome: 'mensalidade_responder',
+      descricao: 'A resposta do organizador à pergunta de mensalistas que está em aberto. Só se ele respondeu claramente; "exceto" traz os nomes que ele pediu para deixar de fora, e "somente" os únicos que ele quer (vazios se nenhum). Na dúvida entre os dois, pergunte.',
+      parametros: comTextos({ resposta: '"sim" ou "nao".', exceto: 'Nomes para deixar de fora, separados por vírgula, ou vazio.', somente: 'Os únicos nomes que valem, separados por vírgula, ou vazio.' }),
+      altera: true,
+      async executar(args) {
+        const r = normalizarNome(campo(args, 'resposta'));
+        if (r !== 'sim' && r !== 'nao') throw new ErroDeFerramenta('A resposta é "sim" ou "nao". Na dúvida, pergunte.');
+        return new TextoPronto((await conversa.responderPelaIA(r, { exceto: lerNomes(campo(args, 'exceto')), somente: lerNomes(campo(args, 'somente')) }, gestor, m.quando)).join('\n\n'), 'acao', undefined, [], true);
+      },
+    },
+  ];
+}
+
 async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): Promise<Resposta | null> {
   if (m.remetenteTelefone === null) return ignorada(m, c, 'privado sem telefone (LID)');
   if (!ehAdmin(m.remetenteTelefone, c.admins)) {
@@ -1078,11 +1210,19 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
   }
   // Com times esperando o voto deste organizador, "confirmar", "ok", "aprovado" valem como o "sim":
   // é o que a pessoa responde ao receber os times, e sem isto virava presença na lista.
-  const cmd: Comando = confirmaOsTimes(m, c) ? { tipo: 'sim' } : interpretarPrivado(m.texto);
+  const simTimes = /^sim,? (?:pros |para os |os )?times$/u.test(normalizarNome(m.texto).replace(/[.!]+$/u, ''));
+  let cmd: Comando = simTimes || confirmaOsTimes(m, c) ? { tipo: 'sim' } : interpretarPrivado(m.texto);
   if (!simDeOrganizador(cmd, m, c) && !c.freio.podeResponder()) return avisarLimite(m, c);
+  const quemCuida = gestorDe(m, c);
+  const perguntasAntes = quemCuida ? c.mensalistas!.conversa.quantasPerguntas(quemCuida.indice) : 0;
+  const deMensalista = simTimes ? null : await respostaDeMensalista(m, c);
+  if (deMensalista) cmd = { tipo: 'pronto', partes: deMensalista };
   const r = await responderComando(cmd, m, c);
   const tel = m.remetenteTelefone;
-  c.memoria?.guardarDesfazer(tel, mudancasDaMensagem.get(m) ?? [], m.quando);
+  const mudancasNaLista = mudancasDaMensagem.get(m) ?? [];
+  c.memoria?.guardarDesfazer(tel, mudancasNaLista, m.quando);
+  if (quemCuida && mudancasNaLista.length) c.mensalistas!.conversa.mexeuNaLista(quemCuida.indice);
+  if (quemCuida && r) c.mensalistas!.conversa.respondeu(quemCuida.indice, perguntasAntes);
   if (r) c.memoria?.registrar(tel, m.texto, r.texto, m.quando);
   return r && { ...r, ehListaCompleta: false, gravar: undefined };
 }
@@ -1194,6 +1334,10 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
       if (partes.length > 1) emPartes = partes;
       break;
     }
+    case 'pronto':
+      r = { texto: cmd.partes.join('\n\n') };
+      if (cmd.partes.length > 1) emPartes = cmd.partes;
+      break;
     case 'recusa':
       r = { texto: cmd.texto };
       break;

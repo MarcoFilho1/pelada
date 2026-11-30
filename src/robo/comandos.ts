@@ -24,6 +24,8 @@ export type Comando =
   /** "importar" seguido dos times colados (as linhas ficam como vieram). */
   | { tipo: 'importar'; texto: string }
   | { tipo: 'pergunta'; texto: string }
+  /** Resposta já montada (mensalistas). */
+  | { tipo: 'pronto'; partes: string[] }
   /** Comando reconhecido mas recusado antes de chegar ao site; `texto` é a resposta. */
   | { tipo: 'recusa'; texto: string };
 
@@ -214,6 +216,7 @@ export const TEXTO_AJUDA = [
   '✅ confirmar Nome — confirma quem está na lista — até 3 nomes: A, B e C',
   '👋 remover Nome — tira da lista ou da fila — até 3 nomes: A, B e C',
   '🙋 confirmar eu, remover eu — vale para você mesmo',
+  '🎟️ quero ser mensalista — entra na fila de vaga de mensalista',
   '⚽ artilheiro · 🎯 garçom · 🏆 ranking — os primeiros do mês',
   '👕 times — os times de hoje, depois de confirmados',
   '',
@@ -238,6 +241,8 @@ export const TEXTO_AJUDA_PRIVADO = [
   '✏️ nota Fulano 3,5 — muda a nota',
   '🆕 cadastrar Nome - nota — jogador novo (ex.: Caio - 2,5, João - 3)',
   '🌐 site — o link do site',
+  '',
+  '💰 ajuda mensalistas — pagamento e lista do mês (só quem cuida)',
   '',
   '📋 lista · ⏳ falta confirmar · 📝 fila · ➕ adicionar · ✅ confirmar · 👋 remover · ⚽ artilheiro · 🎯 garçom · 🏆 ranking — como no grupo',
 ].join('\n');
