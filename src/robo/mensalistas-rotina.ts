@@ -3,9 +3,10 @@
 // reiniciar ou trocar de aparelho não repete nada. Nunca fala no silêncio.
 import type { DB } from '@/db/client';
 import { mesDaVez, primeiraQuarta, reais } from '@/domain/mensalidade';
-import { dataDe, diaMes, inicioJogo, nomeDoMes } from '@/domain/tempo';
+import { dataDe, diaMes, inicioJogo, nomeDoMes, proximaQuarta } from '@/domain/tempo';
 import * as M from '@/server/mensalidades';
 import { emSilencio } from './agenda';
+import { horaDaLista } from './segunda';
 import { juntarNomes } from './foto';
 import { cobraveis, partesDaSituacao, type Mensalistas, type Novidades } from './mensalistas';
 
@@ -20,16 +21,22 @@ const horaDe = (now: Date) => new Date(now.getTime() - 3 * HORA_MS).getUTCHours(
 const maisDias = (data: string, n: number) => new Date(Date.parse(`${data}T12:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
 const curto = (mes: string) => nomeDoMes(mes).split(' ')[0];
 
-export type ContextoDaRotina = { db: DB; m: Mensalistas; log: (l: string) => void; novidades?: Novidades | null };
+export type ContextoDaRotina = { db: DB; m: Mensalistas; log: (l: string) => void; novidades?: Novidades | null; listaJaSaiu?: boolean };
 
 /** Uma passada. Faz no máximo uma conversa nova por vez. */
+/** Do dia em que a lista sairia até o jogo, sem outra pergunta no caminho: solta a lista agora ou espera? */
+async function daLista(now: Date, c: ContextoDaRotina): Promise<void> {
+  if (emSilencio(now) || horaDe(now) < 9 || horaDe(now) >= 21) return;
+  if (dataDe(now) >= dataDe(horaDaLista(proximaQuarta(now)))) await c.m.perguntarDaLista(now, c.listaJaSaiu ?? false);
+}
+
 export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Promise<void> {
   if (!emSilencio(now) && horaDe(now) >= 9 && horaDe(now) < 21) {
     await c.m.apresentar(now);
     await c.m.contarNovidades(c.novidades ?? null, now);
   }
   const config = await M.lerConfig(c.db);
-  if (!config) return;
+  if (!config) return daLista(now, c);
   const mes = mesDaVez(now);
   const avisos = await M.avisosDoMes(c.db, mes);
   await marcarPresenca(now, mes, avisos, c);
@@ -46,14 +53,15 @@ export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Prom
   if (!aberto) {
     const quinta = maisDias(primeira, -6);
     if (hoje < quinta || hoje > primeira || hora < 10 || now >= inicioJogo(primeira)) return;
-    if (avisos.has('nao-abrir') || avisos.has(`perguntou-abrir:${hoje}`)) return;
+    if (avisos.has('nao-abrir') || avisos.has(`perguntou-abrir:${hoje}`)) return daLista(now, c);
     const { mensalistas, novos } = await M.listaParaAbrir(c.db, mes);
-    if (!mensalistas.length && !novos.length) return;
+    if (!mensalistas.length && !novos.length) return daLista(now, c);
     const lista = juntarNomes([...mensalistas, ...novos].map((x) => x.nome));
     const valor = reais(config.valorCentavos);
     const partes = [`Tá chegando a mensalidade de ${curto(mes)}`, `Os mensalistas são ${mensalistas.length}: ${juntarNomes(mensalistas.map((x) => x.nome))}`];
     if (novos.length) partes.push(`E ${novos.length === 1 ? 'entra' : 'entram'} ${juntarNomes(novos.map((x) => x.nome))}, que ${novos.length === 1 ? 'pediu' : 'pediram'} vaga`);
     partes.push(`Posso abrir a cobrança de ${valor} e avisar no grupo? Se alguém for sair, me diz quem`);
+    if (!(await c.m.listaLiberada(now))) partes.splice(-1, 0, 'A lista de quarta eu só solto depois disso, se quiser antes manda *solta a lista*');
     const ok = await c.m.perguntarATodos({ acao: 'abrir', mes, fora: [] }, partes, `abrir a mensalidade de ${curto(mes)} (${valor}) para ${lista}`, now, 20);
     if (ok) await fez(`perguntou-abrir:${hoje}`);
     return;

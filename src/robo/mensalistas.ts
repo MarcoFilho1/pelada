@@ -3,12 +3,12 @@
 import type { DB } from '@/db/client';
 import { lerValor, mesDaVez, mesDeEntrada, mesSeguinte, primeiraQuarta, reais } from '@/domain/mensalidade';
 import { acharJogador, normalizarNome, sugerirNome } from '@/domain/nome';
-import { dataDe, diaMes, inicioJogo, MAX_MENSALISTAS, nomeDoMes } from '@/domain/tempo';
+import { dataDe, diaMes, inicioJogo, MAX_MENSALISTAS, nomeDoMes, prazoMensalista, proximaQuarta } from '@/domain/tempo';
 import { listarJogadores } from '@/server/jogadores';
 import * as M from '@/server/mensalidades';
 import { idDaPeladaDaData } from '@/server/pelada';
 import { juntarNomes } from './foto';
-import { interpretarMensalistas, lerData, lerDeQuem, lerResposta, naoEntendeu, querOsComandos, AJUDA_MENSALISTAS, COMO_FUNCIONA, UM_EXEMPLO, type Pedido, type RespostaLida } from './mensalistas-comandos';
+import { interpretarMensalistas, lerData, lerDeQuem, lerResposta, lerRespostaDaLista, naoEntendeu, querOsComandos, AJUDA_MENSALISTAS, COMO_FUNCIONA, UM_EXEMPLO, type Pedido, type RespostaLida } from './mensalistas-comandos';
 
 type Pessoa = { jogadorId: number; nome: string };
 
@@ -21,6 +21,7 @@ export type Acao =
   | { acao: 'tirar'; mes: string; pessoas: Pessoa[]; porNaoPagar: boolean }
   | { acao: 'trocar'; mes: string; sai: Pessoa; entra: Pessoa }
   | { acao: 'comandos' }
+  | { acao: 'lista'; mes: string; quarta: string }
   | { acao: 'desfazer'; id: number }
   | { acao: 'de_quem'; mes: string; comprovante: number };
 
@@ -33,6 +34,8 @@ export type Dependencias = {
   db: DB;
   /** Quantos cuidam dos mensalistas (as posições 0..n-1). */
   gestores: number;
+  /** Qual deles é o dono da pelada (quem decide se a lista sai); sem dizer, o último. */
+  dono?: number;
   pixChave: string | null;
   /** Manda no grupo, em mensagens curtas (lança se não saiu). */
   enviarGrupo: (partes: string[]) => Promise<void>;
@@ -172,12 +175,21 @@ export class Mensalistas {
     if (p?.acao.acao === 'comandos' && this.ultimaFoiPergunta.has(g.indice) && !op.temTimes && querOsComandos(texto)) {
       return this.responder(p, { tipo: 'sim' }, g, now);
     }
+    if (p?.acao.acao === 'lista') {
+      const r = lerRespostaDaLista(texto);
+      const daLista = /lista/iu.test(texto);
+      if (r && (this.ultimaFoiPergunta.has(g.indice) || daLista) && !(op.temTimes && !daLista) && !interpretarMensalistas(texto)) return this.decidirLista(p.acao.mes, p.acao.quarta, r, g, now);
+      if (!r && this.ultimaFoiPergunta.has(g.indice) && lerResposta(texto)?.tipo === 'sim') {
+        this.marcarPergunta(g.indice);
+        return ['Sim pra qual? Solto a lista *agora* ou *espero*?'];
+      }
+    }
     const explicadoHa = now.getTime() - (this.explicou.get(g.indice) ?? 0);
     if (explicadoHa < 30 * 60_000 && naoEntendeu(texto) && !interpretarMensalistas(texto)) {
       this.explicou.delete(g.indice);
       return UM_EXEMPLO;
     }
-    if (p) {
+    if (p && p.acao.acao !== 'lista') {
       const t = normalizarNome(texto).replace(/[.!]+$/u, '').trim();
       const explicito = /^(?:sim|nao) mensalidade$/.test(t);
       const daVez = this.ultimaFoiPergunta.has(g.indice);
@@ -230,6 +242,7 @@ export class Mensalistas {
     const p = await this.perguntaAberta(g.indice, now);
     if (!p) return ['Não tenho nenhuma pergunta de mensalidade esperando você'];
     if (p.acao.acao === 'de_quem') return ['Me diz só o nome: de quem é o comprovante?'];
+    if (p.acao.acao === 'lista') return ['Me diz só: solto a lista *agora* ou *espero*?'];
     if (resposta === 'nao') return this.responder(p, { tipo: 'nao' }, g, now);
     if (op.exceto?.length && op.somente?.length) return [TEXTO_PERGUNTE_DE_NOVO];
     const r: RespostaLida = op.somente?.length ? { tipo: 'sim_so', nomes: op.somente } : op.exceto?.length ? { tipo: 'sim_menos', nomes: op.exceto } : { tipo: 'sim' };
@@ -292,6 +305,10 @@ export class Mensalistas {
       case 'ajuda':
         this.explicou.set(g.indice, now.getTime());
         return AJUDA_MENSALISTAS;
+      case 'solta_lista':
+      case 'segura_lista':
+        if (proximaQuarta(now) !== primeiraQuarta(mes) || aberto) return ['A lista de quarta já tá liberada, eu só seguro na primeira semana do mês, antes de abrir a mensalidade'];
+        return this.decidirLista(mes, primeiraQuarta(mes), pedido.tipo === 'solta_lista' ? 'solta' : 'segura', g, now);
       case 'explica':
         this.explicou.set(g.indice, now.getTime());
         return COMO_FUNCIONA;
@@ -660,6 +677,8 @@ export class Mensalistas {
         await M.trocarParaODepois(db, a.mes, a.sai.jogadorId, a.entra.jogadorId, d);
         return feito(`🔁 Saiu ${a.sai.nome}, e ${a.entra.nome} entra em ${mesCurto(mesSeguinte(a.mes))}`);
       }
+      case 'lista':
+        return [TEXTO_PERGUNTE_DE_NOVO];
       case 'comandos':
         this.explicou.set(g.indice, now.getTime());
         return COMO_FUNCIONA;
@@ -796,7 +815,8 @@ export class Mensalistas {
     for (let i = 0; i < this.d.gestores; i++) {
       const outra = await this.perguntaAberta(i, now);
       // O "quer ver os comandos?" da apresentação não segura as perguntas do mês.
-      if (outra && outra.acao.acao !== 'comandos') return false;
+      // A da lista também não: acertar os mensalistas vem antes (e "solta a lista" vale a qualquer hora).
+      if (outra && outra.acao.acao !== 'comandos' && outra.acao.acao !== 'lista') return false;
     }
     const grupo = `${acao.acao}:${now.getTime()}`;
     const p: Pergunta = { acao, texto, grupo, ate: new Date(now.getTime() + horas * 3_600_000).toISOString() };
@@ -831,6 +851,79 @@ export class Mensalistas {
         this.d.log(`mensalistas: apresentação fica para depois: ${(e as Error).message}`);
       }
     }
+  }
+
+  // ---- A lista da semana no começo do mês ----
+
+  /**
+   * A lista da semana pode ir ao grupo? Na semana da primeira pelada do mês, só depois de os mensalistas
+   * estarem acertados (a mensalidade aberta) ou de alguém mandar soltar.
+   */
+  async listaLiberada(now: Date): Promise<boolean> {
+    const mes = mesDaVez(now);
+    const quarta = proximaQuarta(now);
+    if (quarta !== primeiraQuarta(mes) || (await M.lerMes(this.d.db, mes))) return true;
+    return (await M.avisosDoMes(this.d.db, mes)).has(`lista-solta:${quarta}`);
+  }
+
+  private async decidirLista(mes: string, quarta: string, r: 'solta' | 'segura', g: Gestor, now: Date): Promise<string[]> {
+    const { db } = this.d;
+    for (let i = 0; i < this.d.gestores; i++) {
+      const l = await M.lerPergunta(db, String(i));
+      if (l && (JSON.parse(l.dados) as Pergunta).acao.acao === 'lista') await M.apagarPergunta(db, String(i));
+    }
+    if (r === 'solta') {
+      await M.anotarAviso(db, mes, `lista-solta:${quarta}`, now);
+      await M.apagarAviso(db, mes, `lista-segura:${quarta}`);
+      await this.contarAoOutro(g, [`${g.nome} mandou soltar a lista de quarta`]);
+      return [this.variante(['Fechou, vou soltar a lista', 'Beleza, já já a lista sai lá', 'Tranquilo, solto a lista'])];
+    }
+    await M.anotarAviso(db, mes, `lista-segura:${quarta}`, now);
+    await M.apagarAviso(db, mes, `lista-solta:${quarta}`);
+    await this.contarAoOutro(g, [`${g.nome} pediu pra segurar a lista de quarta até acertar os mensalistas`]);
+    return ['Beleza, seguro a lista', 'Quando quiser é só mandar *solta a lista*, e se a mensalidade abrir antes eu solto'];
+  }
+
+  /**
+   * Com a lista segurada, pergunta ao dono da pelada se solta ou espera. Sem resposta em 4 horas, pergunta
+   * também aos outros que cuidam; quem mandou esperar ouve a pergunta de novo só no dia seguinte.
+   */
+  async perguntarDaLista(now: Date, jaSaiu: boolean): Promise<void> {
+    if (await this.listaLiberada(now)) return;
+    const mes = mesDaVez(now);
+    const quarta = proximaQuarta(now);
+    const hoje = dataDe(now);
+    const avisos = await M.avisosDoMes(this.d.db, mes);
+    const antes = avisos.get(`perguntou-lista:${quarta}`);
+    const segura = avisos.get(`lista-segura:${quarta}`);
+    if (segura && dataDe(segura) === hoje) return;
+    // Acabou de se apresentar: deixa a pessoa responder primeiro.
+    const apresentei = (await M.avisosDoMes(this.d.db, 'sempre')).get(`apresentacao:${this.d.dono ?? this.d.gestores - 1}`);
+    if (apresentei && now.getTime() - apresentei.getTime() < 45 * 60_000) return;
+    if (antes && dataDe(antes) === hoje && now.getTime() - antes.getTime() < 4 * 3_600_000) return;
+    const dono = this.d.dono ?? this.d.gestores - 1;
+    const quem = antes && !segura ? [...Array(this.d.gestores).keys()] : [dono];
+    const partes = antes
+      ? ['E a lista de quarta, solto agora ou continuo segurando?']
+      : jaSaiu
+        ? [`Já soltei a lista de quarta, mas os mensalistas de ${mesCurto(mes)} ainda não tão acertados`, 'Continuo mandando ou espero vocês acertarem?']
+        : ['Começo de mês, então antes de soltar a lista de quarta quero ver contigo', `Os mensalistas de ${mesCurto(mes)} ainda não tão acertados`, 'Solto a lista agora ou espero vocês acertarem?'];
+    // Perto da hora, quem decide precisa saber do prazo.
+    if (antes && hoje === quarta && now < prazoMensalista(quarta)) partes.unshift('Hoje às 14h fecha o prazo dos mensalistas confirmarem');
+    let saiu = false;
+    for (const i of quem) {
+      if (await this.perguntaAberta(i, now).then((o) => o && o.acao.acao !== 'comandos' && o.acao.acao !== 'lista')) continue;
+      try {
+        await this.d.enviarGestor(i, partes);
+        const p: Pergunta = { acao: { acao: 'lista', mes, quarta }, texto: 'soltar a lista de quarta no grupo agora ou esperar acertar os mensalistas', grupo: null, ate: new Date(now.getTime() + 20 * 3_600_000).toISOString() };
+        await M.guardarPergunta(this.d.db, String(i), JSON.stringify(p), now);
+        this.marcarPergunta(i);
+        saiu = true;
+      } catch (e) {
+        this.d.log(`lista: a pergunta fica para depois: ${(e as Error).message}`);
+      }
+    }
+    if (saiu) await M.anotarAviso(this.d.db, mes, `perguntou-lista:${quarta}`, now);
   }
 
   /** O que mudou na atualização, uma vez para cada um; espera a pessoa responder o que ela já tem em aberto. */

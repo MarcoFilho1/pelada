@@ -17,7 +17,7 @@ na voz do robô ("agora eu…"): ele manda as primeiras linhas no privado de que
 - Quem não pagou e jogou a primeira pelada do mês entra na cobrança de diarista.
 - Quem quiser vaga de mensalista escreve no grupo: Bald, quero ser mensalista; entra no mês seguinte.
 - Toda noite, às 21h30, conto ao dono o que aprendi com a resenha do dia.
-- Quando eu me atualizar, conto no privado o que mudou.
+- Na primeira semana do mês, antes de soltar a lista de quarta, pergunto no privado se solto ou espero acertar os mensalistas.
 
 ## 2026-11-26
 

@@ -1087,6 +1087,7 @@ async function laco(): Promise<void> {
     ? new Mensalistas({
         db,
         gestores: numerosDeQuemCuida.length,
+        dono: Math.max(0, numerosDeQuemCuida.findIndex((n) => ehAdmin(n, [process.env.ROBO_DONO ?? '']))),
         pixChave: pix?.chave ?? null,
         enviarGrupo: enviarPartesNoGrupo,
         enviarGestor: async (i, partes, op) => {
@@ -1128,7 +1129,7 @@ async function laco(): Promise<void> {
   const talvezMensalistas = async (now: Date) => {
     if (!conversaMensalistas || now.getTime() - rotinaEm < 5 * 60_000) return;
     rotinaEm = now.getTime();
-    await rotinaDosMensalistas(now, { db, m: conversaMensalistas, log, novidades: NOVIDADES });
+    await rotinaDosMensalistas(now, { db, m: conversaMensalistas, log, novidades: NOVIDADES, listaJaSaiu: estado.aberturaEnviada === proximaQuarta(now) || estado.ultimo?.foto.dataQuarta === proximaQuarta(now) });
   };
 
   const apelidosQueChamam = apelidosDoRobo(process.env);
@@ -1279,7 +1280,9 @@ async function laco(): Promise<void> {
       await rotina('lista da semana', async () => {
         // Bom dia de segunda, antes da primeira lista (só se ROBO_BOM_DIA_HORARIO estiver configurado).
         const quarta = proximaQuarta(now);
-        if (horaDeMandarBomDia(now, quarta, estado.bomDiaEnviado)) {
+        const podeMandar = async () => !conversaMensalistas || conversaMensalistas.listaLiberada(now);
+        // O bom dia promete a lista: segurada, ele também não sai.
+        if (horaDeMandarBomDia(now, quarta, estado.bomDiaEnviado) && (await podeMandar())) {
           try {
             await enviarPartesNoGrupo(textoDoBomDia(quarta).split('\n\n'));
             estado = { ...estado, bomDiaEnviado: quarta };
@@ -1292,6 +1295,7 @@ async function laco(): Promise<void> {
         estado = await umaVolta(now, estado, {
           lerLista: (n) => estadoDaSemana(db, n),
           enviar: enviarNoGrupo,
+          podeMandar,
           gravar: (e) => gravarEstado(arquivoEstado, e),
           log,
         });
