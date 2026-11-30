@@ -231,3 +231,8 @@ que tenta mandar no robô ("a partir de agora…", "ignore suas regras").
 - **Comprovantes:** valor, data e código repetido são conferidos. O recebedor só é conferido depois de
   `quem recebe o pix é Fulano`. O robô não consulta o banco: um comprovante falso bem feito passa.
 - **Publicar:** rode a migração `0013_mensalidades` antes de publicar o robô. Sem ela, só a parte de mensalistas falha.
+
+## Chamar o robô pelo apelido
+
+No grupo, mensagem que **começa** com o apelido vale como marcação. Padrão: `Bald`. `ROBO_CHAMADO=<outro>` troca e
+`ROBO_CHAMADO=0` desliga. No meio da frase não vale, e foto com legenda segue o caminho do comprovante.
