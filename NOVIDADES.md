@@ -9,7 +9,7 @@ começando com `- `. Diga o que a pessoa passa a ver ou a poder fazer. Mudança 
 
 ## 2026-11-30
 
-- No grupo, dá para chamar o robô de Bald no começo da mensagem, sem marcar: Bald, me confirma na pelada.
+- No grupo, dá para chamar o robô de Bald ou Baldinho no começo da mensagem, sem marcar: Bald, me confirma na pelada.
 - O robô agora cuida dos mensalistas: abre a mensalidade, lembra quem falta e reconhece o comprovante. Mande ajuda mensalistas no privado.
 - Ele conta a vocês dois quem já pagou e quem falta, e pergunta antes de abrir, cobrar ou tirar alguém.
 - Quem não pagou só sai da lista de mensalistas com o sim de um dos dois, e dá para desfazer.
