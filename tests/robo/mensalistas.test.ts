@@ -3,7 +3,7 @@ import type { DB } from '@/db/client';
 import { jogadores, peladas, presencas } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { APRESENTACAO, partesDasNovidades, Mensalistas, type Gestor } from '@/robo/mensalistas';
-import { COMO_FUNCIONA, lerRespostaDaLista, querOsComandos, UM_EXEMPLO } from '@/robo/mensalistas-comandos';
+import { COMO_FUNCIONA, interpretarMensalistas, lerRespostaDaLista, querOsComandos, UM_EXEMPLO } from '@/robo/mensalistas-comandos';
 import { rotinaDosMensalistas } from '@/robo/mensalistas-rotina';
 import * as M from '@/server/mensalidades';
 import { definirMensalistas } from '@/server/mensalistas';
@@ -73,7 +73,9 @@ const abrir = async (now = SEG) => {
 describe('comandos', () => {
   it('sem valor ou sem abrir, explica o que falta', async () => {
     expect((await diz('abre a mensalidade de dezembro'))!.join()).toContain('a mensalidade custa 44');
-    expect(await diz('a mensalidade custa 44')).toEqual(['✅ Mensalidade em R$ 44']);
+    const valor = await diz('a mensalidade custa 44');
+    expect(valor![0]).toBe('Anotei, R$ 44 por mês');
+    expect(valor![1]).toContain('Vou abrir a mensalidade de dezembro');
     expect((await diz('quem falta pagar o mês'))!.join()).toContain('ainda não foi aberta');
   });
   it('abrir só depois do sim; avisa o grupo e o outro organizador', async () => {
@@ -430,6 +432,35 @@ describe('rotina do mês', () => {
     for (const t of ['agora', 'pode soltar', 'solta ai', 'manda ve', 'continua', 'pode mandar']) expect(lerRespostaDaLista(t)).toBe('solta');
     for (const t of ['espera', 'depois', 'nao solta ainda', 'segura ai', 'agora nao', 'não manda agora', 'deixa pra depois', 'pode esperar']) expect(lerRespostaDaLista(t)).toBe('segura');
     for (const t of ['sim', 'quem vai hoje', 'blz', '', 'me manda a lista']) expect(lerRespostaDaLista(t)).toBeNull();
+  });
+  it('a conversa de 30/11: organizar leva até abrir, com os nomes e o Pix no grupo', async () => {
+    const lista = await diz('Vamos comecar a organizar os mensalistas de desembro e quero usar a lista de mensalista atual vomo base', PEPE);
+    expect(lista!.join('\n')).toMatch(/Ana, Bia e Caio[\s\S]*Só falta o valor/);
+    const valor = await diz('A mensalidade custa 44', PEPE);
+    expect(valor![0]).toBe('Anotei, R$ 44 por mês');
+    expect(valor!.join(' ')).toContain('e o Pix. São 3');
+    expect(grupo).toEqual([]);
+    expect((await diz('pode', PEPE))![0]).toContain('Abri');
+    expect(grupo[0]).toMatch(/Ana, Bia e Caio[\s\S]*Pix chave@pix/);
+    const de = await diz('Mande a lista atual no grupo e peca pra galera ir confirmando e pagando', PEPE);
+    expect(de![0]).toContain('presença de quarta eu não mando');
+    await diz('sim', PEPE);
+    expect(grupo.at(-1)).toMatch(/Os mensalistas de dezembro são Ana, Bia e Caio[\s\S]*R\$ 44 no Pix chave@pix/);
+    expect(interpretarMensalistas('como organizar os mensalistas?')).toBeNull();
+    expect(interpretarMensalistas('manda a lista no grupo')).toBeNull();
+    expect(interpretarMensalistas('manda a lista de quarta no grupo e fala pra pagarem a diaria')).toBeNull();
+  });
+  it('organizar com o valor já definido pergunta se abre; divulgar antes de abrir vira abrir', async () => {
+    await M.definirValor(db, 4400, SEG);
+    expect((await diz('bora acertar os mensalistas', PEPE))!.at(-1)).toContain('posso abrir');
+    expect((await diz('fechado', PEPE))![0]).toContain('Abri');
+  });
+  it('"Me mande os comandos" vale mesmo depois de o robô falar de outra coisa', async () => {
+    db = await createTestDb();
+    m = novo();
+    await rotina(SEG);
+    m.falouOutraCoisa();
+    expect(await diz('Me mande os comandos', PEPE)).toEqual(COMO_FUNCIONA);
   });
   it('comprovante em dúvida: pergunta de quem é e a resposta marca', async () => {
     await abrir();

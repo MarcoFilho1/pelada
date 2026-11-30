@@ -5,7 +5,7 @@ import { normalizarNome } from '@/domain/nome';
 import { dataDe } from '@/domain/tempo';
 
 export type Pedido =
-  | { tipo: 'mensalistas' | 'quem_falta' | 'total' | 'abrir' | 'lembrar' | 'parar' | 'voltar_lembretes' | 'tirar_devedores' | 'interessados' | 'quanto' | 'desfazer' | 'ajuda' | 'explica' | 'solta_lista' | 'segura_lista' }
+  | { tipo: 'mensalistas' | 'quem_falta' | 'total' | 'abrir' | 'lembrar' | 'parar' | 'voltar_lembretes' | 'tirar_devedores' | 'interessados' | 'quanto' | 'desfazer' | 'ajuda' | 'explica' | 'solta_lista' | 'segura_lista' | 'organizar' | 'divulgar' }
   /** `certo`: a frase fala da mensalidade; sem isso, "Caio pagou" pode ser a diária. */
   | { tipo: 'pagou' | 'nao_pagou'; nomes: string[]; certo: boolean; mes?: number }
   | { tipo: 'dispensa' | 'tirar' | 'botar'; nomes: string[] }
@@ -146,6 +146,8 @@ function lerPedido(texto: string): Pedido | null {
 
   if (/^(?:pode )?(?:soltar?|solte|libera|liberar) (?:ja )?a lista(?: d[ea] quarta| da semana)?(?: agora| ja)?$/u.test(n)) return { tipo: 'solta_lista' };
   if (/^(?:pode )?(?:segurar?|segure) a lista(?: d[ea] quarta| da semana)?(?: ai| por enquanto)?$/u.test(n)) return { tipo: 'segura_lista' };
+  if (!texto.includes('?') && /(?:^| )(?:organizar|organiza|acertar|acerta|fechar|montar|definir|comecar|arrumar)(?: |$)/u.test(n) && /(?:^| )mensalistas(?: |$)/u.test(n) && !/(?:^| )nao(?: |$)/u.test(n) && n.split(' ').length <= 25) return { tipo: 'organizar' };
+  if (!texto.includes('?') && /(?:^| )(?:manda|mande|mandar|posta|poste|avisa|avise|divulga|divulgue)(?: |$)/u.test(n) && /(?:^| )grupo(?: |$)/u.test(n) && (/(?:^| )(?:mensalistas?|mensalidade)(?: |$)/u.test(n) || (/(?:^| )lista(?: |$)/u.test(n) && /(?:^| )(?:pagar|pagando|pagarem|paguem)(?: |$)/u.test(n) && !/(?:^| )(?:diari\p{L}*|presenca|quarta)(?: |$)/u.test(n))) && !/(?:^| )nao(?: |$)/u.test(n) && n.split(' ').length <= 25) return { tipo: 'divulgar' };
   if (/^(?:me )?explica(?:r)? (?:melhor )?(?:ai )?(?:isso )?(?:d[aeo]s? |os |as )?(?:mensalistas?|mensalidades?|comandos)(?: ai)?$/u.test(n) || /^como (?:e que )?funcionam? (?:isso )?(?:d[aeo]s? |os |as |a )?(?:mensalistas?|mensalidades?)$/u.test(n)) return { tipo: 'explica' };
   if (/^ajuda (?:com |d[aeo]s? |n[ao]s? )?(?:os |as |a )?(?:mensalistas?|mensalidades?)$/u.test(n)) return { tipo: 'ajuda' };
   if (/^(?:ver |mostra |mostrar |lista d[eo]s? |quem sao os |quais sao os )?(?:os )?mensalistas(?: do mes| desse mes| de \p{L}+)?$/u.test(n)) return { tipo: 'mensalistas' };
@@ -253,6 +255,7 @@ const ENFEITE = new Set(['me', 'ai', 'mano', 'vei', 'veio', 'boy', 'po', 'pow', 
 
 /** "me manda ai mano", "quero ver", "bora": quer os comandos que o robô acabou de oferecer. Outra palavra no meio: é outro pedido. */
 export function querOsComandos(texto: string): boolean {
+  if (/(?:^| )(?:manda|mande|mandar|quero|envia|mostra)(?: |$)[\s\S]*(?:^| )comandos(?: |$)/u.test(normalizarNome(texto)) && !/(?:^| )nao(?: |$)/u.test(normalizarNome(texto))) return true;
   if (texto.includes('?')) return false;
   const ps = normalizarNome(texto).replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter((p) => p && !/^(?:k{2,}|(?:ha|rs){2,})$/u.test(p));
   return ps.some((p) => QUER.has(p)) && ps.every((p) => QUER.has(p) || ENFEITE.has(p));
