@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { DB } from '@/db/client';
 import { jogadores, peladas, presencas } from '@/db/schema';
 import { eq } from 'drizzle-orm';
-import { Mensalistas, type Gestor } from '@/robo/mensalistas';
+import { APRESENTACAO, partesDasNovidades, Mensalistas, type Gestor } from '@/robo/mensalistas';
 import { rotinaDosMensalistas } from '@/robo/mensalistas-rotina';
 import * as M from '@/server/mensalidades';
 import { definirMensalistas } from '@/server/mensalistas';
@@ -335,6 +335,27 @@ describe('rotina do mês', () => {
     await M.definirValor(db, 4400, SEG);
     await rotina(em('2026-11-30T12:20:00'));
     expect(para(1).at(-1)).toContain('Posso abrir a cobrança');
+  });
+  it('novidades da atualização: uma vez para cada um, depois da apresentação e sem atropelar pergunta aberta', async () => {
+    const nov = { dia: '2026-12-05', linhas: ['Agora eu faço isso.', 'E aquilo.'] };
+    const passa = (now: Date, novidades: typeof nov | null = nov) => rotinaDosMensalistas(now, { db, m, log: () => {}, novidades });
+    db = await createTestDb();
+    m = novo();
+    await passa(em('2026-12-05T10:00:00'));
+    expect(privado.map((p) => p.partes[0])).toEqual([APRESENTACAO[0], APRESENTACAO[0]]);
+    await passa(em('2026-12-05T10:10:00'));
+    expect(privado).toHaveLength(2);
+    await passa(em('2026-12-06T10:20:00'));
+    expect(privado.slice(2).map((p) => p.partes)).toEqual([
+      ['Me atualizei, te conto o que mudou', 'Agora eu faço isso', 'E aquilo'],
+      ['Me atualizei, te conto o que mudou', 'Agora eu faço isso', 'E aquilo'],
+    ]);
+    await passa(em('2026-12-06T10:30:00'));
+    await passa(em('2026-12-06T10:40:00'), { ...nov, dia: '2026-11-30' });
+    await passa(em('2026-12-06T22:30:00'), { ...nov, dia: '2026-12-06' });
+    expect(privado).toHaveLength(4);
+    expect(partesDasNovidades(['a', 'b', 'c', 'd', 'e'])).toEqual(['Me atualizei, te conto o que mudou', 'a', 'b', 'c', 'O resto tá no app, em Ajustes']);
+    expect(partesDasNovidades([])).toEqual([]);
   });
   it('comprovante em dúvida: pergunta de quem é e a resposta marca', async () => {
     await abrir();

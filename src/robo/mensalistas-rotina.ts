@@ -7,7 +7,7 @@ import { dataDe, diaMes, inicioJogo, nomeDoMes } from '@/domain/tempo';
 import * as M from '@/server/mensalidades';
 import { emSilencio } from './agenda';
 import { juntarNomes } from './foto';
-import { cobraveis, partesDaSituacao, type Mensalistas } from './mensalistas';
+import { cobraveis, partesDaSituacao, type Mensalistas, type Novidades } from './mensalistas';
 
 const HORA_MS = 3_600_000;
 const DIA_MS = 24 * HORA_MS;
@@ -20,11 +20,14 @@ const horaDe = (now: Date) => new Date(now.getTime() - 3 * HORA_MS).getUTCHours(
 const maisDias = (data: string, n: number) => new Date(Date.parse(`${data}T12:00:00Z`) + n * DIA_MS).toISOString().slice(0, 10);
 const curto = (mes: string) => nomeDoMes(mes).split(' ')[0];
 
-export type ContextoDaRotina = { db: DB; m: Mensalistas; log: (l: string) => void };
+export type ContextoDaRotina = { db: DB; m: Mensalistas; log: (l: string) => void; novidades?: Novidades | null };
 
 /** Uma passada. Faz no máximo uma conversa nova por vez. */
 export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Promise<void> {
-  if (!emSilencio(now) && horaDe(now) >= 9 && horaDe(now) < 21) await c.m.apresentar(now);
+  if (!emSilencio(now) && horaDe(now) >= 9 && horaDe(now) < 21) {
+    await c.m.apresentar(now);
+    await c.m.contarNovidades(c.novidades ?? null, now);
+  }
   const config = await M.lerConfig(c.db);
   if (!config) return;
   const mes = mesDaVez(now);

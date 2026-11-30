@@ -70,6 +70,9 @@ pnpm install --frozen-lockfile --silent || falhou "a instalação das dependênc
 # Tipos que o Next gera (PageProps…): sem eles o tsc falha em páginas que a revisão nem tocou.
 pnpm -s next typegen >/dev/null || falhou "não consegui gerar os tipos do Next"
 
+# A suíte de testes leva minutos: roda em primeiro plano, com prazo folgado. Sem isto o Claude Code a deixava em
+# segundo plano, terminava a vez esperando e saía sem escrever o resultado (25/11). Quem limita o total é a trava de 45 min.
+export BASH_DEFAULT_TIMEOUT_MS=1200000 BASH_MAX_TIMEOUT_MS=1200000 CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 claude -p "$PROMPT_TEXTO" \
   --permission-mode acceptEdits \
   --allowedTools "Read" "Edit" "Write" "Grep" "Glob" \

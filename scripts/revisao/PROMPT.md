@@ -21,7 +21,8 @@ Quedas de internet do aparelho onde o robô roda (ENOTFOUND, ETIMEDOUT, EHOSTUNR
 1. Ache a causa raiz no código antes de mexer.
 2. Escreva um teste que falha mostrando o problema (vitest, em `tests/robo/`).
 3. Corrija com a menor mudança possível.
-4. `pnpm vitest run` e `pnpm tsc --noEmit -p .` precisam passar inteiros.
+4. `pnpm vitest run` e `pnpm tsc --noEmit -p .` precisam passar inteiros. Rode sempre em primeiro plano e espere:
+   nada em segundo plano, e nunca termine a sua vez antes de escrever o arquivo de resultado.
 5. Um commit por problema, numa branch `revisao/$HOJE`; no fim, `git push -u origin revisao/$HOJE` e um
    único PR para a `develop` (`gh pr create --base develop`), explicando cada problema.
 No máximo um PR por noite. Se não tiver certeza de que algo é defeito, não corrija: não invente problema.
@@ -41,5 +42,7 @@ Sempre termine escrevendo `$REVISAO_DIR/saida.json` (mesmo sem nada a corrigir; 
 - Nada a corrigir: `{"quando":"<ISO>","status":"nada"}`
 - Com PR: `{"quando":"<ISO>","status":"pr","pr":<número>,"url":"<link>","problemas":[{"vi":"...","corrigi":"..."}]}`
 - Não conseguiu terminar: `{"quando":"<ISO>","status":"falhou","motivo":"..."}`
-`vi` e `corrigi` são lidos pelo Marco no WhatsApp: frases curtas e simples, sem código, sem jargão,
+`vi` e `corrigi` são mandados ao dono no WhatsApp, cada um numa mensagem, como se o próprio robô contasse a um amigo
+(primeira pessoa, "o João disse que não ia e eu respondi que ele não tava na lista"; o `corrigi` vem depois de "Já arrumei:",
+por exemplo "agora eu entendo esse jeito de falar"): uma frase curta cada, sem ponto final, sem código, sem jargão,
 citando o caso real (ex.: "O Silvio disse que não ia e o robô respondeu que ele não estava na lista").

@@ -33,7 +33,7 @@ import { montarMensagem } from './mensagem';
 import { apelidosDoEnv, calvinhoDoEnv, configDasRespostas, podeGravarLista, responder, type Cancelamento, type MensagemRecebida } from './responder';
 import { anuncioDeGuardado, anuncioParaGuardar, deGuardada, ehAdmin, importarTimesColados, paraGuardar, propostaVencida, salvarProposta, sortearTimesDaNoite, trocarNaProposta, type Proposta } from './sorteio-zap';
 import { PedidosDoPrivado } from './juntar';
-import { Mensalistas, type Gestor } from './mensalistas';
+import { Mensalistas, type Gestor, type Novidades } from './mensalistas';
 import { decidirComprovante } from './mensalistas-comprovante';
 import { apelidosDoRobo, chamouPeloApelido } from './chamado';
 import { legendaEhNome } from './mensalistas-comandos';
@@ -50,8 +50,8 @@ import { configurarSegunda, horaDeMandarBomDia, textoDoBomDia } from './segunda'
 import { umaVolta } from './volta';
 import { comEsperaDoLimite } from './limite';
 import { PASTA_DO_DIARIO, limparDiario, registrarConversa } from './diario';
-import { MIN_FALAS, RECADO_DO_CADERNO, apagarDia, aplicarPendente, aposLer, comSemente, diasParaLer, gravarCaderno, lerCaderno, lerComandoDoCaderno, lerFalas, lerODia, linhasDoCaderno, obedecer, ouvir, textoDoAnuncio } from './caderno';
-import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, CaixaNoBanco, ehPodeMergear } from './revisao';
+import { MIN_FALAS, RECADO_DO_CADERNO, apagarDia, aplicarPendente, aposLer, comSemente, diasParaLer, gravarCaderno, lerCaderno, lerComandoDoCaderno, lerFalas, lerODia, linhasDoCaderno, obedecer, ouvir, partesDoAnuncio } from './caderno';
+import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, CaixaNoBanco, diaDaRevisao, ehPodeMergear } from './revisao';
 import { anotarNoDiario, limparDiarioDoBanco, tirarRecado } from '@/server/ponte-do-robo';
 import type { WhatsApp } from './whatsapp';
 
@@ -61,6 +61,10 @@ setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
 const NOME_DO_GRUPO = 'Pelada 3.0';
 const VOLTA_MS = 60_000;
+
+/** A seção de cima do NOVIDADES.md, posta aqui ao compilar para o celular; rodando do código, não há. */
+declare const __NOVIDADES__: Novidades | null | undefined;
+const NOVIDADES: Novidades | null = typeof __NOVIDADES__ === 'undefined' ? null : (__NOVIDADES__ ?? null);
 
 const pasta = pastaDoRobo(process.env, homedir());
 const arquivoEstado = join(pasta, 'estado.json');
@@ -531,13 +535,21 @@ async function laco(): Promise<void> {
     if (wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
     else for (const p of partes) await wa.enviar(jid, p);
   };
+  /** A abertura e o fecho de uma fala mudam um pouco a cada vez; o meio (os fatos) vai palavra por palavra. */
+  const comJeito = async (partes: string[], fixosDaAbertura: string[]): Promise<string[]> => {
+    if (partes.length < 3) return partes;
+    const ultima = partes.length - 1;
+    const abertura = await natural(partes[0], 'organizador', fixosDaAbertura.filter((f) => partes[0].includes(f)));
+    const fecho = await natural(partes[ultima], 'organizador');
+    return [abertura, ...partes.slice(1, ultima), fecho];
+  };
   // Entre 23:00 e 08:00 o ZapGate recusa mensagem que o robô começa (anti-ban): os avisos esperam a manhã.
   const conferirRevisao = async (now: Date) => {
     if (emSilencio(now)) return;
     const r = await caixa.novoResultado();
     if (r) {
       try {
-        await avisarDono(avisoDaRevisao(r));
+        await avisarDono(await comJeito(avisoDaRevisao(r, now), [diaDaRevisao(r.quando, now)]));
         log(`revisão: aviso mandado ao dono (${r.status}${r.pr ? `, PR #${r.pr}` : ''})`);
       } catch (err) {
         await caixa.devolverResultado(r);
@@ -548,14 +560,14 @@ async function laco(): Promise<void> {
     if (mg) {
       log(`revisão: merge do PR #${mg.pr} ${mg.status === 'ok' ? 'ok' : `falhou (${mg.motivo})`}`);
       try {
-        await avisarDono([avisoDoMerge(mg, noCelular)]);
+        await avisarDono(avisoDoMerge(mg, noCelular));
       } catch (err) {
         await caixa.devolverMerge(mg);
         log(`revisão: aviso do merge não saiu (tenta na próxima volta): ${(err as Error).message}`);
       }
     }
   };
-  // ---- O caderno da resenha (caderno.ts): ouvir o grupo de dia, ler à noite, contar ao dono de manhã ----
+  // ---- O caderno da resenha (caderno.ts): ouvir o grupo de dia, ler à noite, contar ao dono às 21h30 ----
   // Ligado quando há IA; `ROBO_CADERNO=0` desliga. Fica na pasta do robô: as falas do dia são apagadas depois de lidas.
   const cadernoLigado = !!ia && !!clienteIA && process.env.ROBO_CADERNO?.trim() !== '0';
   const arquivoDoCaderno = join(pasta, 'caderno.json');
@@ -603,12 +615,12 @@ async function laco(): Promise<void> {
         return;
       }
     }
-    // O que a IA propôs só vale depois que o dono recebeu o aviso; de madrugada o aviso espera as 08:00.
-    const aviso = textoDoAnuncio(caderno);
+    // O que a IA propôs só vale depois que o dono recebeu o aviso; no silêncio o aviso espera as 08:00.
+    const aviso = partesDoAnuncio(caderno, dataDe(now));
     if (caderno.pendente && !aviso) guardarCaderno(aplicarPendente(caderno));
     if (!aviso || emSilencio(now)) return;
     try {
-      await avisarDono([aviso]);
+      await avisarDono(await comJeito(aviso, ['caderno']));
       guardarCaderno(aplicarPendente(caderno));
       log(`caderno: aviso mandado ao dono; ${caderno.notas.length} linha(s) valendo`);
     } catch (err) {
@@ -635,7 +647,7 @@ async function laco(): Promise<void> {
     if (noCelular) {
       // Longe do Mac, o robô só deixa o pedido no banco: quem junta é o Mac, que confere a cada 5 minutos.
       log(`revisão: "pode mergear" do dono; pedido de juntar o PR #${pr} deixado para o Mac`);
-      return `⏳ Pedi para juntar o PR #${pr}: o Mac roda os testes e junta em alguns minutos. Te aviso quando terminar.`;
+      return 'Beleza, vou testar e juntar. Te aviso quando terminar';
     }
     const saida = openSync(join(homedir(), 'Library/Logs/PeladaRobo/revisao.log'), 'a');
     try {
@@ -646,7 +658,7 @@ async function laco(): Promise<void> {
       closeSync(saida);
     }
     log(`revisão: "pode mergear" do dono; juntando o PR #${pr}`);
-    return `⏳ Juntando o PR #${pr}: rodo os testes, junto e me reinicio. Te aviso quando voltar.`;
+    return 'Beleza, vou testar e juntar. Te aviso quando voltar';
   };
 
   // Memória curta de cada privado de organizador (falas e o que dá para desfazer), só enquanto o robô roda.
@@ -1106,7 +1118,7 @@ async function laco(): Promise<void> {
   const talvezMensalistas = async (now: Date) => {
     if (!conversaMensalistas || now.getTime() - rotinaEm < 5 * 60_000) return;
     rotinaEm = now.getTime();
-    await rotinaDosMensalistas(now, { db, m: conversaMensalistas, log });
+    await rotinaDosMensalistas(now, { db, m: conversaMensalistas, log, novidades: NOVIDADES });
   };
 
   const apelidosQueChamam = apelidosDoRobo(process.env);

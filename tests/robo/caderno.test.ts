@@ -25,7 +25,7 @@ import {
   obedecer,
   ouvir,
   pedidoDoCaderno,
-  textoDoAnuncio,
+  partesDoAnuncio,
   type Caderno,
   type Nota,
 } from '@/robo/caderno';
@@ -74,11 +74,11 @@ describe('o ouvido do grupo', () => {
 describe('os dias prontos para ler', () => {
   const dia = (p: string, d: string) => ouvir(p, { quando: new Date(`${d}T15:00:00-03:00`), quem: 'Pepe', texto: 'oi' });
 
-  it('o dia de hoje só fica pronto depois das 23:30', () => {
+  it('o dia de hoje só fica pronto depois das 21h30', () => {
     const p = pasta();
     dia(p, '2026-11-25');
-    expect(diasParaLer(p, new Date('2026-11-25T23:29:00-03:00'), null)).toEqual([]);
-    expect(diasParaLer(p, new Date('2026-11-25T23:30:00-03:00'), null)).toEqual(['2026-11-25']);
+    expect(diasParaLer(p, new Date('2026-11-25T21:29:00-03:00'), null)).toEqual([]);
+    expect(diasParaLer(p, new Date('2026-11-25T21:30:00-03:00'), null)).toEqual(['2026-11-25']);
   });
 
   it('o dia de ontem fica pronto de manhã (o robô estava desligado à noite)', () => {
@@ -95,6 +95,16 @@ describe('os dias prontos para ler', () => {
     dia(p, '2026-11-25');
     expect(diasParaLer(p, new Date('2026-11-25T09:00:00-03:00'), '2026-11-24')).toEqual([]);
     expect(readdirSync(p)).toEqual(['2026-11-25.jsonl']);
+  });
+
+  it('o que falam depois das 21h30 entra no dia seguinte, e não se perde', () => {
+    const p = pasta();
+    ouvir(p, { quando: new Date('2026-11-25T21:29:59-03:00'), quem: 'Pepe', texto: 'antes' });
+    ouvir(p, { quando: new Date('2026-11-25T21:30:00-03:00'), quem: 'Pepe', texto: 'depois' });
+    expect(readdirSync(p).sort()).toEqual(['2026-11-25.jsonl', '2026-11-26.jsonl']);
+    apagarDia(p, '2026-11-25');
+    expect(diasParaLer(p, new Date('2026-11-25T21:40:00-03:00'), '2026-11-25')).toEqual([]);
+    expect(diasParaLer(p, new Date('2026-11-26T21:30:00-03:00'), '2026-11-25')).toEqual(['2026-11-26']);
   });
 
   it('apagarDia tira o arquivo do dia', () => {
@@ -163,8 +173,7 @@ describe('o caderno só muda depois que o dono foi avisado', () => {
     const c = aposLer(com([nota(1, 'linha um')]), '2026-11-25', { novas: ['linha nova da resenha'], tirar: [] });
     expect(c.lido).toBe('2026-11-25');
     expect(linhasDoCaderno(c)).toEqual(['linha um']);
-    expect(textoDoAnuncio(c)).toContain('1. linha nova da resenha');
-    expect(textoDoAnuncio(c)).toContain('caderno tira 2');
+    expect(partesDoAnuncio(c, '2026-11-25')).toEqual(['Fiquei de olho na resenha hoje e guardei uma coisa', 'linha nova da resenha', 'Se não prestar, me manda *caderno tira 1*']);
   });
 
   it('depois do aviso, a linha vale e fica numerada para o veto', () => {
@@ -178,13 +187,30 @@ describe('o caderno só muda depois que o dono foi avisado', () => {
   it('dia sem nada para contar não gera aviso', () => {
     const c = aposLer(com([nota(1, 'linha um', '2026-11-24')]), '2026-11-25', { novas: [], tirar: [] });
     expect(c.pendente).toBeNull();
-    expect(textoDoAnuncio(c)).toBeNull();
+    expect(partesDoAnuncio(c, '2026-11-25')).toBeNull();
   });
 
   it(`linha com mais de ${DIAS_DE_VIDA} dias sai sozinha, e o dono é avisado`, () => {
     const c = aposLer(com([nota(1, 'resenha velha', '2026-09-01'), nota(2, 'resenha de ontem', '2026-11-24')]), '2026-11-25', { novas: [], tirar: [] });
-    expect(textoDoAnuncio(c)).toContain('• resenha velha');
+    expect(partesDoAnuncio(c, '2026-11-25')).toEqual(['Essa aqui ficou velha, vou esquecer: resenha velha']);
     expect(linhasDoCaderno(aplicarPendente(c))).toEqual(['resenha de ontem']);
+  });
+
+  it('várias linhas: uma mensagem para cada, numeradas; e diz o dia certo quando chega depois', () => {
+    const c = aposLer(com([nota(1, 'velha um', '2026-09-01'), nota(2, 'velha dois', '2026-09-01')]), '2026-11-25', { novas: ['primeira linha nova', 'segunda linha nova'], tirar: [] });
+    const partes = partesDoAnuncio(c, '2026-11-25')!;
+    expect(partes).toEqual([
+      'Fiquei de olho na resenha hoje e guardei 2 coisas',
+      '1. primeira linha nova',
+      '2. segunda linha nova',
+      'E 2 ficaram velhas, vou esquecer',
+      'velha um',
+      'velha dois',
+      'Se alguma não prestar, me manda *caderno tira 2*',
+    ]);
+    expect(partes.every((p) => !p.includes('\n'))).toBe(true);
+    expect(partesDoAnuncio(c, '2026-11-26')![0]).toContain('de ontem');
+    expect(partesDoAnuncio(c, '2026-11-28')![0]).toContain('desses dias');
   });
 
   it('proposta de ontem que não chegou ao dono se junta à de hoje', () => {

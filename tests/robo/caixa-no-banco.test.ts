@@ -78,8 +78,8 @@ describe('CaixaNoBanco', () => {
 
 describe('avisoDoMerge no celular', () => {
   it('diz que a correção chega pela atualização, não que já está no ar', () => {
-    expect(avisoDoMerge({ quando: '', status: 'ok', pr: 70 }, true)).toBe('✅ PR #70 juntado. A correção chega ao celular sozinha, na próxima busca por atualização.');
-    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'os testes falharam' }, true)).toBe('⚠️ Não juntei o PR #70: os testes falharam. Nada mudou.');
+    expect(avisoDoMerge({ quando: '', status: 'ok', pr: 70 }, true)).toEqual(['Pronto, juntei a correção', 'Daqui a pouco já tô usando']);
+    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'os testes falharam' }, true)).toEqual(['Não consegui juntar a correção, ficou tudo como estava', 'O motivo: os testes falharam']);
   });
 });
 

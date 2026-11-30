@@ -96,12 +96,25 @@ export function partesDoLembrete(m: M.MesAberto, faltam: Pessoa[], chave: string
 }
 
 export const APRESENTACAO = [
-  'Fala, tudo certo?',
-  'Agora eu também cuido dos mensalistas',
-  'Aviso quem já pagou e quem falta, lembro o pessoal no grupo e leio os comprovantes',
-  'Só tiro alguém da lista se um de vocês disser que sim, e dá pra desfazer',
+  'Fala, tudo certo? Tô de volta',
+  'Aprendi umas coisas novas, te conto rapidinho',
+  'No grupo nem precisa mais me marcar, é só começar com Bald ou Baldinho',
+  'E agora eu cuido dos mensalistas',
+  'Aviso quem pagou e quem falta, lembro o pessoal no grupo e leio os comprovantes',
+  'Quem não pagar e jogar a primeira do mês entra como diarista',
+  'Não tiro ninguém da lista sem o sim de um de vocês, e dá pra desfazer',
   'Quer que eu te mande os comandos?',
 ];
+
+/** A apresentação já conta as novidades até este dia (as seções do NOVIDADES.md). */
+export const DIA_DA_APRESENTACAO = '2026-11-30';
+
+/** O que mudou numa atualização: até 5 mensagens curtas. */
+export function partesDasNovidades(linhas: string[]): string[] {
+  const soltas = linhas.map((l) => l.trim().replace(/\.$/, '')).filter(Boolean);
+  const cabe = soltas.length <= 4 ? soltas : [...soltas.slice(0, 3), 'O resto tá no app, em Ajustes'];
+  return cabe.length ? ['Me atualizei, te conto o que mudou', ...cabe] : [];
+}
 
 export const TEXTO_SO_GESTOR = '🔐 Só quem cuida dos mensalistas mexe nisso.';
 export const TEXTO_PERGUNTE_DE_NOVO = '🤔 Não entendi se é sim ou não. Responde *sim* ou *não*?';
@@ -110,6 +123,8 @@ const naoAchei = (texto: string, candidatos: Pessoa[]) => {
   const s = sugerirNome(texto, candidatos);
   return s ? `🤔 Não achei "${texto}". Você quis dizer ${s.nome}?` : `🤔 Não achei "${texto}".`;
 };
+
+export type Novidades = { dia: string; linhas: string[] };
 
 export class Mensalistas {
   /** Quem fez a última mudança por aqui (o "desfaz" sozinho vale para ela até mexerem na lista da semana). */
@@ -796,6 +811,25 @@ export class Mensalistas {
         this.marcarPergunta(i);
       } catch (e) {
         this.d.log(`mensalistas: apresentação fica para depois: ${(e as Error).message}`);
+      }
+    }
+  }
+
+  /** O que mudou na atualização, uma vez para cada um; espera a pessoa responder o que ela já tem em aberto. */
+  async contarNovidades(novidades: Novidades | null, now: Date): Promise<void> {
+    if (!novidades || novidades.dia <= DIA_DA_APRESENTACAO) return;
+    const partes = partesDasNovidades(novidades.linhas);
+    if (!partes.length) return;
+    const ja = await M.avisosDoMes(this.d.db, 'sempre');
+    for (let i = 0; i < this.d.gestores; i++) {
+      const chave = `novidades:${novidades.dia}:${i}`;
+      if (!ja.has(`apresentacao:${i}`) || ja.has(chave) || (await this.perguntaAberta(i, now))) continue;
+      try {
+        await this.d.enviarGestor(i, partes);
+        await M.anotarAviso(this.d.db, 'sempre', chave, now);
+        this.ultimaFoiPergunta.delete(i);
+      } catch (e) {
+        this.d.log(`novidades: ficam para depois: ${(e as Error).message}`);
       }
     }
   }

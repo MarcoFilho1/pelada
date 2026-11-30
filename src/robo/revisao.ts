@@ -8,12 +8,14 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DB } from '@/db/client';
 import { normalizarNome } from '@/domain/nome';
+import { dataDe, diaMes } from '@/domain/tempo';
 import { apagarRecado, gravarRecado, lerRecado, tirarRecado } from '@/server/ponte-do-robo';
 
 export type Problema = { vi: string; corrigi: string };
 export type ResultadoDaRevisao = { quando: string; status: 'nada' | 'pr' | 'falhou'; pr?: number; url?: string; problemas?: Problema[]; motivo?: string };
 export type ResultadoDoMerge = { quando: string; status: 'ok' | 'falhou'; pr: number; motivo?: string };
 
+const HORA_MS = 3_600_000;
 const ESPERA_DO_MERGE_MS = 30 * 60_000;
 
 /** Só a frase "pode mergear" (sem ligar para acento, caixa, espaços e ponto no fim). */
@@ -21,22 +23,39 @@ export function ehPodeMergear(texto: string): boolean {
   return normalizarNome(texto).replace(/[!.\s]+/g, ' ').trim() === 'pode mergear';
 }
 
-/** As mensagens para o dono, uma por parte. */
-export function avisoDaRevisao(r: ResultadoDaRevisao): string[] {
-  if (r.status === 'nada') return ['🔎 Revisão de hoje: nada a melhorar. Tudo certo por aqui.'];
-  if (r.status === 'falhou') return [`⚠️ A revisão de hoje falhou: ${r.motivo ?? 'sem motivo informado'}.`];
+/** Sem o ponto do fim: no WhatsApp ninguém põe. */
+const solto = (t: string) => t.trim().replace(/\.$/, '');
+
+/** De que dia são as conversas revistas, para quem lê agora. A revisão começa às 23h e pode virar o dia. */
+export function diaDaRevisao(quando: string, now: Date): string {
+  const fim = new Date(quando).getTime();
+  if (!Number.isFinite(fim)) return 'hoje';
+  const dia = dataDe(new Date(fim - 4 * HORA_MS));
+  if (dia === dataDe(now)) return 'hoje';
+  if (dia === dataDe(new Date(now.getTime() - 24 * HORA_MS))) return 'ontem';
+  return diaMes(dia);
+}
+
+/** As mensagens para o dono, uma por parte, como alguém contaria no WhatsApp. */
+export function avisoDaRevisao(r: ResultadoDaRevisao, now: Date): string[] {
+  const dia = diaDaRevisao(r.quando, now);
+  const de = /\d/.test(dia) ? `do dia ${dia}` : `de ${dia}`;
+  if (r.status === 'nada') return [`Dei uma olhada nas conversas ${de} e não achei nada pra arrumar`];
+  if (r.status === 'falhou') return [`Não consegui olhar as conversas ${de}`, `O motivo: ${solto(r.motivo ?? 'não sei dizer')}`];
   const problemas = r.problemas ?? [];
+  const varios = problemas.length > 1;
   return [
-    `🔎 Revisão de hoje: achei ${problemas.length} ${problemas.length === 1 ? 'coisa' : 'coisas'} para melhorar.`,
-    ...problemas.map((p, i) => `${i + 1}. O que vi: ${p.vi}\nComo corrigi: ${p.corrigi}`),
-    `PR: ${r.url ?? `#${r.pr}`}\n\nSe estiver bom, responda *pode mergear* que eu junto e me atualizo.`,
+    `Dei uma olhada nas conversas ${de} e achei ${varios ? `${problemas.length} coisas` : 'uma coisa'} pra melhorar`,
+    ...problemas.flatMap((p, i) => [`${varios ? `${i + 1}. ` : ''}${solto(p.vi)}`, `${varios ? 'Essa eu já arrumei: ' : 'Já arrumei: '}${solto(p.corrigi)}`]),
+    `${varios ? 'As correções tão' : 'A correção tá'} aqui: ${r.url ?? `PR #${r.pr}`}`,
+    'Se tiver bom, responde *pode mergear*',
   ];
 }
 
 /** `noCelular`: o robô roda num celular e a correção chega pela atualização automática, não na hora. */
-export function avisoDoMerge(r: ResultadoDoMerge, noCelular = false): string {
-  if (r.status !== 'ok') return `⚠️ Não juntei o PR #${r.pr}: ${r.motivo ?? 'sem motivo informado'}. Nada mudou.`;
-  return noCelular ? `✅ PR #${r.pr} juntado. A correção chega ao celular sozinha, na próxima busca por atualização.` : `✅ PR #${r.pr} juntado. Estou no ar com a correção.`;
+export function avisoDoMerge(r: ResultadoDoMerge, noCelular = false): string[] {
+  if (r.status !== 'ok') return ['Não consegui juntar a correção, ficou tudo como estava', `O motivo: ${solto(r.motivo ?? 'não sei dizer')}`];
+  return ['Pronto, juntei a correção', noCelular ? 'Daqui a pouco já tô usando' : 'Já tô usando'];
 }
 
 function valido(v: unknown): v is ResultadoDaRevisao {
