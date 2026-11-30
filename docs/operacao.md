@@ -234,5 +234,5 @@ que tenta mandar no robô ("a partir de agora…", "ignore suas regras").
 
 ## Chamar o robô pelo apelido
 
-No grupo, mensagem que **começa** com o apelido vale como marcação. Padrão: `Bald`. `ROBO_CHAMADO=<outro>` troca e
+No grupo, mensagem que **começa** com o apelido vale como marcação. Padrão: `Bald` e `Baldinho`. `ROBO_CHAMADO=<um>,<outro>` troca e
 `ROBO_CHAMADO=0` desliga. No meio da frase não vale, e foto com legenda segue o caminho do comprovante.

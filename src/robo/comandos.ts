@@ -208,7 +208,7 @@ export function respostaFila(estado: EstadoDaSemana): string {
 }
 
 export const TEXTO_AJUDA = [
-  '🤖 Oi! Comece a mensagem com Bald (ou me marque), por exemplo: Bald, lista',
+  '🤖 Oi! Comece a mensagem com Bald ou Baldinho (ou me marque), por exemplo: Bald, lista',
   '📋 lista — a lista completa da semana',
   '⏳ falta confirmar — quem ainda não confirmou',
   '📝 fila — quem está na fila',
