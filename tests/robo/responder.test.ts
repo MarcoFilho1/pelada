@@ -20,7 +20,7 @@ import {
   TEXTO_SO_ADMIN_IMPORTAR,
   TEXTO_TIMES_INDEFINIDOS,
 } from '@/robo/responder';
-import { apelidosDoEnv, calvinhoDoEnv, ferramentasDoOrganizador, perguntaPendentes, TEXTO_LISTA_MANDADA, lerTrocas, TEXTO_NADA_PARA_DESFAZER, TEXTO_SEM_TIMES_PARA_TROCAR, TEXTO_SO_ADMIN_ANOTAR, ferramentasDeAcao, PREFIXO_NAO_ENTENDI, PREFIXOS_CALVINHO, SALVOS_CALVINHO, configDasRespostas, podeGravarLista, responder, type ContextoDaResposta, type MensagemRecebida } from '@/robo/responder';
+import { apelidosDoEnv, calvinhoDoEnv, ferramentasDeMensalistas, ferramentasDoOrganizador, perguntaPendentes, TEXTO_LISTA_MANDADA, lerTrocas, TEXTO_NADA_PARA_DESFAZER, TEXTO_SEM_TIMES_PARA_TROCAR, TEXTO_SO_ADMIN_ANOTAR, ferramentasDeAcao, PREFIXO_NAO_ENTENDI, PREFIXOS_CALVINHO, SALVOS_CALVINHO, configDasRespostas, podeGravarLista, responder, type ContextoDaResposta, type MensagemRecebida } from '@/robo/responder';
 import { CALVINHO } from '@/robo/lista-zap';
 import { ConversasPrivadas } from '@/robo/conversa-privada';
 import { ErroDeFerramenta, TextoPronto } from '@/robo/ferramentas';
@@ -319,7 +319,7 @@ describe('responder: sorteio com 2 de 3', () => {
     expect(c.salvar).toHaveBeenCalledWith(expect.any(Date), { ...guardada, votos: [ADMIN, OUTRO_ADMIN] });
     expect(c.anunciarNoGrupo).not.toHaveBeenCalled();
     // Só quem sorteou recebe a pergunta (todos os outros ficam no `exceto`).
-    expect(c.avisarOrganizadores).toHaveBeenLastCalledWith(`🏆 Pepe confirmou e os times estão salvos no site.\n${PERGUNTA_MANDAR}`, [OUTRO_ADMIN]);
+    expect(c.avisarOrganizadores).toHaveBeenLastCalledWith(`🏆 Pepe confirmou e os times estão salvos no site.\n${PERGUNTA_MANDAR}`, [OUTRO_ADMIN], ['Pepe']);
     expect(c.anuncio.atual).toMatchObject({ texto: `🏆 Times da noite:\n\n${BLOCOS}`, quemPropos: ADMIN });
     expect(c.proposta.atual).toBeNull();
     expect((await passo('sim', c, ADMIN, noPrivado(ADMIN, 'Marco')))?.texto).toBe(TEXTO_SEM_PROPOSTA);
@@ -378,7 +378,7 @@ describe('responder: sorteio com 2 de 3', () => {
     await passo('sortear', c, ADMIN, noPrivado(ADMIN, 'Marco'));
     await passo('sim', c, ADMIN, noPrivado(ADMIN, 'Marco'));
     await passo('sim', c, OUTRO_ADMIN, noPrivado(OUTRO_ADMIN, 'Pepe'));
-    expect(c.avisarOrganizadores).toHaveBeenLastCalledWith('🏆 Times confirmados e salvos no site. Marco decide quando mandar no grupo.', [ADMIN, OUTRO_ADMIN]);
+    expect(c.avisarOrganizadores).toHaveBeenLastCalledWith('🏆 Times confirmados e salvos no site. Marco decide quando mandar no grupo.', [ADMIN, OUTRO_ADMIN], ['Marco']);
   });
 
   it('mandar: só quem sorteou, só no privado; aí os times vão ao grupo e os outros são avisados', async () => {
@@ -391,7 +391,7 @@ describe('responder: sorteio com 2 de 3', () => {
     expect(c.anunciarNoGrupo).not.toHaveBeenCalled();
     expect((await passo('pode mandar', c, ADMIN, noPrivado(ADMIN, 'Marco')))?.texto).toBe(TEXTO_MANDADOS);
     expect(c.anunciarNoGrupo).toHaveBeenCalledWith(`🏆 Times da noite:\n\n${BLOCOS}`);
-    expect(c.avisarOrganizadores).toHaveBeenLastCalledWith('📣 Marco mandou os times no grupo.', [ADMIN]);
+    expect(c.avisarOrganizadores).toHaveBeenLastCalledWith('📣 Marco mandou os times no grupo.', [ADMIN], ['Marco']);
     expect(c.anuncio.atual).toBeNull();
     expect((await passo('mandar', c, ADMIN, noPrivado(ADMIN, 'Marco')))?.texto).toBe(TEXTO_SEM_ANUNCIO);
   });
@@ -1406,7 +1406,7 @@ describe('privado: memória da conversa, troca nos times e desfazer', () => {
     const c = ctx({ trocarNosTimes: vi.fn(async () => ({ proposta: proposta(), feitas: ['Ana ↔ Bia'] })) });
     c.proposta.atual = proposta({ criadaEm: t('2026-11-10T15:30:00'), votos: [ADMIN] });
     await ferramentasDoOrganizador(noPrivado('x'), c).find((x) => x.nome === 'trocar_nos_times')!.executar({ trocas: 'Ana por Bia' });
-    expect(c.avisarOrganizadores).toHaveBeenCalledWith(expect.stringContaining('Zeca trocou jogadores'), [ADMIN]);
+    expect(c.avisarOrganizadores).toHaveBeenCalledWith(expect.stringContaining('Zeca trocou jogadores'), [ADMIN], ['Zeca']);
   });
 
   it('trocar_nos_times depois de aprovar: o aviso aos outros não segura a resposta (o envio pelo WhatsApp demora)', async () => {
@@ -1418,7 +1418,7 @@ describe('privado: memória da conversa, troca nos times e desfazer', () => {
     const r = await Promise.race([f.executar({ trocas: 'Ana por Bia' }), new Promise((ok) => setTimeout(() => ok('travou'), 300))]);
     expect(r).not.toBe('travou');
     expect((r as TextoPronto).texto).toContain('🔁 Troquei: Ana ↔ Bia.');
-    expect(c.avisarOrganizadores).toHaveBeenCalledWith(expect.stringContaining('Zeca trocou jogadores'), [ADMIN]);
+    expect(c.avisarOrganizadores).toHaveBeenCalledWith(expect.stringContaining('Zeca trocou jogadores'), [ADMIN], ['Zeca']);
   });
 
   it('trocar_nos_times: sem proposta, proposta de outro ou troca que não dá', async () => {
@@ -1740,6 +1740,12 @@ describe('ferramentas novas do organizador (privado)', () => {
     const sem = ctx();
     expect(await ferramenta(sem, 'ver_pagamentos_do_pix').executar({})).toContain('Não tem cobrança');
     expect(await ferramenta(sem, 'marcar_pagamento_do_pix').executar({ nome: 'X' })).toContain('Não tem cobrança');
+    expect(await ferramenta(sem, 'marcar_todos_pagos_no_pix').executar({})).toContain('Não tem cobrança');
+    expect(await ferramenta(sem, 'parar_lembretes_do_pix').executar({})).toContain('Não tem cobrança');
+    const tudo = { ...pix, todosPagaram: vi.fn(() => '✅ Marquei como pago: Ana.'), pararLembretes: vi.fn(() => '🔕 Parei os lembretes.') };
+    const c2 = ctx({ pix: tudo });
+    expect(((await ferramenta(c2, 'marcar_todos_pagos_no_pix').executar({})) as TextoPronto).texto).toBe('✅ Marquei como pago: Ana.');
+    expect(((await ferramenta(c2, 'parar_lembretes_do_pix').executar({})) as TextoPronto).texto).toBe('🔕 Parei os lembretes.');
   });
 });
 
@@ -1762,5 +1768,104 @@ describe('mudança na lista pela IA leva o nome de quem mudou', () => {
     const r = (await f.executar({ nome: 'eu' })) as TextoPronto;
     expect(r.nomes).toEqual(['David']);
     expect(r.texto).toBe('✅ David entrou na lista! (pedido por David Souza)');
+  });
+});
+
+describe('mensalistas no responder', () => {
+  const conversa = () => ({
+    tratar: vi.fn(async (): Promise<string[] | null> => ['Vou tirar Caio', 'Confirma?']),
+    executar: vi.fn(async () => ['feito']),
+    responderPelaIA: vi.fn(async () => ['ok']),
+    textoDaPergunta: vi.fn(async (): Promise<string | null> => null),
+    mexeuNaLista: vi.fn(),
+    interessadoPeloNome: vi.fn(async () => '📝 Zeca entrou na fila'),
+    quantasPerguntas: vi.fn(() => 0),
+    respondeu: vi.fn(),
+  });
+  // Só o primeiro organizador cuida dos mensalistas.
+  const com = (k = conversa(), over: Partial<ContextoDaResposta> = {}) => ({
+    k,
+    c: ctx({ mensalistas: { gestor: (tel: string, nome: string | null) => (tel === ADMIN ? { indice: 0, nome: nome ?? 'x' } : null), conversa: k }, ...over }),
+  });
+  const privado = (texto: string, tel = ADMIN) => msg(texto, { privado: true, mencionaORobo: false, remetenteTelefone: tel, grupoId: 'p@s' });
+
+  it('quem cuida recebe a resposta em partes', async () => {
+    const { k, c } = com();
+    await responder(privado('tira o Caio dos mensalistas'), c);
+    expect(k.tratar).toHaveBeenCalledWith('tira o Caio dos mensalistas', { indice: 0, nome: 'Zeca' }, expect.any(Date), { temTimes: false });
+    expect(c.enviar).toHaveBeenNthCalledWith(1, 'Vou tirar Caio');
+    expect(c.enviar).toHaveBeenNthCalledWith(2, 'Confirma?');
+  });
+  it('outro organizador não mexe, mas "Caio pagou" dele segue como diária', async () => {
+    const { k, c } = com();
+    await responder(privado('tira o Caio dos mensalistas', OUTRO_ADMIN), c);
+    expect(c.enviar).toHaveBeenLastCalledWith('🔐 Só quem cuida dos mensalistas mexe nisso.');
+    await responder(privado('Caio pagou', OUTRO_ADMIN), c);
+    expect(k.tratar).not.toHaveBeenCalled();
+    expect(c.perguntar).toHaveBeenCalledTimes(1);
+  });
+  it('quem não é organizador não chega nem perto', async () => {
+    const { k, c } = com();
+    expect(await responder(privado('tira o Caio dos mensalistas', QUALQUER), c)).toBeNull();
+    expect(k.tratar).not.toHaveBeenCalled();
+  });
+  it('no grupo, os comandos de quem cuida não existem; "quero ser mensalista" vale para qualquer um', async () => {
+    const { k, c } = com();
+    await responder(msg('tira o Caio dos mensalistas', { remetenteTelefone: ADMIN }), c);
+    expect(k.tratar).not.toHaveBeenCalled();
+    await responder(msg('quero ser mensalista'), c);
+    expect(k.interessadoPeloNome).toHaveBeenCalledWith('Zeca', expect.any(Date));
+    expect(c.enviar).toHaveBeenLastCalledWith('📝 Zeca entrou na fila');
+  });
+  it('banco sem a migração: o resto do privado continua funcionando', async () => {
+    const k = conversa();
+    k.tratar.mockRejectedValue(new Error('relation "mensalidade_perguntas" does not exist'));
+    k.textoDaPergunta.mockRejectedValue(new Error('x'));
+    const { c } = com(k);
+    await responder(privado('notas'), c);
+    expect(c.enviar).toHaveBeenLastCalledWith(expect.stringContaining('Notas'));
+    await responder(privado('mensalistas'), c);
+    expect(c.enviar).toHaveBeenLastCalledWith(expect.stringContaining('Não consegui ver os mensalistas'));
+    await responder(privado('Caio pagou'), c);
+    expect(c.perguntar).toHaveBeenCalledTimes(1);
+    await responder(privado('e aí, tudo bem?'), c);
+    expect(c.perguntar).toHaveBeenCalledTimes(2);
+  });
+  it('"sim times" vai para os times; a pergunta aberta vai para a IA como contexto', async () => {
+    const k = conversa();
+    k.tratar.mockResolvedValue(null);
+    k.textoDaPergunta.mockResolvedValue('tirar dos mensalistas: Caio');
+    const { c } = com(k, { proposta: { atual: proposta() } });
+    await responder(privado('sim times'), c);
+    expect(k.tratar).not.toHaveBeenCalled();
+    await responder(privado('tira, mas acho que o Caio pagou em dinheiro'), c);
+    expect(c.perguntar).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ contexto: 'tirar dos mensalistas: Caio' }));
+  });
+  it('times salvos esperando o "mandar" também disputam o sim; a resposta é avisada à conversa', async () => {
+    const { k, c } = com(conversa(), { anuncio: { atual: { texto: 'x', quemPropos: ADMIN, quemProposNome: 'Zeca', peladaId: 1, criadoEm: t('2026-11-10T15:00:00') } as AnuncioPendente } });
+    await responder(privado('sim'), c);
+    expect(k.tratar).toHaveBeenCalledWith('sim', expect.anything(), expect.any(Date), { temTimes: true });
+    expect(k.respondeu).toHaveBeenCalledWith(0, 0);
+  });
+  it('a lista da semana toma de volta o "desfaz"', async () => {
+    const k = conversa();
+    k.tratar.mockResolvedValue(null);
+    const { c } = com(k, { mexerNaLista: vi.fn(async () => ({ texto: '👋 Ana saiu.', mudou: true, mudanca: { peladaId: 1, jogadorId: 1, nome: 'Ana', antes: null } })) });
+    await responder(privado('remover Ana'), c);
+    expect(k.mexeuNaLista).toHaveBeenCalledWith(0);
+  });
+  it('as ferramentas da IA só existem para quem cuida e chamam o mesmo pedido', async () => {
+    const { k, c } = com();
+    expect(ferramentasDeMensalistas(privado('x', OUTRO_ADMIN), c)).toEqual([]);
+    expect(ferramentasDeMensalistas(msg('x', { remetenteTelefone: ADMIN }), c)).toEqual([]);
+    const fs = ferramentasDeMensalistas(privado('x'), c);
+    await fs.find((f) => f.nome === 'mensalistas_mudar')!.executar({ acao: 'tirar', nomes: 'Caio, Ana' });
+    expect(k.executar).toHaveBeenCalledWith({ tipo: 'tirar', nomes: ['Caio', 'Ana'] }, expect.anything(), expect.any(Date), { confirmar: false });
+    const cobrar = { acao: 'lembrar' };
+    await expect(fs.find((f) => f.nome === 'mensalidade_cobranca')!.executar(cobrar)).rejects.toThrow('não pediu');
+    await ferramentasDeMensalistas(privado('lembra o pessoal'), c).find((f) => f.nome === 'mensalidade_cobranca')!.executar(cobrar);
+    expect(k.executar).toHaveBeenLastCalledWith({ tipo: 'lembrar' }, expect.anything(), expect.any(Date), { confirmar: false });
+    await expect(fs.find((f) => f.nome === 'mensalistas_mudar')!.executar({ acao: 'tirar', nomes: '' })).rejects.toThrow(ErroDeFerramenta);
+    await expect(fs.find((f) => f.nome === 'mensalidade_responder')!.executar({ resposta: 'talvez', exceto: '' })).rejects.toThrow(ErroDeFerramenta);
   });
 });

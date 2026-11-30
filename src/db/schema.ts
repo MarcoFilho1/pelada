@@ -66,6 +66,109 @@ export const mensalistasMes = pgTable(
   (t) => [primaryKey({ columns: [t.mes, t.jogadorId] })],
 );
 
+// ---- Mensalidades ----------------------------------------------------------------
+// O pagamento fica separado de `mensalistas_mes`: editar a lista do mês não apaga quem pagou.
+
+/** Uma linha só ('atual'): o valor da mensalidade. Sem linha, a cobrança fica desligada. */
+export const mensalidadeConfig = pgTable('mensalidade_config', {
+  id: text('id').primaryKey(),
+  valorCentavos: integer('valor_centavos').notNull(),
+  /** Quem recebe o Pix (nome no comprovante); `null`: o robô não confere o recebedor. */
+  recebedor: text('recebedor'),
+  atualizadoEm: timestamptz('atualizado_em').notNull(),
+});
+
+/** Um mês com a cobrança aberta. */
+export const mensalidadeMeses = pgTable('mensalidade_meses', {
+  mes: text('mes').primaryKey(), // 'YYYY-MM'
+  valorCentavos: integer('valor_centavos').notNull(),
+  vencimento: text('vencimento').notNull(), // 'YYYY-MM-DD'
+  abertaEm: timestamptz('aberta_em').notNull(),
+  /** Um organizador mandou parar os lembretes deste mês. */
+  semLembrete: boolean('sem_lembrete').notNull().default(false),
+});
+
+/** `retirada`: saiu por não pagar. `cancelada`: não deve nada. */
+export const situacaoMensalidadeEnum = pgEnum('situacao_mensalidade', ['aberta', 'paga', 'dispensada', 'retirada', 'cancelada']);
+
+export const mensalidades = pgTable(
+  'mensalidades',
+  {
+    id: serial('id').primaryKey(),
+    mes: text('mes').notNull(),
+    jogadorId: integer('jogador_id')
+      .notNull()
+      .references(() => jogadores.id),
+    valorCentavos: integer('valor_centavos').notNull(),
+    vencimento: text('vencimento').notNull(),
+    situacao: situacaoMensalidadeEnum('situacao').notNull().default('aberta'),
+    pagaEm: timestamptz('paga_em'),
+    /** 'manual' ou 'comprovante'. */
+    origem: text('origem'),
+    /** Nome de quem marcou (nunca telefone). */
+    marcadaPor: text('marcada_por'),
+    /** Não cobrar antes do fim deste dia. */
+    pausadaAte: text('pausada_ate'),
+  },
+  (t) => [uniqueIndex('mensalidades_mes_jogador_uniq').on(t.mes, t.jogadorId)],
+);
+
+/** Comprovantes de mensalidade já vistos (a imagem não fica guardada). */
+export const mensalidadeComprovantes = pgTable('mensalidade_comprovantes', {
+  id: serial('id').primaryKey(),
+  /** Código do Pix no comprovante: o mesmo comprovante não vale duas vezes. */
+  mes: text('mes').notNull(),
+  codigo: text('codigo').unique(),
+  mensagemId: text('mensagem_id').notNull().unique(),
+  mensalidadeId: integer('mensalidade_id').references(() => mensalidades.id),
+  pagador: text('pagador'),
+  valorCentavos: integer('valor_centavos'),
+  quando: timestamptz('quando').notNull(),
+  /** 'aceito', 'duvida' ou 'resolvido'. */
+  situacao: text('situacao').notNull(),
+});
+
+/** Quem quer ser mensalista (entra no mês seguinte), por ordem de chegada; `aprovado`: um organizador já disse que entra. */
+export const mensalidadeInteressados = pgTable('mensalidade_interessados', {
+  jogadorId: integer('jogador_id')
+    .primaryKey()
+    .references(() => jogadores.id),
+  desde: timestamptz('desde').notNull(),
+  aprovado: boolean('aprovado').notNull().default(false),
+});
+
+/** Recados a quem cuida que não saíram na hora (silêncio, limite): a rotina entrega depois. */
+export const mensalidadeRecados = pgTable('mensalidade_recados', {
+  id: serial('id').primaryKey(),
+  para: text('para').notNull(),
+  partes: text('partes').notNull(),
+  quando: timestamptz('quando').notNull(),
+});
+
+/** Avisos do robô que já saíram neste mês (não repete depois de reiniciar ou trocar de aparelho). */
+export const mensalidadeAvisos = pgTable(
+  'mensalidade_avisos',
+  { mes: text('mes').notNull(), chave: text('chave').notNull(), quando: timestamptz('quando').notNull() },
+  (t) => [primaryKey({ columns: [t.mes, t.chave] })],
+);
+
+/** A pergunta aberta com cada organizador que cuida dos mensalistas (`para`: a posição dele, nunca o telefone). */
+export const mensalidadePerguntas = pgTable('mensalidade_perguntas', {
+  para: text('para').primaryKey(),
+  dados: text('dados').notNull(),
+  criadaEm: timestamptz('criada_em').notNull(),
+});
+
+/** O que mudou, por quem, e como estava antes (o "desfaz"). */
+export const mensalidadeMudancas = pgTable('mensalidade_mudancas', {
+  id: serial('id').primaryKey(),
+  quando: timestamptz('quando').notNull(),
+  quem: text('quem').notNull(),
+  descricao: text('descricao').notNull(),
+  antes: text('antes').notNull(),
+  desfeita: boolean('desfeita').notNull().default(false),
+});
+
 export const peladas = pgTable('peladas', {
   id: serial('id').primaryKey(),
   data: date('data', { mode: 'string' }).notNull().unique(), // a quarta

@@ -24,7 +24,8 @@ Substituir a lista de texto editada à mão no WhatsApp por um site sem instala�
 quem vai na quarta (mensalistas com prioridade, diaristas em fila), sorteia times equilibrados
 por nota, deixa o admin anotar gols e assistências ao vivo e mantém um ranking.
 Sucesso: o botão "Copiar lista" aposenta a edição manual, e o admin anota a noite inteira sem
-travar. Só para esta pelada: sem multi-tenant, sem cobrança.
+travar. Só para esta pelada: sem multi-tenant. Controla a mensalidade (quem pagou e quem falta); o dinheiro
+passa pelo Pix, fora do site.
 
 ## Operating Context
 

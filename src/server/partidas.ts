@@ -39,6 +39,7 @@ export type MotivoPartida =
   | 'lance_inexistente'
   | 'completes_demais'
   | 'completa_invalido'
+  | 'ausente_invalido'
   | 'goleiro_invalido'
   | 'sem_empate'
   | 'horario_invalido';
@@ -58,6 +59,7 @@ const MENSAGENS: Record<MotivoPartida, string> = {
   lance_inexistente: 'Esse lance não é desta partida ou já foi apagado. Recarregue a página.',
   completes_demais: 'Tem mais gente completando do que vagas de COMPLETE no time.',
   completa_invalido: 'Quem completa precisa ser jogador ativo, de fora dos dois times da partida, e não pode repetir.',
+  ausente_invalido: 'Quem faltou precisa ser jogador do próprio time, e não pode repetir.',
   sem_empate: 'A moeda só vale para uma partida encerrada empatada.',
   horario_invalido: 'O horário dessa partida não é desta pelada.',
   goleiro_invalido: 'O goleiro precisa ser jogador ativo, de fora dos dois times e de quem completa, e um para cada time.',
@@ -135,6 +137,8 @@ async function elencoConferido(
   timeBId: number,
   completam: { A: number[]; B: number[] },
   goleiros: Goleiros,
+  /** Quem é do time mas não veio (só nas partidas anotadas no app): fica fora da foto e abre uma vaga. */
+  ausentes: { A: number[]; B: number[] } = { A: [], B: [] },
 ): Promise<LinhaDoElenco[]> {
   if (timeAId === timeBId) throw new ErroPartida('mesmo_time');
   const daPelada = await tx
@@ -148,16 +152,26 @@ async function elencoConferido(
     .from(timeJogadores)
     .innerJoin(jogadores, eq(jogadores.id, timeJogadores.jogadorId))
     .where(and(inArray(timeJogadores.timeId, [timeAId, timeBId]), eq(jogadores.ativo, true)));
-  const ladoA = elenco.filter((j) => j.timeId === timeAId);
-  const ladoB = elenco.filter((j) => j.timeId === timeBId);
-  if (!ladoA.length || !ladoB.length) throw new ErroPartida('time_vazio');
+  const doTime = (timeId: number) => elenco.filter((j) => j.timeId === timeId);
+  // Quem faltou tem de ser do próprio time (e uma vez só); cada falta abre uma vaga para quem completa.
+  for (const [faltam, timeId] of [[ausentes.A, timeAId], [ausentes.B, timeBId]] as const) {
+    const ids = new Set(doTime(timeId).map((j) => j.jogadorId));
+    if (new Set(faltam).size !== faltam.length || faltam.some((id) => !ids.has(id))) throw new ErroPartida('ausente_invalido');
+  }
+  const ladoA = doTime(timeAId).filter((j) => !ausentes.A.includes(j.jogadorId));
+  const ladoB = doTime(timeBId).filter((j) => !ausentes.B.includes(j.jogadorId));
+  // Um time inteiro de fora ainda joga se alguém completa; sem ninguém em campo, não.
+  if (!doTime(timeAId).length || !doTime(timeBId).length) throw new ErroPartida('time_vazio');
+  if (!(ladoA.length + completam.A.length) || !(ladoB.length + completam.B.length)) throw new ErroPartida('time_vazio');
 
   const completes = await tx
     .select({ timeId: timeCompletes.timeId })
     .from(timeCompletes)
     .where(inArray(timeCompletes.timeId, [timeAId, timeBId]));
   const vagas = (timeId: number) => completes.filter((c) => c.timeId === timeId).length;
-  if (completam.A.length > vagas(timeAId) || completam.B.length > vagas(timeBId)) throw new ErroPartida('completes_demais');
+  if (completam.A.length > vagas(timeAId) + ausentes.A.length || completam.B.length > vagas(timeBId) + ausentes.B.length) {
+    throw new ErroPartida('completes_demais');
+  }
   const escolhidos = [...completam.A, ...completam.B];
   if (escolhidos.length) {
     const noElenco = new Set(elenco.map((j) => j.jogadorId));
@@ -264,10 +278,25 @@ export type PartidaDoApp = {
   /** No empate, o lado que ganhou na moeda (null: moeda não jogada). */
   desempate: Lado | null;
   completam: { A: number[]; B: number[] };
+  /** Quem é do time e não veio nesta noite: fora da foto, e a vaga dele pode ser completada. */
+  ausentes?: { A: number[]; B: number[] };
   goleiros: Goleiros;
-  /** Na ordem em que aconteceram. `tempoMs`: o tempo de jogo na hora do toque. */
-  lances: { jogadorId: number; tipo: TipoLance; tempoMs: number }[];
+  /** Na ordem em que aconteceram. `tempoMs`: o tempo de jogo na hora do toque (null: posto depois, na correção). */
+  lances: { jogadorId: number; tipo: TipoLance; tempoMs: number | null }[];
+  /** A partida foi corrigida no app depois de enviada: os lances que vêm aqui ficam no lugar dos gravados. */
+  substituir?: boolean;
 };
+
+/** Os lances do app prontos para o banco. O `criadoEm` segue a ordem dos toques (a linha do tempo e o Desfazer do site ordenam por ele). */
+function lancesDoApp(partidaId: number, iniciadaEm: Date, encerradaEm: Date, ls: PartidaDoApp['lances']) {
+  return ls.map((l, i) => ({
+    partidaId,
+    jogadorId: l.jogadorId,
+    tipo: l.tipo,
+    tempoMs: l.tempoMs,
+    criadoEm: new Date((l.tempoMs === null ? encerradaEm.getTime() : Math.min(iniciadaEm.getTime() + l.tempoMs, encerradaEm.getTime())) + i),
+  }));
+}
 
 /** Até quando depois da pelada uma partida do app ainda é dela: 6h da manhã seguinte (Recife). */
 function limiteDaNoite(dataPelada: string): Date {
@@ -282,17 +311,38 @@ function limiteDaNoite(dataPelada: string): Date {
  * Devolve `gravada` com o id, ou `repetida` se essa `origem` já estava no banco (o app reenviou
  * depois de uma resposta que se perdeu).
  */
-export async function gravarPartidaDoApp(db: DB, peladaId: number, p: PartidaDoApp): Promise<{ id: number; situacao: 'gravada' | 'repetida' }> {
+export async function gravarPartidaDoApp(
+  db: DB,
+  peladaId: number,
+  p: PartidaDoApp,
+): Promise<{ id: number; situacao: 'gravada' | 'repetida' | 'corrigida' }> {
   return db.transaction(async (tx) => {
     const pelada = await travarPelada(tx, peladaId);
-    const [ja] = await tx.select({ id: partidas.id }).from(partidas).where(eq(partidas.origem, p.origem));
+    const [ja] = await tx
+      .select({ id: partidas.id, iniciadaEm: partidas.iniciadaEm, encerradaEm: partidas.encerradaEm })
+      .from(partidas)
+      .where(eq(partidas.origem, p.origem));
+    if (ja && p.substituir && ja.encerradaEm) {
+      // Corrigida no app: o elenco é o da foto já gravada; só os lances e o resultado mudam.
+      await travarPartida(tx, ja.id);
+      const lados = await ladosDaPartida(tx, ja.id);
+      if (p.lances.some((l) => !lados.has(l.jogadorId))) throw new ErroPartida('fora_da_partida');
+      await tx.delete(lances).where(eq(lances.partidaId, ja.id));
+      if (p.lances.length) await tx.insert(lances).values(lancesDoApp(ja.id, ja.iniciadaEm, ja.encerradaEm, p.lances));
+      const resultado = resultadoDoPlacar(placar(p.lances, lados));
+      await tx
+        .update(partidas)
+        .set({ resultado, desempate: resultado === 'empate' ? p.desempate : null })
+        .where(eq(partidas.id, ja.id));
+      return { id: ja.id, situacao: 'corrigida' as const };
+    }
     if (ja) return { id: ja.id, situacao: 'repetida' as const };
     if (pelada.estadoManual === 'cancelada') throw new ErroPartida('pelada_cancelada');
     const duracao = p.encerradaEm.getTime() - p.iniciadaEm.getTime();
     if (dataDe(p.iniciadaEm) !== pelada.data || p.encerradaEm > limiteDaNoite(pelada.data) || duracao < 0 || p.pausadoMs > duracao) {
       throw new ErroPartida('horario_invalido');
     }
-    const elenco = await elencoConferido(tx, peladaId, p.timeAId, p.timeBId, p.completam, p.goleiros);
+    const elenco = await elencoConferido(tx, peladaId, p.timeAId, p.timeBId, p.completam, p.goleiros, p.ausentes);
     const lados = new Map(elenco.map((l) => [l.jogadorId, l.lado]));
     if (p.lances.some((l) => !lados.has(l.jogadorId))) throw new ErroPartida('fora_da_partida');
     const resultado = resultadoDoPlacar(placar(p.lances, lados));
@@ -311,18 +361,7 @@ export async function gravarPartidaDoApp(db: DB, peladaId: number, p: PartidaDoA
       })
       .returning({ id: partidas.id });
     await tx.insert(partidaJogadores).values(elenco.map((l) => ({ partidaId: partida.id, ...l })));
-    if (p.lances.length) {
-      // O `criadoEm` segue a ordem dos toques (a linha do tempo e o Desfazer do site ordenam por ele).
-      await tx.insert(lances).values(
-        p.lances.map((l, i) => ({
-          partidaId: partida.id,
-          jogadorId: l.jogadorId,
-          tipo: l.tipo,
-          tempoMs: l.tempoMs,
-          criadoEm: new Date(Math.min(p.iniciadaEm.getTime() + l.tempoMs, p.encerradaEm.getTime()) + i),
-        })),
-      );
-    }
+    if (p.lances.length) await tx.insert(lances).values(lancesDoApp(partida.id, p.iniciadaEm, p.encerradaEm, p.lances));
     return { id: partida.id, situacao: 'gravada' as const };
   });
 }
@@ -336,7 +375,9 @@ export async function registrarLance(db: DB, partidaId: number, jogadorId: numbe
     const partida = await travarPartida(tx, partidaId);
     if (partida.encerradaEm) throw new ErroPartida('ja_encerrada');
     if (!(await ladosDaPartida(tx, partidaId)).has(jogadorId)) throw new ErroPartida('fora_da_partida');
-    const tempoMs = tempoDeJogoMs(cronometroDe(partida), now);
+    // Partida esquecida aberta por semanas: o tempo não cabe no campo (int de 32 bits); vale como lance sem tempo.
+    const tempo = tempoDeJogoMs(cronometroDe(partida), now);
+    const tempoMs = tempo > 2_147_483_647 ? null : tempo;
     const [lance] = await tx.insert(lances).values({ partidaId, jogadorId, tipo, criadoEm: now, tempoMs }).returning({ id: lances.id });
     return lance.id;
   });

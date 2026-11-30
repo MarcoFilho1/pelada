@@ -73,6 +73,7 @@ describe('limparEnvio', () => {
       { data: HOJE, partidas: [partida(c, { lances: [{ jogadorId: c.a1, tipo: 'falta', tempoMs: 0 }] })] },
       { data: HOJE, partidas: [partida(c, { lances: [{ jogadorId: c.a1, tipo: 'gol', tempoMs: -5 }] })] },
       { data: HOJE, partidas: [partida(c, { goleiros: { A: 'Gil', B: null } })] },
+      { data: HOJE, partidas: [partida(c, { substituir: 'sim' })] },
     ]) {
       expect(limparEnvio(ruim), JSON.stringify(ruim)).toBeNull();
     }
@@ -110,6 +111,48 @@ describe('receberEnvio', () => {
     expect(await db.select().from(lances)).toHaveLength(4);
   });
 
+  it('corrigida no app: os lances novos ficam no lugar dos gravados e o resultado é refeito', async () => {
+    const c = await cenario();
+    const [um] = (await receberEnvio(db, limparEnvio({ data: HOJE, partidas: [partida(c)] })!))!; // Branco 2 × 1 Preto
+    // No app: tiraram um gol da Ana e puseram um do Davi, sem minuto. Agora é Branco 1 × 2 Preto.
+    const lancesNovos = [
+      { jogadorId: c.a2, tipo: 'assistencia', tempoMs: 60_000 },
+      { jogadorId: c.a1, tipo: 'gol', tempoMs: 60_000 },
+      { jogadorId: c.l1, tipo: 'gol', tempoMs: 5 * MIN },
+      { jogadorId: c.l2, tipo: 'gol', tempoMs: null },
+    ];
+    const corrigida = limparEnvio({ data: HOJE, partidas: [partida(c, { substituir: true, lances: lancesNovos })] })!;
+    const [dois] = (await receberEnvio(db, corrigida))!;
+    expect(dois).toEqual({ origem: 'app-0001-aaaa', situacao: 'corrigida', id: (um as { id: number }).id });
+    const [p] = await db.select().from(partidas);
+    expect(p.resultado).toBe('B');
+    const gravados = await db.select().from(lances).orderBy(asc(lances.criadoEm));
+    expect(gravados.map((l) => [l.jogadorId, l.tipo, l.tempoMs])).toEqual([
+      [c.a2, 'assistencia', 60_000],
+      [c.a1, 'gol', 60_000],
+      [c.l1, 'gol', 5 * MIN],
+      [c.l2, 'gol', null],
+    ]);
+    // Mandar a correção de novo dá no mesmo; e lance de quem não está na partida é recusado sem mexer em nada.
+    expect((await receberEnvio(db, corrigida))![0].situacao).toBe('corrigida');
+    const ruim = limparEnvio({ data: HOJE, partidas: [partida(c, { substituir: true, lances: [{ jogadorId: c.v1, tipo: 'gol', tempoMs: null }] })] })!;
+    expect((await receberEnvio(db, ruim))![0]).toMatchObject({ situacao: 'recusada', motivo: 'fora_da_partida' });
+    expect(await db.select().from(lances)).toHaveLength(4);
+  });
+
+  it('correção que vira empate guarda a moeda que veio; a que desfaz o empate apaga', async () => {
+    const c = await cenario();
+    await receberEnvio(db, limparEnvio({ data: HOJE, partidas: [partida(c)] })!);
+    const empate = [
+      { jogadorId: c.a1, tipo: 'gol', tempoMs: 60_000 },
+      { jogadorId: c.l1, tipo: 'gol', tempoMs: 5 * MIN },
+    ];
+    await receberEnvio(db, limparEnvio({ data: HOJE, partidas: [partida(c, { substituir: true, desempate: 'B', lances: empate })] })!);
+    expect((await db.select().from(partidas))[0]).toMatchObject({ resultado: 'empate', desempate: 'B' });
+    await receberEnvio(db, limparEnvio({ data: HOJE, partidas: [partida(c, { substituir: true, desempate: 'B', lances: empate.slice(0, 1) })] })!);
+    expect((await db.select().from(partidas))[0]).toMatchObject({ resultado: 'A', desempate: null });
+  });
+
   it('empate guarda a moeda; goleiro e quem completa entram na foto', async () => {
     const c = await cenario();
     const empate = partida(c, {
@@ -125,6 +168,32 @@ describe('receberEnvio', () => {
     expect(p).toMatchObject({ resultado: 'empate', desempate: 'B' });
     const [gk] = await db.select().from(partidaJogadores).where(eq(partidaJogadores.jogadorId, c.gil));
     expect(gk).toMatchObject({ lado: 'A', goleiro: true });
+  });
+
+  it('quem faltou fica fora da foto e abre uma vaga para quem completa', async () => {
+    const c = await cenario();
+    // Bia (a2) não veio; Gil joga no lugar dela, num time sem COMPLETE.
+    const lances = [{ jogadorId: c.gil, tipo: 'gol', tempoMs: 60_000 }];
+    const envio = limparEnvio({ data: HOJE, partidas: [partida(c, { ausentes: { A: [c.a2], B: [] }, completam: { A: [c.gil], B: [] }, lances })] })!;
+    const [r] = (await receberEnvio(db, envio))!;
+    expect(r.situacao).toBe('gravada');
+    const foto = await db.select().from(partidaJogadores).where(eq(partidaJogadores.partidaId, (r as { id: number }).id));
+    expect(foto.map((f) => f.jogadorId).sort()).toEqual([c.a1, c.l1, c.l2, c.gil].sort());
+    expect(foto.find((f) => f.jogadorId === c.gil)).toMatchObject({ lado: 'A', completando: true });
+  });
+
+  it('falta de quem não é do time, falta repetida, lance de quem faltou e completar sem vaga são recusados', async () => {
+    const c = await cenario();
+    const tenta = async (extra: Record<string, unknown>, origem: string) => {
+      const [r] = (await receberEnvio(db, limparEnvio({ data: HOJE, partidas: [partida(c, { origem, ...extra })] })!))!;
+      return r.situacao === 'recusada' ? r.motivo : r.situacao;
+    };
+    expect(await tenta({ ausentes: { A: [c.l1], B: [] } }, 'app-0002-aaaa')).toBe('ausente_invalido');
+    expect(await tenta({ ausentes: { A: [c.a2, c.a2], B: [] } }, 'app-0003-aaaa')).toBe('ausente_invalido');
+    // O lance de Bia (a2) continua no envio, mas ela faltou.
+    expect(await tenta({ ausentes: { A: [c.a2], B: [] } }, 'app-0004-aaaa')).toBe('fora_da_partida');
+    expect(await tenta({ completam: { A: [c.gil], B: [] } }, 'app-0005-aaaa')).toBe('completes_demais');
+    expect(limparEnvio({ data: HOJE, partidas: [partida(c, { ausentes: { A: ['x'], B: [] } })] })).toBeNull();
   });
 
   it('uma partida recusada não impede as outras, e diz o motivo', async () => {
@@ -168,6 +237,7 @@ describe('lerParaAnotar', () => {
     await receberEnvio(db, limparEnvio({ data: HOJE, partidas: [partida(c, { timeAId: c.preto, timeBId: c.verde, iniciadaEm: depois(10 * MIN), encerradaEm: depois(18 * MIN), lances: [] })] })!);
     const d = (await lerParaAnotar(db, HOJE))!;
     expect(d.peladaId).toBe(c.peladaId);
+    expect(d.cancelada).toBe(false);
     expect(d.times.map((t) => [t.id, t.jogadores.length, t.vagas])).toEqual([
       [c.branco, 2, 0],
       [c.preto, 2, 0],
@@ -179,6 +249,12 @@ describe('lerParaAnotar', () => {
       { timeAId: c.branco, timeBId: c.preto, resultado: 'empate', desempate: null, origem: null },
       { timeAId: c.preto, timeBId: c.verde, resultado: 'empate', desempate: null, origem: 'app-0001-aaaa' },
     ]);
+  });
+
+  it('avisa quando a pelada foi cancelada', async () => {
+    const c = await cenario();
+    await db.update(peladas).set({ estadoManual: 'cancelada' }).where(eq(peladas.id, c.peladaId));
+    expect((await lerParaAnotar(db, HOJE))!.cancelada).toBe(true);
   });
 
   it('sem pelada, ou data malformada: null', async () => {
