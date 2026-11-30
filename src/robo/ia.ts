@@ -204,7 +204,7 @@ const tirar = (texto: string, partes: string[]) => partes.reduce((t, p) => t.spl
  */
 function montar(prosa: string, a: Anuncios): string[] {
   const integrais = unicos([...a.acoes, ...a.listas]);
-  if (!a.proposta && integrais.length && integrais.every((t) => a.semFala?.includes(t))) return integrais;
+  if (!a.proposta && integrais.length && integrais.every((t) => a.semFala?.includes(t))) return integrais.flatMap((t) => t.split(/\n\s*\n/));
   if (a.proposta) {
     const linha = tirar(prosa, [...integrais, a.proposta])
       .split('\n')

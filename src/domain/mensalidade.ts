@@ -1,4 +1,4 @@
-// A mensalidade: quartas do mês, vencimento, valor proporcional e dinheiro em texto. Tudo puro.
+// A mensalidade: quartas do mês, vencimento, mês de entrada e dinheiro em texto. Tudo puro.
 import { dataDe, inicioJogo, mesDaQuarta, proximaQuarta } from './tempo';
 
 /** As quartas ('YYYY-MM-DD') do mês 'YYYY-MM'. */
@@ -25,18 +25,19 @@ export function vencimentoDe(mes: string, now: Date): string {
   return hoje > primeira ? hoje : primeira;
 }
 
-/** Quartas do mês cujo jogo ainda não começou. */
-export function quartasQueFaltam(mes: string, now: Date): number {
-  return quartasDoMes(mes).filter((q) => now < inicioJogo(q)).length;
+/** O mês seguinte: '2026-12' → '2027-01'. */
+export function mesSeguinte(mes: string): string {
+  const [a, m] = mes.split('-').map(Number);
+  return m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`;
 }
 
 /**
- * Quanto paga quem entra agora: o valor cheio enquanto a primeira quarta não começou; depois, a parte
- * das quartas que faltam. O mês inteiro custa sempre o mesmo, com 4 ou 5 quartas.
+ * Em que mês entra quem vira mensalista agora: no da vez, se a primeira pelada dele ainda não começou;
+ * depois disso, só no seguinte (até lá joga como diarista). O valor é sempre o do mês inteiro.
  */
-export function valorProporcional(valorCentavos: number, mes: string, now: Date): number {
-  const total = quartasDoMes(mes).length;
-  return Math.round((valorCentavos * quartasQueFaltam(mes, now)) / total);
+export function mesDeEntrada(now: Date): string {
+  const mes = mesDaVez(now);
+  return now < inicioJogo(primeiraQuarta(mes)) ? mes : mesSeguinte(mes);
 }
 
 /** 4400 → 'R$ 44'; 3520 → 'R$ 35,20'. */

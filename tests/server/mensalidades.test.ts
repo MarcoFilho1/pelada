@@ -51,7 +51,7 @@ describe('abrir o mês', () => {
     await definirMensalistas(db, MES, [ids.Caio, ids.Davi]);
     await M.sincronizarMes(db, MES, QUINTA);
     expect([await sit('Ana'), await sit('Bia'), await sit('Caio'), await sit('Davi')]).toEqual(['paga', 'cancelada', 'aberta', 'aberta']);
-    expect((await M.lerMes(db, MES))!.itens.find((i) => i.nome === 'Davi')!.valorCentavos).toBe(3520);
+    expect((await M.lerMes(db, MES))!.itens.find((i) => i.nome === 'Davi')!.valorCentavos).toBe(4400);
   });
 });
 
@@ -76,14 +76,14 @@ describe('pagar, dispensar e desfazer', () => {
 
 describe('sair e voltar', () => {
   beforeEach(() => abrir());
-  it('quem não pagou sai da lista do mês e volta pagando o proporcional', async () => {
+  it('quem não pagou sai da lista do mês e volta no mesmo mês pagando o valor cheio', async () => {
     await M.tirarMensalistas(db, MES, [ids.Caio], { ...op(QUINTA), porNaoPagar: true });
     expect(await sit('Caio')).toBe('retirada');
     expect(await membros()).toEqual(['Ana', 'Bia']);
     await M.marcarPagas(db, MES, [ids.Caio], { ...op(QUINTA), origem: 'manual' });
     expect(await sit('Caio')).toBe('paga');
     expect(await membros()).toContain('Caio');
-    expect((await M.lerMes(db, MES))!.itens.find((i) => i.nome === 'Caio')!.valorCentavos).toBe(3520);
+    expect((await M.lerMes(db, MES))!.itens.find((i) => i.nome === 'Caio')!.valorCentavos).toBe(4400);
   });
   it('na pelada já criada, o M vira o fim da fila; desfazer devolve a vaga', async () => {
     const p = await obterPeladaDaSemana(db, SEGUNDA);
@@ -111,26 +111,37 @@ describe('sair e voltar', () => {
   });
 });
 
-describe('interessados e oferta', () => {
-  beforeEach(() => abrir());
-  it('fila por chegada, oferta de 24 h que vira mensalista ao pagar', async () => {
-    expect(await M.porInteressado(db, ids.Davi, SEGUNDA)).toBe(true);
-    expect(await M.porInteressado(db, ids.Davi, QUINTA)).toBe(false);
-    const o = await M.oferecerVaga(db, MES, ids.Davi, op(QUINTA));
-    expect(o.valorCentavos).toBe(3520);
-    expect(await membros()).not.toContain('Davi');
-    await M.sincronizarMes(db, MES, QUINTA);
-    expect(await sit('Davi')).toBe('oferta');
-    await M.marcarPagas(db, MES, [ids.Davi], { ...op(QUINTA), origem: 'manual' });
-    expect(await membros()).toContain('Davi');
+describe('interessados', () => {
+  it('entram quando o mês abre, aprovados na frente, até encher; quem fica de fora continua na fila', async () => {
+    await M.porInteressado(db, ids.Davi, SEGUNDA);
+    const [eva] = await db.insert(jogadores).values({ nome: 'Eva' }).returning();
+    await M.aprovarEntrada(db, MES, [eva.id], op());
+    expect((await M.listarInteressados(db)).map((i) => i.nome)).toEqual(['Eva', 'Davi']);
+    expect((await M.listaParaAbrir(db, MES)).novos.map((i) => i.nome)).toEqual(['Eva', 'Davi']);
+    await M.abrirMes(db, MES, SEGUNDA, 'Marco', [ids.Davi]);
+    expect(await membros()).toEqual(['Ana', 'Bia', 'Caio', 'Eva']);
+    expect((await M.listarInteressados(db)).map((i) => i.nome)).toEqual(['Davi']);
+    expect(await sit('Eva')).toBe('aberta');
+  });
+  it('mês aberto depois da primeira quarta não põe novo', async () => {
+    await M.porInteressado(db, ids.Davi, SEGUNDA);
+    await abrir(QUINTA);
+    expect(await membros()).toEqual(['Ana', 'Bia', 'Caio']);
+  });
+  it('entrada aprovada e troca para o mês seguinte se desfazem', async () => {
+    await abrir();
+    await M.trocarParaODepois(db, MES, ids.Caio, ids.Davi, op(QUINTA));
+    expect(await membros()).toEqual(['Ana', 'Bia']);
+    await M.desfazerMudanca(db, (await M.ultimaMudanca(db, QUINTA))!.id, QUINTA);
+    expect(await membros()).toEqual(['Ana', 'Bia', 'Caio']);
     expect(await M.listarInteressados(db)).toEqual([]);
   });
-  it('oferta vencida sai da fila', async () => {
-    await M.porInteressado(db, ids.Davi, SEGUNDA);
-    await M.oferecerVaga(db, MES, ids.Davi, op(QUINTA));
-    expect(await M.vencerOfertas(db, MES, em('2026-12-04T09:00:00'))).toEqual([]);
-    expect(await M.vencerOfertas(db, MES, em('2026-12-04T10:01:00'))).toEqual(['Davi']);
-    expect(await sit('Davi')).toBe('cancelada');
+  it('em janeiro, a lista copiada de dezembro ganha quem foi aprovado', async () => {
+    await abrir();
+    await M.aprovarEntrada(db, MES, [ids.Davi], op(QUINTA));
+    await M.tirarMensalistas(db, MES, [ids.Caio], { ...op(QUINTA), porNaoPagar: true });
+    await M.abrirMes(db, '2027-01', em('2026-12-31T10:00:00'), 'Marco');
+    expect((await M.lerMes(db, '2027-01'))!.itens.map((i) => i.nome)).toEqual(['Ana', 'Bia', 'Davi']);
   });
 });
 
@@ -139,26 +150,17 @@ describe('achados da revisão', () => {
     await abrir(QUINTA);
     expect((await M.lerMes(db, MES))!.itens.map((i) => i.valorCentavos)).toEqual([4400, 4400, 4400]);
   });
-  it('oferta não apaga pagamento nem vale para quem já é mensalista', async () => {
+  it('quem o admin pôs no site sai da fila de interessados', async () => {
     await abrir();
     await M.porInteressado(db, ids.Davi, SEGUNDA);
     await definirMensalistas(db, MES, [ids.Ana, ids.Bia, ids.Caio, ids.Davi]);
     await M.sincronizarMes(db, MES, SEGUNDA);
-    await M.marcarPagas(db, MES, [ids.Davi], { ...op(), origem: 'manual' });
     expect(await M.listarInteressados(db)).toEqual([]);
-    await expect(M.oferecerVaga(db, MES, ids.Davi, op(QUINTA))).rejects.toThrow('já é mensalista');
-    expect(await sit('Davi')).toBe('paga');
   });
   it('desfazer vale mesmo se o mês ainda não tinha sido copiado', async () => {
     await M.tirarMensalistas(db, MES, [ids.Caio], op());
     await M.desfazerMudanca(db, (await M.ultimaMudanca(db, SEGUNDA))!.id, SEGUNDA);
     expect(await membros()).toEqual(['Ana', 'Bia', 'Caio']);
-  });
-  it('quem paga a oferta fica com o valor oferecido, mesmo depois de outra quarta', async () => {
-    await abrir();
-    await M.oferecerVaga(db, MES, ids.Davi, op(em('2026-12-09T12:00:00')));
-    await M.marcarPagas(db, MES, [ids.Davi], { ...op(em('2026-12-10T10:00:00')), origem: 'manual' });
-    expect((await M.lerMes(db, MES))!.itens.find((i) => i.nome === 'Davi')!.valorCentavos).toBe(3520);
   });
   it('pagamento de um mês que já passou não mexe na lista', async () => {
     await abrir();

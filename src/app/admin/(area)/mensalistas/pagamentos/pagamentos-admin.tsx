@@ -8,7 +8,7 @@ import { Ampulheta, Marca, SetaDireita, SetaEsquerda } from '@/components/icones
 import { PILULA, PILULA_SEGUNDA } from '@/components/pilula';
 import { mudarPagamento, type AcaoDePagamento } from './actions';
 
-type Situacao = 'aberta' | 'paga' | 'dispensada' | 'oferta' | 'retirada' | 'cancelada';
+type Situacao = 'aberta' | 'paga' | 'dispensada' | 'retirada' | 'cancelada';
 type Item = { jogadorId: number; nome: string; situacao: Situacao; valorCentavos: number; origem: string | null };
 type Props = { mes: string; vencimento: string | null; itens: Item[] };
 
@@ -19,7 +19,6 @@ const SECOES: { situacao: Situacao; titulo: string; vazio?: string; nota?: strin
   { situacao: 'aberta', titulo: 'Faltam', vazio: 'Ninguém. Tudo pago.' },
   { situacao: 'paga', titulo: 'Pagaram', vazio: 'Ninguém ainda.' },
   { situacao: 'dispensada', titulo: 'Dispensados', nota: 'Têm a vaga e não pagam neste mês.' },
-  { situacao: 'oferta', titulo: 'Vaga oferecida', nota: 'Entram na lista quando pagarem, em até 24 horas.' },
   { situacao: 'retirada', titulo: 'Saíram sem pagar', nota: 'Para voltar, peça ao robô no privado.' },
 ];
 

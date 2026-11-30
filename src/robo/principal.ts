@@ -39,7 +39,7 @@ import { legendaEhNome } from './mensalistas-comandos';
 import { acharJogador } from '@/domain/nome';
 import { rotinaDosMensalistas } from './mensalistas-rotina';
 import * as Mensalidades from '@/server/mensalidades';
-import { mesDaVez, lerValor, quartasDoMes, valorProporcional } from '@/domain/mensalidade';
+import { mesDaVez, lerValor, quartasDoMes } from '@/domain/mensalidade';
 import { comMaisDiaristas, semDiaristas, MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, casarPessoa, cobrancaAtiva, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
 import { lerComprovante } from './comprovante';
 import { MAX_NATURAIS_POR_DIA, naturalizar } from './natural';
@@ -814,8 +814,8 @@ async function laco(): Promise<void> {
         .map((i) => ({
           jogadorId: i.jogadorId,
           nome: i.nome,
-          valorCentavos: i.situacao === 'retirada' ? valorProporcional(aberto.valorCentavos, mes, now) : i.valorCentavos,
-          deve: i.situacao === 'aberta' || i.situacao === 'oferta' || i.situacao === 'retirada',
+          valorCentavos: i.valorCentavos,
+          deve: i.situacao === 'aberta' || i.situacao === 'retirada',
         }));
       // Comprovante de antes da última pelada do mês anterior é de outra mensalidade.
       const [ano, m] = mes.split('-').map(Number);
@@ -1065,7 +1065,7 @@ async function laco(): Promise<void> {
         db,
         gestores: numerosDeQuemCuida.length,
         pixChave: pix?.chave ?? null,
-        enviarGrupo: async (texto, fixos) => enviarNoGrupo(await natural(texto, 'grupo', fixos)),
+        enviarGrupo: enviarPartesNoGrupo,
         enviarGestor: async (i, partes, op) => {
           if (emSilencio(new Date())) throw new Error('silêncio');
           const wa = await conexao!;
@@ -1100,7 +1100,8 @@ async function laco(): Promise<void> {
         log,
       })
     : null;
-  let rotinaEm = 0;
+  // Recém-ligado (ou recém-pareado), espera 15 minutos antes de começar conversa.
+  let rotinaEm = Date.now() + 10 * 60_000;
   const talvezMensalistas = async (now: Date) => {
     if (!conversaMensalistas || now.getTime() - rotinaEm < 5 * 60_000) return;
     rotinaEm = now.getTime();

@@ -209,43 +209,19 @@ export function querSerMensalista(texto: string): boolean {
   return /^(?:eu )?(?:quero|queria|gostaria de|posso) (?:ser|virar) mensalista(?: tambem| tbm)?(?: (?:esse|este|do|no) mes)?$/u.test(normalizarNome(texto).replace(/[\s.,;:!?]+$/u, '').trim());
 }
 
-/** Todos os comandos, para quem cuida dos mensalistas ("ajuda mensalistas"). */
-export const TEXTO_AJUDA_MENSALISTAS = [
-  '🤖 Mensalistas, tudo aqui no privado. ✋ = eu mostro o que vou fazer e espero o *sim*',
-  '',
-  '👀 *Ver*',
-  '• mensalistas',
-  '• quem falta pagar o mês',
-  '• quanto entrou este mês',
-  '• histórico do Caio',
-  '',
-  '💰 *Pagamento*',
-  '• Caio pagou a mensalidade',
-  '• Caio e João pagaram a mensalidade',
-  '• Caio não pagou ✋',
-  '• dispensa o Caio este mês ✋',
-  '',
-  '📣 *Cobrança*',
-  '• a mensalidade custa 44',
-  '• abre a mensalidade de dezembro ✋',
-  '• lembra quem falta ✋',
-  '• não cobra o Caio até sexta',
-  '• para de cobrar a mensalidade',
-  '• volta a cobrar a mensalidade',
-  '',
-  '📋 *Lista*',
-  '• bota o Caio de mensalista ✋',
-  '• tira o Caio dos mensalistas ✋',
-  '• troca o Caio pelo João nos mensalistas ✋',
-  '• tira quem não pagou ✋',
-  '',
-  '🎟️ *Interessados*',
-  '• o João quer ser mensalista',
-  '• quem quer ser mensalista',
-  '• quanto o João paga pra entrar agora',
-  '',
-  '↩️ desfaz a mensalidade ✋',
-].join('\n');
+/** Todos os comandos, em mensagens curtas, para quem cuida dos mensalistas. */
+export const AJUDA_MENSALISTAS = [
+  'Pode falar comigo do seu jeito, mas essas frases sempre funcionam',
+  'Pra ver como tá: *mensalistas*, *quem falta pagar o mês*, *quanto entrou este mês* ou *histórico do Caio*',
+  'Quando alguém paga: *Caio pagou a mensalidade*, ou *Caio e João pagaram a mensalidade*',
+  'Se marcou errado, *Caio não pagou*. E *dispensa o Caio este mês* quando ele não precisa pagar',
+  'Pra cobrar: *abre a mensalidade de dezembro*, *lembra quem falta*, *não cobra o Caio até sexta* e *para de cobrar a mensalidade*',
+  'Pra mexer na lista: *bota o Caio de mensalista*, *tira o Caio dos mensalistas*, *troca o Caio pelo João nos mensalistas* e *tira quem não pagou*',
+  'Sobre vaga: *o João quer ser mensalista*, *quem quer ser mensalista* e *quanto o João paga pra entrar*',
+  'O valor muda com *a mensalidade custa 44*, e *desfaz a mensalidade* volta a última mudança',
+  'Nas mudanças mais sérias eu mostro o que vou fazer e espero o seu *sim*',
+  'Esqueceu? Manda *ajuda mensalistas*',
+];
 
 /** Legenda de um comprovante encaminhado: nenhuma, ou só o nome de quem pagou. */
 export function legendaEhNome(texto: string): boolean {

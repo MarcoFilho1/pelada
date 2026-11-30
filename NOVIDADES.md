@@ -13,7 +13,7 @@ começando com `- `. Diga o que a pessoa passa a ver ou a poder fazer. Mudança 
 - Ele conta a vocês dois quem já pagou e quem falta, e pergunta antes de abrir, cobrar ou tirar alguém.
 - Quem não pagou só sai da lista de mensalistas com o sim de um dos dois, e dá para desfazer.
 - Quem não pagou e jogou a primeira pelada do mês entra na cobrança de diarista.
-- Quem quiser vaga de mensalista marca o robô no grupo e escreve quero ser mensalista.
+- Quem quiser vaga de mensalista marca o robô no grupo e escreve quero ser mensalista; entra no mês seguinte.
 
 ## 2026-11-26
 

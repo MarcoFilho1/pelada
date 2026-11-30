@@ -1,6 +1,6 @@
 // As mensalidades no banco: abrir o mês, pagar, dispensar, tirar e pôr mensalistas, interessados e o
 // "desfaz". O WhatsApp e o site usam as mesmas funções. Dinheiro sempre em centavos.
-import { and, asc, desc, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { DB } from '@/db/client';
 import {
   jogadores,
@@ -15,7 +15,7 @@ import {
   mensalidades,
   mensalistasMes,
 } from '@/db/schema';
-import { mesDaVez, primeiraQuarta, valorProporcional, vencimentoDe } from '@/domain/mensalidade';
+import { mesDaVez, primeiraQuarta, vencimentoDe } from '@/domain/mensalidade';
 import { dataDe, inicioJogo, MAX_MENSALISTAS, mesDaQuarta, prazoMensalista } from '@/domain/tempo';
 import { mensalistasDoMes, previaMensalistasDoMes } from './mensalistas';
 import { ErroLista, peladaExistenteDaSemana } from './pelada';
@@ -29,7 +29,6 @@ export type ItemDoMes = {
   valorCentavos: number;
   vencimento: string;
   pausadaAte: string | null;
-  ofertaAte: Date | null;
   pagaEm: Date | null;
   origem: string | null;
 };
@@ -74,7 +73,6 @@ export async function lerMes(db: DB, mes: string): Promise<MesAberto | null> {
       valorCentavos: mensalidades.valorCentavos,
       vencimento: mensalidades.vencimento,
       pausadaAte: mensalidades.pausadaAte,
-      ofertaAte: mensalidades.ofertaAte,
       pagaEm: mensalidades.pagaEm,
       origem: mensalidades.origem,
     })
@@ -108,8 +106,8 @@ type Antes = {
   mes: string;
   jogadorId: number;
   mensalista: boolean;
-  mensalidade: (Omit<typeof mensalidades.$inferSelect, 'pagaEm' | 'ofertaAte'> & { pagaEm: string | null; ofertaAte: string | null }) | null;
-  interessadoDesde: string | null;
+  mensalidade: (Omit<typeof mensalidades.$inferSelect, 'pagaEm'> & { pagaEm: string | null }) | null;
+  interessado: { desde: string; aprovado: boolean } | null;
   presenca: { peladaId: number; foto: { tipo: 'M' | 'D'; status: 'pendente' | 'confirmado' | 'removido'; entrouEm: string } | null } | null;
 };
 
@@ -129,8 +127,8 @@ async function fotografar(db: DB, mes: string, jogadorId: number, now: Date): Pr
     mes,
     jogadorId,
     mensalista: !!membro,
-    mensalidade: linha ? { ...linha, pagaEm: linha.pagaEm?.toISOString() ?? null, ofertaAte: linha.ofertaAte?.toISOString() ?? null } : null,
-    interessadoDesde: quer?.desde.toISOString() ?? null,
+    mensalidade: linha ? { ...linha, pagaEm: linha.pagaEm?.toISOString() ?? null } : null,
+    interessado: quer ? { desde: quer.desde.toISOString(), aprovado: quer.aprovado } : null,
     presenca: pelada ? { peladaId: pelada.id, foto: foto && { ...foto, entrouEm: foto.entrouEm.toISOString() } } : null,
   };
 }
@@ -175,14 +173,16 @@ export async function desfazerMudanca(db: DB, id: number, now: Date): Promise<st
       else await tx.delete(mensalistasMes).where(membro);
       if (a.mensalidade) {
         const { id: linhaId, ...resto } = a.mensalidade;
-        const valores = { ...resto, pagaEm: resto.pagaEm ? new Date(resto.pagaEm) : null, ofertaAte: resto.ofertaAte ? new Date(resto.ofertaAte) : null };
+        const valores = { ...resto, pagaEm: resto.pagaEm ? new Date(resto.pagaEm) : null };
         await tx.insert(mensalidades).values({ id: linhaId, ...valores }).onConflictDoUpdate({ target: [mensalidades.mes, mensalidades.jogadorId], set: valores });
       } else {
         // A linha pode ter um comprovante ligado: ela fica, sem valer nada.
-        await tx.update(mensalidades).set({ situacao: 'cancelada', pagaEm: null, ofertaAte: null }).where(desta);
+        await tx.update(mensalidades).set({ situacao: 'cancelada', pagaEm: null }).where(desta);
       }
-      if (a.interessadoDesde) await tx.insert(mensalidadeInteressados).values({ jogadorId: a.jogadorId, desde: new Date(a.interessadoDesde) }).onConflictDoNothing();
-      else await tx.delete(mensalidadeInteressados).where(eq(mensalidadeInteressados.jogadorId, a.jogadorId));
+      if (a.interessado) {
+        const valores = { desde: new Date(a.interessado.desde), aprovado: a.interessado.aprovado };
+        await tx.insert(mensalidadeInteressados).values({ jogadorId: a.jogadorId, ...valores }).onConflictDoUpdate({ target: mensalidadeInteressados.jogadorId, set: valores });
+      } else await tx.delete(mensalidadeInteressados).where(eq(mensalidadeInteressados.jogadorId, a.jogadorId));
       const pelada = await peladaDoMes(tx, a.mes, now);
       if (a.presenca && pelada?.id === a.presenca.peladaId) {
         // Quem já mexeu na própria presença depois (saiu, confirmou) fica como está.
@@ -217,22 +217,35 @@ export const vagasDeMensalista = async (db: DB, mes: string) => MAX_MENSALISTAS 
 
 // ---- Abrir e manter o mês ----------------------------------------------------------
 
-/** Grava a lista do mês (menos `fora`) e abre uma mensalidade para cada um. Abrir de novo não muda nada. */
+/**
+ * Quem seria cobrado se o mês abrisse agora: os mensalistas do mês e quem pediu vaga (primeiro os já
+ * aprovados, depois por ordem de chegada), até encher.
+ */
+export async function listaParaAbrir(db: DB, mes: string): Promise<{ mensalistas: { jogadorId: number; nome: string }[]; novos: { jogadorId: number; nome: string }[] }> {
+  const mensalistas = await nomesDosMensalistas(db, mes);
+  const querem = (await listarInteressados(db)).filter((i) => !mensalistas.some((m) => m.jogadorId === i.jogadorId));
+  return { mensalistas, novos: querem.slice(0, Math.max(0, MAX_MENSALISTAS - mensalistas.length)) };
+}
+
+/** Grava a lista do mês (menos `fora`, com os novos) e abre uma mensalidade para cada um. Abrir de novo não muda nada. */
 export async function abrirMes(db: DB, mes: string, now: Date, quem: string, fora: number[] = []): Promise<{ jaAberta: boolean }> {
   const config = await lerConfig(db);
-  if (!config) throw new ErroMensalidade('Ainda não sei o valor. Mande, por exemplo: *a mensalidade custa 44*.');
+  if (!config) throw new ErroMensalidade('Ainda não sei o valor. Manda, por exemplo: *a mensalidade custa 44*');
   if (await lerMes(db, mes)) return { jaAberta: true };
-  const membros = await nomesDosMensalistas(db, mes);
-  const ficam = membros.filter((m) => !fora.includes(m.jogadorId));
-  if (!ficam.length) throw new ErroMensalidade('Não tem nenhum mensalista para cobrar neste mês.');
-  await mudando(db, { mes, ids: fora, quem, descricao: `abrir a cobrança do mês`, now }, async (tx) => {
+  const { mensalistas, novos } = await listaParaAbrir(db, mes);
+  if (![...mensalistas, ...novos].some((m) => !fora.includes(m.jogadorId))) throw new ErroMensalidade('Não tem nenhum mensalista para cobrar neste mês');
+  // Novo só entra antes da primeira pelada começar; aberta depois, ele espera o mês seguinte.
+  const entram = now < inicioJogo(primeiraQuarta(mes)) ? novos.filter((n) => !fora.includes(n.jogadorId)).map((n) => n.jogadorId) : [];
+  const saem = fora.filter((id) => mensalistas.some((m) => m.jogadorId === id));
+  await db.transaction(async (t) => {
+    const tx = t as unknown as DB;
+    await tx.execute(sql`select pg_advisory_xact_lock(7316402)`);
     await mensalistasDoMes(tx, mes);
-    for (const id of fora) await sair(tx, mes, id, 'cancelada', now);
+    for (const id of saem) await sair(tx, mes, id, 'cancelada', now);
+    for (const id of entram) await entrar(tx, mes, id, now);
     await tx.insert(mensalidadeMeses).values({ mes, valorCentavos: config.valorCentavos, vencimento: vencimentoDe(mes, now), abertaEm: now });
     await preencher(tx, mes, config.valorCentavos, vencimentoDe(mes, now));
   });
-  // Abrir não se desfaz (o aviso já foi ao grupo): some da pilha do "desfaz".
-  await db.update(mensalidadeMudancas).set({ desfeita: true }).where(and(eq(mensalidadeMudancas.descricao, 'abrir a cobrança do mês'), eq(mensalidadeMudancas.desfeita, false)));
   return { jaAberta: false };
 }
 
@@ -255,13 +268,13 @@ export async function sincronizarMes(db: DB, mes: string, now: Date): Promise<vo
   if (membros.size) await db.delete(mensalidadeInteressados).where(inArray(mensalidadeInteressados.jogadorId, [...membros]));
   const porId = new Map(aberto.itens.map((i) => [i.jogadorId, i]));
   const semLinha = [...membros].filter((id) => !porId.has(id));
-  const voltaram = aberto.itens.filter((i) => membros.has(i.jogadorId) && ['oferta', 'retirada', 'cancelada'].includes(i.situacao)).map((i) => i.jogadorId);
+  const voltaram = aberto.itens.filter((i) => membros.has(i.jogadorId) && ['retirada', 'cancelada'].includes(i.situacao)).map((i) => i.jogadorId);
   const sairam = aberto.itens.filter((i) => !membros.has(i.jogadorId) && ['aberta', 'dispensada'].includes(i.situacao)).map((i) => i.jogadorId);
   if (!semLinha.length && !voltaram.length && !sairam.length) return;
-  const valores = { valorCentavos: valorProporcional(aberto.valorCentavos, mes, now), vencimento: prazoDeQuemEntra(mes, now) };
+  const valores = { valorCentavos: aberto.valorCentavos, vencimento: prazoDeQuemEntra(mes, now) };
   await db.transaction(async (tx) => {
     if (semLinha.length) await tx.insert(mensalidades).values(semLinha.map((jogadorId) => ({ mes, jogadorId, ...valores }))).onConflictDoNothing();
-    if (voltaram.length) await tx.update(mensalidades).set({ situacao: 'aberta', ofertaAte: null, pagaEm: null, ...valores }).where(and(eq(mensalidades.mes, mes), inArray(mensalidades.jogadorId, voltaram)));
+    if (voltaram.length) await tx.update(mensalidades).set({ situacao: 'aberta', pagaEm: null, ...valores }).where(and(eq(mensalidades.mes, mes), inArray(mensalidades.jogadorId, voltaram)));
     if (sairam.length) await tx.update(mensalidades).set({ situacao: 'cancelada' }).where(and(eq(mensalidades.mes, mes), inArray(mensalidades.jogadorId, sairam)));
   });
 }
@@ -280,7 +293,7 @@ async function sair(tx: DB, mes: string, jogadorId: number, situacao: 'retirada'
   await tx
     .update(mensalidades)
     .set({ situacao })
-    .where(and(eq(mensalidades.mes, mes), eq(mensalidades.jogadorId, jogadorId), inArray(mensalidades.situacao, ['aberta', 'dispensada', 'oferta'])));
+    .where(and(eq(mensalidades.mes, mes), eq(mensalidades.jogadorId, jogadorId), inArray(mensalidades.situacao, ['aberta', 'dispensada'])));
   const pelada = await peladaDoMes(tx, mes, now);
   if (!pelada) return;
   const foto = await fotoDaPresenca(tx, pelada.id, jogadorId);
@@ -297,16 +310,11 @@ async function entrar(tx: DB, mes: string, jogadorId: number, now: Date): Promis
   await tx.delete(mensalidadeInteressados).where(eq(mensalidadeInteressados.jogadorId, jogadorId));
   const [m] = await tx.select().from(mensalidadeMeses).where(eq(mensalidadeMeses.mes, mes));
   if (m) {
-    const valores = { valorCentavos: valorProporcional(m.valorCentavos, mes, now), vencimento: prazoDeQuemEntra(mes, now) };
+    const valores = { valorCentavos: m.valorCentavos, vencimento: prazoDeQuemEntra(mes, now) };
     await tx.insert(mensalidades).values({ mes, jogadorId, ...valores }).onConflictDoNothing();
-    // Quem recebeu oferta paga o valor oferecido.
     await tx
       .update(mensalidades)
-      .set({ situacao: 'aberta', ofertaAte: null, pagaEm: null, pausadaAte: null })
-      .where(and(eq(mensalidades.mes, mes), eq(mensalidades.jogadorId, jogadorId), eq(mensalidades.situacao, 'oferta')));
-    await tx
-      .update(mensalidades)
-      .set({ situacao: 'aberta', ofertaAte: null, pagaEm: null, pausadaAte: null, ...valores })
+      .set({ situacao: 'aberta', pagaEm: null, pausadaAte: null, ...valores })
       .where(and(eq(mensalidades.mes, mes), eq(mensalidades.jogadorId, jogadorId), inArray(mensalidades.situacao, ['retirada', 'cancelada'])));
   }
   const pelada = await peladaDoMes(tx, mes, now);
@@ -342,7 +350,7 @@ export async function trocarMensalista(db: DB, mes: string, sai: number, entra: 
 
 // ---- Pagamento ---------------------------------------------------------------------
 
-/** Marca como paga; quem tinha saído ou recebeu oferta de vaga entra na lista (se houver vaga). */
+/** Marca como paga; quem tinha saído volta para a lista (se houver vaga). */
 export async function marcarPagas(
   db: DB,
   mes: string,
@@ -356,7 +364,7 @@ export async function marcarPagas(
       if (!linha) throw new ErroMensalidade('Essa pessoa não é mensalista neste mês.');
       if (linha.situacao === 'paga') continue;
       // Num mês que já passou, só o pagamento é marcado: não há vaga para devolver.
-      if (mes === mesDaVez(op.now) && ['oferta', 'retirada', 'cancelada'].includes(linha.situacao)) await entrar(tx, mes, id, op.now);
+      if (mes === mesDaVez(op.now) && ['retirada', 'cancelada'].includes(linha.situacao)) await entrar(tx, mes, id, op.now);
       await tx.update(mensalidades).set({ situacao: 'paga', pagaEm: op.now, origem: op.origem, marcadaPor: op.quem, pausadaAte: null }).where(desta);
       if (op.comprovante) await guardarComprovante(tx, { ...op.comprovante, mes, mensalidadeId: linha.id, situacao: 'aceito' });
     }
@@ -419,14 +427,14 @@ export async function resolverDuvida(db: DB, id: number): Promise<void> {
   await db.update(mensalidadeComprovantes).set({ situacao: 'resolvido' }).where(eq(mensalidadeComprovantes.id, id));
 }
 
-// ---- Interessados e oferta de vaga --------------------------------------------------
+// ---- Interessados --------------------------------------------------
 
-export async function listarInteressados(db: DB): Promise<{ jogadorId: number; nome: string }[]> {
+export async function listarInteressados(db: DB): Promise<{ jogadorId: number; nome: string; aprovado: boolean }[]> {
   return db
-    .select({ jogadorId: mensalidadeInteressados.jogadorId, nome: jogadores.nome })
+    .select({ jogadorId: mensalidadeInteressados.jogadorId, nome: jogadores.nome, aprovado: mensalidadeInteressados.aprovado })
     .from(mensalidadeInteressados)
     .innerJoin(jogadores, and(eq(jogadores.id, mensalidadeInteressados.jogadorId), eq(jogadores.ativo, true)))
-    .orderBy(asc(mensalidadeInteressados.desde));
+    .orderBy(desc(mensalidadeInteressados.aprovado), asc(mensalidadeInteressados.desde));
 }
 
 /** `false`: já estava na fila. */
@@ -438,39 +446,21 @@ export async function tirarInteressado(db: DB, jogadorId: number): Promise<boole
   return (await db.delete(mensalidadeInteressados).where(eq(mensalidadeInteressados.jogadorId, jogadorId)).returning()).length > 0;
 }
 
-/** Oferece a vaga: vale 24 horas e só vira mensalista quem pagar. */
-export async function oferecerVaga(db: DB, mes: string, jogadorId: number, op: { quem: string; descricao: string; now: Date }): Promise<{ valorCentavos: number; ate: Date }> {
-  const aberto = await lerMes(db, mes);
-  if (!aberto) throw new ErroMensalidade('A cobrança deste mês ainda não foi aberta.');
-  const livres = (await vagasDeMensalista(db, mes)) - aberto.itens.filter((i) => i.situacao === 'oferta' && i.jogadorId !== jogadorId).length;
-  if (livres <= 0) throw new ErroMensalidade('Não tem vaga de mensalista livre agora.');
-  const ja = aberto.itens.find((i) => i.jogadorId === jogadorId);
-  if ((await nomesDosMensalistas(db, mes)).some((m) => m.jogadorId === jogadorId) || (ja && ['paga', 'dispensada', 'aberta'].includes(ja.situacao))) {
-    throw new ErroMensalidade('Essa pessoa já é mensalista ou já pagou este mês.');
-  }
-  const valorCentavos = valorProporcional(aberto.valorCentavos, mes, op.now);
-  const ate = new Date(op.now.getTime() + DIA_MS);
-  const valores = { valorCentavos, vencimento: dataDe(ate), situacao: 'oferta' as const, ofertaAte: ate, pagaEm: null };
-  await mudando(db, { mes, ids: [jogadorId], ...op }, async (tx) => {
-    await tx.insert(mensalidades).values({ mes, jogadorId, ...valores }).onConflictDoUpdate({ target: [mensalidades.mes, mensalidades.jogadorId], set: valores });
+/** Entra na lista do mês seguinte (na frente de quem só pediu). */
+export async function aprovarEntrada(db: DB, mes: string, ids: number[], op: { quem: string; descricao: string; now: Date }): Promise<void> {
+  await mudando(db, { mes, ids, ...op }, async (tx) => {
+    for (const jogadorId of ids) {
+      await tx.insert(mensalidadeInteressados).values({ jogadorId, desde: op.now, aprovado: true }).onConflictDoUpdate({ target: mensalidadeInteressados.jogadorId, set: { aprovado: true } });
+    }
   });
-  return { valorCentavos, ate };
 }
 
-/** Ofertas que passaram das 24 horas: a vaga volta e a pessoa sai da fila. Devolve os nomes. */
-export async function vencerOfertas(db: DB, mes: string, now: Date): Promise<string[]> {
-  const vencidas = await db
-    .select({ jogadorId: mensalidades.jogadorId, nome: jogadores.nome })
-    .from(mensalidades)
-    .innerJoin(jogadores, eq(jogadores.id, mensalidades.jogadorId))
-    .where(and(eq(mensalidades.mes, mes), eq(mensalidades.situacao, 'oferta'), lt(mensalidades.ofertaAte, now)));
-  if (!vencidas.length) return [];
-  const ids = vencidas.map((v) => v.jogadorId);
-  await db.transaction(async (tx) => {
-    await tx.update(mensalidades).set({ situacao: 'cancelada', ofertaAte: null }).where(and(eq(mensalidades.mes, mes), inArray(mensalidades.jogadorId, ids), eq(mensalidades.situacao, 'oferta')));
-    await tx.delete(mensalidadeInteressados).where(inArray(mensalidadeInteressados.jogadorId, ids));
+/** Um sai agora (a vaga do mês fica com os diaristas) e o outro entra no mês seguinte. */
+export async function trocarParaODepois(db: DB, mes: string, sai: number, entra: number, op: { quem: string; descricao: string; now: Date }): Promise<void> {
+  await mudando(db, { mes, ids: [sai, entra], ...op }, async (tx) => {
+    await sair(tx, mes, sai, 'cancelada', op.now);
+    await tx.insert(mensalidadeInteressados).values({ jogadorId: entra, desde: op.now, aprovado: true }).onConflictDoUpdate({ target: mensalidadeInteressados.jogadorId, set: { aprovado: true } });
   });
-  return vencidas.map((v) => v.nome);
 }
 
 // ---- Avisos e perguntas abertas -----------------------------------------------------

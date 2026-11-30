@@ -88,8 +88,8 @@ export const mensalidadeMeses = pgTable('mensalidade_meses', {
   semLembrete: boolean('sem_lembrete').notNull().default(false),
 });
 
-/** `oferta`: vaga oferecida, entra quando pagar. `retirada`: saiu por não pagar. `cancelada`: não deve nada. */
-export const situacaoMensalidadeEnum = pgEnum('situacao_mensalidade', ['aberta', 'paga', 'dispensada', 'oferta', 'retirada', 'cancelada']);
+/** `retirada`: saiu por não pagar. `cancelada`: não deve nada. */
+export const situacaoMensalidadeEnum = pgEnum('situacao_mensalidade', ['aberta', 'paga', 'dispensada', 'retirada', 'cancelada']);
 
 export const mensalidades = pgTable(
   'mensalidades',
@@ -109,8 +109,6 @@ export const mensalidades = pgTable(
     marcadaPor: text('marcada_por'),
     /** Não cobrar antes do fim deste dia. */
     pausadaAte: text('pausada_ate'),
-    /** Oferta de vaga: até quando vale. */
-    ofertaAte: timestamptz('oferta_ate'),
   },
   (t) => [uniqueIndex('mensalidades_mes_jogador_uniq').on(t.mes, t.jogadorId)],
 );
@@ -130,12 +128,13 @@ export const mensalidadeComprovantes = pgTable('mensalidade_comprovantes', {
   situacao: text('situacao').notNull(),
 });
 
-/** Quem quer ser mensalista, por ordem de chegada. */
+/** Quem quer ser mensalista (entra no mês seguinte), por ordem de chegada; `aprovado`: um organizador já disse que entra. */
 export const mensalidadeInteressados = pgTable('mensalidade_interessados', {
   jogadorId: integer('jogador_id')
     .primaryKey()
     .references(() => jogadores.id),
   desde: timestamptz('desde').notNull(),
+  aprovado: boolean('aprovado').notNull().default(false),
 });
 
 /** Recados a quem cuida que não saíram na hora (silêncio, limite): a rotina entrega depois. */

@@ -1,4 +1,4 @@
-CREATE TYPE "public"."situacao_mensalidade" AS ENUM('aberta', 'paga', 'dispensada', 'oferta', 'retirada', 'cancelada');--> statement-breakpoint
+CREATE TYPE "public"."situacao_mensalidade" AS ENUM('aberta', 'paga', 'dispensada', 'retirada', 'cancelada');--> statement-breakpoint
 CREATE TABLE "mensalidade_avisos" (
 	"mes" text NOT NULL,
 	"chave" text NOT NULL,
@@ -29,7 +29,8 @@ CREATE TABLE "mensalidade_config" (
 --> statement-breakpoint
 CREATE TABLE "mensalidade_interessados" (
 	"jogador_id" integer PRIMARY KEY NOT NULL,
-	"desde" timestamp with time zone NOT NULL
+	"desde" timestamp with time zone NOT NULL,
+	"aprovado" boolean DEFAULT false NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "mensalidade_meses" (
@@ -72,8 +73,7 @@ CREATE TABLE "mensalidades" (
 	"paga_em" timestamp with time zone,
 	"origem" text,
 	"marcada_por" text,
-	"pausada_ate" text,
-	"oferta_ate" timestamp with time zone
+	"pausada_ate" text
 );
 --> statement-breakpoint
 ALTER TABLE "mensalidade_comprovantes" ADD CONSTRAINT "mensalidade_comprovantes_mensalidade_id_mensalidades_id_fk" FOREIGN KEY ("mensalidade_id") REFERENCES "public"."mensalidades"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

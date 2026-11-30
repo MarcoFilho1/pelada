@@ -1,5 +1,5 @@
 {
-  "id": "f6e3e85f-323f-4b11-b12d-d75a70982c20",
+  "id": "a5898f6c-f575-42b1-96e6-62de2b42bcd1",
   "prevId": "7087eb7a-6693-4a64-a934-9933e97536b0",
   "version": "7",
   "dialect": "postgresql",
@@ -602,6 +602,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
+        },
+        "aprovado": {
+          "name": "aprovado",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {},
@@ -851,12 +858,6 @@
         "pausada_ate": {
           "name": "pausada_ate",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "oferta_ate": {
-          "name": "oferta_ate",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -1669,7 +1670,6 @@
         "aberta",
         "paga",
         "dispensada",
-        "oferta",
         "retirada",
         "cancelada"
       ]

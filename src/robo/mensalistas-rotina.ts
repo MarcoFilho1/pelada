@@ -1,13 +1,13 @@
 // O que o robô faz sozinho no mês: pergunta se pode abrir, lembra, conta a situação, pergunta se pode tirar
-// quem não pagou e oferece a vaga. Roda de tempos em tempos; o que já saiu fica anotado no banco, então
+// quem não pagou. Roda de tempos em tempos; o que já saiu fica anotado no banco, então
 // reiniciar ou trocar de aparelho não repete nada. Nunca fala no silêncio.
 import type { DB } from '@/db/client';
-import { mesDaVez, primeiraQuarta, reais, valorProporcional } from '@/domain/mensalidade';
+import { mesDaVez, primeiraQuarta, reais } from '@/domain/mensalidade';
 import { dataDe, diaMes, inicioJogo, nomeDoMes } from '@/domain/tempo';
 import * as M from '@/server/mensalidades';
 import { emSilencio } from './agenda';
 import { juntarNomes } from './foto';
-import { cobraveis, textoDaSituacao, type Mensalistas } from './mensalistas';
+import { cobraveis, partesDaSituacao, type Mensalistas } from './mensalistas';
 
 const HORA_MS = 3_600_000;
 const DIA_MS = 24 * HORA_MS;
@@ -24,6 +24,7 @@ export type ContextoDaRotina = { db: DB; m: Mensalistas; log: (l: string) => voi
 
 /** Uma passada. Faz no máximo uma conversa nova por vez. */
 export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Promise<void> {
+  if (!emSilencio(now) && horaDe(now) >= 9 && horaDe(now) < 21) await c.m.apresentar(now);
   const config = await M.lerConfig(c.db);
   if (!config) return;
   const mes = mesDaVez(now);
@@ -43,17 +44,14 @@ export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Prom
     const quinta = maisDias(primeira, -6);
     if (hoje < quinta || hoje > primeira || hora < 10 || now >= inicioJogo(primeira)) return;
     if (avisos.has('nao-abrir') || avisos.has(`perguntou-abrir:${hoje}`)) return;
-    const l = await M.nomesDosMensalistas(c.db, mes);
-    if (!l.length) return;
-    const lista = juntarNomes(l.map((x) => x.nome));
+    const { mensalistas, novos } = await M.listaParaAbrir(c.db, mes);
+    if (!mensalistas.length && !novos.length) return;
+    const lista = juntarNomes([...mensalistas, ...novos].map((x) => x.nome));
     const valor = reais(config.valorCentavos);
-    const ok = await c.m.perguntarATodos(
-      { acao: 'abrir', mes, fora: [] },
-      [`Tá chegando a mensalidade de ${curto(mes)}`, `Os mensalistas são ${l.length}: ${lista}`, `Posso abrir a cobrança de ${valor} e avisar no grupo? Se alguém sair da lista, me diz quem`],
-      `abrir a mensalidade de ${curto(mes)} (${valor}) para ${lista}`,
-      now,
-      20,
-    );
+    const partes = [`Tá chegando a mensalidade de ${curto(mes)}`, `Os mensalistas são ${mensalistas.length}: ${juntarNomes(mensalistas.map((x) => x.nome))}`];
+    if (novos.length) partes.push(`E ${novos.length === 1 ? 'entra' : 'entram'} ${juntarNomes(novos.map((x) => x.nome))}, que ${novos.length === 1 ? 'pediu' : 'pediram'} vaga`);
+    partes.push(`Posso abrir a cobrança de ${valor} e avisar no grupo? Se alguém for sair, me diz quem`);
+    const ok = await c.m.perguntarATodos({ acao: 'abrir', mes, fora: [] }, partes, `abrir a mensalidade de ${curto(mes)} (${valor}) para ${lista}`, now, 20);
     if (ok) await fez(`perguntou-abrir:${hoje}`);
     return;
   }
@@ -61,11 +59,6 @@ export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Prom
   // 2. Recados que não saíram na hora, e o aviso de abertura que não saiu na hora.
   await c.m.entregarRecados();
   if (!avisos.has('abertura')) await c.m.avisarAbertura(mes, now);
-
-  // 3. Ofertas de vaga que venceram.
-  for (const nome of await M.vencerOfertas(c.db, mes, now)) {
-    await c.m.recado([`${nome} não pagou em 24 horas, então a vaga de mensalista tá livre de novo`], now);
-  }
 
   // 4. Comprovantes que o robô não sabe de quem são.
   const duvidas = await M.duvidasAbertas(c.db, mes);
@@ -93,7 +86,7 @@ export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Prom
   if (novidade && (!contada || novidade > contada) && now.getTime() - novidade.getTime() >= 3 * 60_000) {
     const novos = aberto.itens.filter((i) => i.situacao === 'paga' && i.origem === 'comprovante' && i.pagaEm && (!contada || i.pagaEm > contada));
     if (novos.length) {
-      const partes = [`Caiu a mensalidade de ${juntarNomes(novos.map((x) => x.nome))}`, textoDaSituacao(aberto)];
+      const partes = [`Caiu a mensalidade de ${juntarNomes(novos.map((x) => x.nome))}`, ...partesDaSituacao(aberto).slice(1)];
       const podeLembrar = faltam.length > 0 && !aberto.semLembrete && !avisos.has(`lembrete:${hoje}`) && !avisos.has(`sem-lembrete:${hoje}`) && hora < 20;
       const perguntou = podeLembrar && (await c.m.perguntarATodos({ acao: 'lembrar', mes }, [...partes, 'Quer que eu lembre no grupo quem falta?'], 'lembrar no grupo quem falta', now, 2));
       if (!perguntou) await c.m.recado(partes, now);
@@ -110,7 +103,7 @@ export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Prom
     if (faltam.length && !perguntou && hora >= 10 && hora < horaDoGrupo && !(abriuHoje && hoje !== primeira)) {
       const ok = await c.m.perguntarATodos(
         { acao: 'lembrete_marcado', mes, dia: hoje, hora: horaDoGrupo },
-        [textoDaSituacao(aberto), `${hoje === primeira ? 'Hoje é o último dia. ' : ''}Pensei em lembrar ${juntarNomes(faltam.map((f) => f.nome))} no grupo às ${horaDoGrupo}h. Concorda?`],
+        [...partesDaSituacao(aberto), `${hoje === primeira ? 'Hoje é o último dia. ' : ''}Pensei em lembrar ${juntarNomes(faltam.map((f) => f.nome))} no grupo às ${horaDoGrupo}h. Concorda?`],
         `lembrar no grupo às ${horaDoGrupo}h: ${juntarNomes(faltam.map((f) => f.nome))}`,
         now,
         Math.max(1, horaDoGrupo - hora),
@@ -138,29 +131,6 @@ export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Prom
       const ok = await c.m.perguntarATodos({ acao: 'tirar', mes, pessoas: vencidos.map((v) => ({ jogadorId: v.jogadorId, nome: v.nome })), porNaoPagar: true }, partes, `tirar dos mensalistas quem não pagou: ${nomes}`, now, 20);
       if (ok) await fez(`perguntou-tirar:${hoje}`);
       return;
-    }
-  }
-
-  // 7. Vaga livre e gente na fila: pergunta se oferece ao primeiro.
-  if (hora >= 10 && hora < 21) {
-    const ofertas = aberto.itens.filter((i) => i.situacao === 'oferta').length;
-    const livres = (await M.vagasDeMensalista(c.db, mes)) - ofertas;
-    if (livres > 0 && valorProporcional(aberto.valorCentavos, mes, now) > 0) {
-      const jaOfertados = new Set(aberto.itens.filter((i) => ['oferta', 'paga', 'dispensada', 'aberta'].includes(i.situacao)).map((i) => i.jogadorId));
-      const vezes = (id: number) => [...avisos.keys()].filter((k) => k.startsWith(`perguntou-oferta:${id}:`)).length;
-      const proximo = (await M.listarInteressados(c.db)).find((x) => !jaOfertados.has(x.jogadorId) && !avisos.has(`nao-oferecer:${x.jogadorId}`) && !avisos.has(`perguntou-oferta:${x.jogadorId}:${hoje}`) && vezes(x.jogadorId) < DIAS_PERGUNTANDO);
-      // Enquanto o mês não venceu, quem deve ainda tem a vaga dele: só as vagas livres de verdade contam.
-      if (proximo) {
-        const valor = reais(valorProporcional(aberto.valorCentavos, mes, now));
-        const ok = await c.m.perguntarATodos(
-          { acao: 'oferecer', mes, pessoa: proximo },
-          [`Tem vaga de mensalista e ${proximo.nome} é o próximo da fila`, `Ofereço por ${valor}? Só entra se pagar em 24 horas`],
-          `oferecer a vaga de mensalista a ${proximo.nome} por ${valor}`,
-          now,
-          20,
-        );
-        if (ok) await fez(`perguntou-oferta:${proximo.jogadorId}:${hoje}`);
-      }
     }
   }
 }
