@@ -27,6 +27,12 @@ export type OpcoesMotor = {
   log: (linha: string) => void;
   aoFalhar?: (erro: ErroFatalWhatsApp) => void;
   aoReceber?: (mensagem: MensagemRecebida) => void;
+  /** Conectou, ao ligar: desde quando (null: não sei). */
+  aoLigar?: (conectadoDesde: Date | null) => void;
+  /** A conexão caiu ou voltou. */
+  aoMudar?: (conectado: boolean) => void;
+  /** Uma mensagem saiu. */
+  aoEnviar?: () => void;
 };
 
 /** Quanto um envio espera o ZapGate reconectar depois de uma queda curta. */
@@ -191,7 +197,10 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
           }
           case 'session.state':
             if (PARADOS.has(evento.data.state)) falhar(new ErroFatalWhatsApp(MSG_PARADO[evento.data.state] ?? evento.data.state));
-            else op.log(`ZapGate: sessão ${evento.data.state}${evento.data.reason ? ` (${evento.data.reason})` : ''}`);
+            else {
+              op.aoMudar?.(evento.data.state === 'connected');
+              op.log(`ZapGate: sessão ${evento.data.state}${evento.data.reason ? ` (${evento.data.reason})` : ''}`);
+            }
             break;
           case 'session.risk':
             op.log(`ZapGate: risco ${evento.data.level} (${evento.data.signal})`);
@@ -211,6 +220,8 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
   try {
     const st = await esperarConectado(wa, op.prazoMs, op.log);
     eu = [st.own_address, st.own_lid].filter((e): e is string => !!e);
+    const desde = st.connected_since ? new Date(st.connected_since) : null;
+    op.aoLigar?.(desde && !Number.isNaN(desde.getTime()) ? desde : null);
     op.log(`ZapGate conectado (${st.own_address}); envio: ${st.sending}.`);
     if (st.sending === 'receive_only') op.log('Atenção: o envio está desligado no ZapGate. Para ligar: painel em http://127.0.0.1:8787/panel/ › Regras › Envio');
   } catch (err) {
@@ -238,7 +249,10 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
         if (await wa.cancel(ref).catch(() => false)) return 'cancelada';
       }
       const st = await wa.message(ref).catch(() => null);
-      if (st?.status === 'acked' || st?.status === 'delivered' || st?.status === 'read') return 'enviada';
+      if (st?.status === 'acked' || st?.status === 'delivered' || st?.status === 'read') {
+        op.aoEnviar?.();
+        return 'enviada';
+      }
       if (st?.status === 'failed') throw new Error(`zapgate: a mensagem falhou (${(st as { error?: { code?: string } }).error?.code ?? '?'})`);
       await new Promise((ok) => setTimeout(ok, 300));
     }
@@ -261,6 +275,7 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
       const tentar = () => wa.sendText(conversa, texto, { timeoutS: 180 });
       try {
         await tentar();
+        op.aoEnviar?.();
       } catch (err) {
         // Queda curta: como a Baileys fazia, espera reconectar (até 1 min) e tenta mais uma vez.
         // Só quando nada saiu (não conectado); sem confirmação, a mensagem pode ter saído.

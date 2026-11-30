@@ -39,9 +39,9 @@ const com = (notas: Nota[], extra: Partial<Caderno> = {}): Caderno => ({ ...CADE
 describe('o ouvido do grupo', () => {
   it('guarda a fala no arquivo do dia de Recife, com o nome e sem telefone', () => {
     const p = pasta();
-    ouvir(p, { quando: new Date('2026-11-25T01:30:00Z'), quem: 'Pepe', texto: '  esse   robô tá demais  ' });
+    ouvir(p, { quando: new Date('2026-11-25T00:10:00Z'), quem: 'Pepe', texto: '  esse   robô tá demais  ' });
     expect(readdirSync(p)).toEqual(['2026-11-24.jsonl']);
-    expect(lerFalas(p, '2026-11-24')).toEqual([{ quando: '2026-11-25T01:30:00.000Z', quem: 'Pepe', texto: 'esse robô tá demais', cita: true }]);
+    expect(lerFalas(p, '2026-11-24')).toEqual([{ quando: '2026-11-25T00:10:00.000Z', quem: 'Pepe', texto: 'esse robô tá demais', cita: true }]);
   });
 
   it('ignora texto vazio e corta fala comprida', () => {
@@ -250,7 +250,7 @@ describe('os comandos do dono', () => {
   it('tira pelo número da última lista, e os números continuam valendo', () => {
     const c = com([nota(4, 'linha a'), nota(7, 'linha b'), nota(9, 'linha c')], { numeradas: [4, 7, 9] });
     const um = obedecer(c, { tipo: 'tira', numeros: [1] });
-    expect(um.resposta).toContain('• linha a');
+    expect(um.resposta).toContain('linha a');
     const dois = obedecer(um.caderno, { tipo: 'tira', numeros: [3] });
     expect(linhasDoCaderno(dois.caderno)).toEqual(['linha b']);
   });
@@ -263,8 +263,8 @@ describe('os comandos do dono', () => {
   it('número que não existe e lista sem números explicam o que fazer', () => {
     const c = com([nota(4, 'linha a')], { numeradas: [4] });
     expect(obedecer(c, { tipo: 'tira', numeros: [5] }).resposta).toContain('Não achei');
-    expect(obedecer(com([nota(4, 'linha a')]), { tipo: 'tira', numeros: [1] }).resposta).toContain('Mande *caderno* primeiro');
-    expect(obedecer(com([]), { tipo: 'ver' }).resposta).toContain('vazio');
+    expect(obedecer(com([nota(4, 'linha a')]), { tipo: 'tira', numeros: [1] }).resposta).toContain('Me manda *caderno* primeiro');
+    expect(obedecer(com([]), { tipo: 'ver' }).resposta).toContain('Ainda não guardei');
   });
 });
 

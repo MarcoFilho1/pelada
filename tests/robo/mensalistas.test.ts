@@ -354,6 +354,13 @@ describe('rotina do mês', () => {
     await passa(em('2026-12-06T10:40:00'), { ...nov, dia: '2026-11-30' });
     await passa(em('2026-12-06T22:30:00'), { ...nov, dia: '2026-12-06' });
     expect(privado).toHaveLength(4);
+    // Quem recebeu a apresentação antiga (sem essa marca) recebe as novidades do dia.
+    db = await createTestDb();
+    m = novo();
+    privado = [];
+    await semApresentacao();
+    await passa(em('2026-11-30T19:40:00'), { ...nov, dia: '2026-11-30' });
+    expect(privado).toHaveLength(2);
     expect(partesDasNovidades(['a', 'b', 'c', 'd', 'e'])).toEqual(['Me atualizei, te conto o que mudou', 'a', 'b', 'c', 'O resto tá no app, em Ajustes']);
     expect(partesDasNovidades([])).toEqual([]);
   });

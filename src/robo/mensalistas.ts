@@ -806,6 +806,8 @@ export class Mensalistas {
       try {
         await this.d.enviarGestor(i, APRESENTACAO);
         await M.anotarAviso(this.d.db, 'sempre', `apresentacao:${i}`, now);
+        // O que ela já contou não volta como novidade.
+        await M.anotarAviso(this.d.db, 'sempre', `novidades:${DIA_DA_APRESENTACAO}:${i}`, now);
         const p: Pergunta = { acao: { acao: 'comandos' }, texto: 'mandar os comandos de mensalistas', grupo: null, ate: new Date(now.getTime() + 24 * 3_600_000).toISOString() };
         await M.guardarPergunta(this.d.db, String(i), JSON.stringify(p), now);
         this.marcarPergunta(i);
@@ -817,7 +819,7 @@ export class Mensalistas {
 
   /** O que mudou na atualização, uma vez para cada um; espera a pessoa responder o que ela já tem em aberto. */
   async contarNovidades(novidades: Novidades | null, now: Date): Promise<void> {
-    if (!novidades || novidades.dia <= DIA_DA_APRESENTACAO) return;
+    if (!novidades) return;
     const partes = partesDasNovidades(novidades.linhas);
     if (!partes.length) return;
     const ja = await M.avisosDoMes(this.d.db, 'sempre');
