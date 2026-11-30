@@ -8,7 +8,7 @@ import { listarJogadores } from '@/server/jogadores';
 import * as M from '@/server/mensalidades';
 import { idDaPeladaDaData } from '@/server/pelada';
 import { juntarNomes } from './foto';
-import { interpretarMensalistas, lerData, lerDeQuem, lerResposta, AJUDA_MENSALISTAS, type Pedido, type RespostaLida } from './mensalistas-comandos';
+import { interpretarMensalistas, lerData, lerDeQuem, lerResposta, naoEntendeu, querOsComandos, AJUDA_MENSALISTAS, COMO_FUNCIONA, UM_EXEMPLO, type Pedido, type RespostaLida } from './mensalistas-comandos';
 
 type Pessoa = { jogadorId: number; nome: string };
 
@@ -134,6 +134,9 @@ export class Mensalistas {
   private perguntas = new Map<number, number>();
   private ultimaFoiPergunta = new Set<number>();
 
+  /** Quando expliquei os comandos a cada um (para quem responde que não entendeu). */
+  private explicou = new Map<number, number>();
+
   constructor(private readonly d: Dependencias) {}
 
   private marcarPergunta(indice: number): void {
@@ -166,6 +169,14 @@ export class Mensalistas {
   /** Mensagem no privado de quem cuida: as partes da resposta, ou `null` se não é sobre mensalistas. */
   async tratar(texto: string, g: Gestor, now: Date, op: { temTimes?: boolean } = {}): Promise<string[] | null> {
     const p = await this.perguntaAberta(g.indice, now);
+    if (p?.acao.acao === 'comandos' && this.ultimaFoiPergunta.has(g.indice) && !op.temTimes && querOsComandos(texto)) {
+      return this.responder(p, { tipo: 'sim' }, g, now);
+    }
+    const explicadoHa = now.getTime() - (this.explicou.get(g.indice) ?? 0);
+    if (explicadoHa < 30 * 60_000 && naoEntendeu(texto) && !interpretarMensalistas(texto)) {
+      this.explicou.delete(g.indice);
+      return UM_EXEMPLO;
+    }
     if (p) {
       const t = normalizarNome(texto).replace(/[.!]+$/u, '').trim();
       const explicito = /^(?:sim|nao) mensalidade$/.test(t);
@@ -279,7 +290,11 @@ export class Mensalistas {
 
     switch (pedido.tipo) {
       case 'ajuda':
+        this.explicou.set(g.indice, now.getTime());
         return AJUDA_MENSALISTAS;
+      case 'explica':
+        this.explicou.set(g.indice, now.getTime());
+        return COMO_FUNCIONA;
       case 'mensalistas': {
         if (aberto) return partesDaSituacao(aberto);
         const l = await M.nomesDosMensalistas(db, mes);
@@ -646,7 +661,8 @@ export class Mensalistas {
         return feito(`🔁 Saiu ${a.sai.nome}, e ${a.entra.nome} entra em ${mesCurto(mesSeguinte(a.mes))}`);
       }
       case 'comandos':
-        return AJUDA_MENSALISTAS;
+        this.explicou.set(g.indice, now.getTime());
+        return COMO_FUNCIONA;
       case 'desfazer': {
         const mes = mesDaVez(now);
         const retirados = (await M.lerMes(db, mes))?.itens.filter((i) => i.situacao === 'retirada').map((i) => i.jogadorId) ?? [];

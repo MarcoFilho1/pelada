@@ -1175,6 +1175,7 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
   const escolha = (args: unknown, nome: string, mapa: Record<string, Pedido>) => mapa[campo(args, nome)] ?? null;
   return [
     ferramenta('mensalistas_ver', 'Mostra os mensalistas do mês: situacao (quem pagou e quem falta), total (quanto entrou), fila (quem quer ser mensalista) ou preco_para_entrar (quanto paga e quando começa quem entra agora). Use também para saber se uma pessoa pagou a mensalidade.', comEnum('o_que', ['situacao', 'total', 'fila', 'preco_para_entrar'], 'O que mostrar.'), (a) => escolha(a, 'o_que', { situacao: { tipo: 'mensalistas' }, total: { tipo: 'total' }, fila: { tipo: 'interessados' }, preco_para_entrar: { tipo: 'quanto' } }), false),
+    ferramenta('mensalistas_explicar', 'Explica como usar os mensalistas e a mensalidade. Use sempre que a pessoa pedir os comandos, perguntar como funciona ou o que dá para fazer, ou disser que não entendeu isso. Não explique com as suas palavras.', semParametros, () => ({ tipo: 'explica' }), false),
     ferramenta('mensalistas_historico', 'O histórico de mensalidades de uma pessoa.', comNome, (a) => ({ tipo: 'historico', nome: lerNome(a) }), false),
     ferramenta('mensalidade_pagou', 'Marca que uma ou mais pessoas pagaram a MENSALIDADE. Só quando o organizador afirmar que pagaram (não quando ele só conta o que alguém disse).', comTextos({ nomes: 'Os nomes, separados por vírgula.', mes: 'O mês, se ele disse (ex.: "novembro"); senão, vazio.' }), (a) => {
       const mes = numeroDoMes(campo(a, 'mes'));

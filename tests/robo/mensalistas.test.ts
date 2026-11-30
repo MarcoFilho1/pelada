@@ -3,6 +3,7 @@ import type { DB } from '@/db/client';
 import { jogadores, peladas, presencas } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { APRESENTACAO, partesDasNovidades, Mensalistas, type Gestor } from '@/robo/mensalistas';
+import { COMO_FUNCIONA, querOsComandos, UM_EXEMPLO } from '@/robo/mensalistas-comandos';
 import { rotinaDosMensalistas } from '@/robo/mensalistas-rotina';
 import * as M from '@/server/mensalidades';
 import { definirMensalistas } from '@/server/mensalistas';
@@ -363,6 +364,18 @@ describe('rotina do mês', () => {
     expect(privado).toHaveLength(2);
     expect(partesDasNovidades(['a', 'b', 'c', 'd', 'e'])).toEqual(['Me atualizei, te conto o que mudou', 'a', 'b', 'c', 'O resto tá no app, em Ajustes']);
     expect(partesDasNovidades([])).toEqual([]);
+  });
+  it('"me manda ai mano" traz a explicação simples, e quem não entendeu ganha um exemplo', async () => {
+    db = await createTestDb();
+    m = novo();
+    await rotina(SEG);
+    expect(await diz('me manda ai mano', MARCO)).toEqual(COMO_FUNCIONA);
+    expect(COMO_FUNCIONA.join(' ')).toContain('Baldinho');
+    expect(await diz('Perai po, nao to entendendo nada, me explica melhor ai kkkkk', MARCO)).toEqual(UM_EXEMPLO);
+    expect(await diz('me manda a lista', PEPE)).toBeNull();
+    expect(await diz('não precisa', PEPE)).not.toEqual(COMO_FUNCIONA);
+    for (const t of ['bora', 'manda ai', 'quero sim', 'pode mandar']) expect(querOsComandos(t)).toBe(true);
+    for (const t of ['nao manda', 'depois tu manda', 'manda os times', 'quem vai hoje', 'manda a lista', 'bora sortear', 'pode?']) expect(querOsComandos(t)).toBe(false);
   });
   it('comprovante em dúvida: pergunta de quem é e a resposta marca', async () => {
     await abrir();
