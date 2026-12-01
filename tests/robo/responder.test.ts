@@ -306,7 +306,7 @@ describe('responder: sorteio com 2 de 3', () => {
     const c = ctx({}, relogio.agora);
     expect((await passo('sortear', c, ADMIN, noPrivado(ADMIN, 'Marco')))?.texto).toBe(textoProposta('Marco'));
     expect(c.avisarOrganizadores).not.toHaveBeenCalled();
-    expect((await passo('sim', c, ADMIN, noPrivado(ADMIN, 'Marco')))?.texto).toBe('✅ Aprovado! Mandei para os outros organizadores; falta 1 confirmar.');
+    expect((await passo('sim', c, ADMIN, noPrivado(ADMIN, 'Marco')))?.texto).toBe('✅ Aprovado! Mandei para os outros organizadores; falta 1 confirmar. Quando confirmarem eu te pergunto se mando no grupo');
     expect(c.avisarOrganizadores).toHaveBeenLastCalledWith(
       `✅ Marco aprovou estes times. Responda *sim* para confirmar: com o seu, eles ficam salvos no site.\n\n🎲 Times sorteados por Marco:\n\n${BLOCOS}`,
       [ADMIN],
@@ -322,7 +322,7 @@ describe('responder: sorteio com 2 de 3', () => {
     expect(c.avisarOrganizadores).toHaveBeenLastCalledWith(`🏆 Pepe confirmou e os times estão salvos no site.\n${PERGUNTA_MANDAR}`, [OUTRO_ADMIN], ['Pepe']);
     expect(c.anuncio.atual).toMatchObject({ texto: `🏆 Times da noite:\n\n${BLOCOS}`, quemPropos: ADMIN });
     expect(c.proposta.atual).toBeNull();
-    expect((await passo('sim', c, ADMIN, noPrivado(ADMIN, 'Marco')))?.texto).toBe(TEXTO_SEM_PROPOSTA);
+    expect((await passo('sim', c, ADMIN, noPrivado(ADMIN, 'Marco')))?.texto).toContain('Não tem nada esperando um sim');
   });
 
   it('no privado, com times esperando o voto: "Confirmar" (e parecidos) do outro organizador é o voto nos times, não presença na lista', async () => {
@@ -447,7 +447,7 @@ describe('responder: sorteio com 2 de 3', () => {
     await responder(msg('sortear', { remetenteTelefone: ADMIN, quando }), c);
     for (let i = 1; i < LIMITE_RESPOSTAS; i++) await responder(msg('fila', { quando }), c);
     expect(await responder(msg('sim', { remetenteTelefone: QUALQUER, quando }), c)).toBeNull();
-    expect((await responder(msg('sim', { remetenteTelefone: ADMIN, quando }), c))?.texto).toBe('✅ Aprovado! Mandei para os outros organizadores; falta 1 confirmar.');
+    expect((await responder(msg('sim', { remetenteTelefone: ADMIN, quando }), c))?.texto).toBe('✅ Aprovado! Mandei para os outros organizadores; falta 1 confirmar. Quando confirmarem eu te pergunto se mando no grupo');
   });
 
   it('"sim" citando o robô, sem marcar: conta; citação sem "sim" ou sem proposta é ignorada', async () => {
@@ -456,7 +456,7 @@ describe('responder: sorteio com 2 de 3', () => {
     expect(await cita('sim')).toBeNull();
     await passo('sortear', c, ADMIN);
     expect(await cita('legal')).toBeNull();
-    expect((await cita('sim', ADMIN))?.texto).toBe('✅ Aprovado! Mandei para os outros organizadores; falta 1 confirmar.');
+    expect((await cita('sim', ADMIN))?.texto).toBe('✅ Aprovado! Mandei para os outros organizadores; falta 1 confirmar. Quando confirmarem eu te pergunto se mando no grupo');
   });
 
   it('sortear, sim ou importar de remetente sem telefone (só LID): uma linha no log', async () => {
@@ -630,7 +630,7 @@ describe('ferramentasDeAcao (comandos em linguagem natural pela IA)', () => {
     expect(c.propor).toHaveBeenCalledWith(quando, 4, false);
     expect(c.proposta.atual).toMatchObject({ quemPropos: ADMIN, texto: textoProposta() });
     const sim = await responder(msg('sim', { remetenteTelefone: ADMIN, quando: t('2026-11-11T15:02:00') }), c);
-    expect(sim?.texto).toBe('✅ Aprovado! Mandei para os outros organizadores; falta 1 confirmar.');
+    expect(sim?.texto).toBe('✅ Aprovado! Mandei para os outros organizadores; falta 1 confirmar. Quando confirmarem eu te pergunto se mando no grupo');
   });
 
   it('pedir_sorteio: `times` opcional (3 ou 4) no schema estrito; 3 vai para o sorteio, ausente/estranho vira 4', async () => {
@@ -1247,7 +1247,7 @@ describe('privado dos organizadores', () => {
     const r = await responder(privado('lista'), c);
     expect(r?.texto).toContain(LISTA);
     expect(r).toMatchObject({ ehListaCompleta: false, gravar: undefined });
-    expect((await responder(privado('cadastrar Caio - 2,5'), ctx()))?.texto).toBe('✅ Cadastrado: Caio (2,5). (pedido por Marco)');
+    expect((await responder(privado('cadastrar Caio - 2,5'), ctx()))?.texto).toContain('✅ Cadastrado: Caio (2,5). (pedido por Marco)');
   });
 
   it('ajuda do privado: sem marcar, todos os comandos de organizador e, com IA, a dica de falar normal', async () => {
@@ -1939,5 +1939,58 @@ describe('mensalistas no responder', () => {
     expect(k.executar).toHaveBeenLastCalledWith({ tipo: 'lembrar' }, expect.anything(), expect.any(Date), { confirmar: true });
     await expect(fs.find((f) => f.nome === 'mensalistas_mudar')!.executar({ acao: 'tirar', nomes: '' })).rejects.toThrow(ErroDeFerramenta);
     await expect(fs.find((f) => f.nome === 'mensalidade_responder')!.executar({ resposta: 'talvez', exceto: '' })).rejects.toThrow(ErroDeFerramenta);
+  });
+});
+
+describe('o fio da conversa do organizador', () => {
+  const pv = (texto: string, min = 0, tel = ADMIN) => msg(texto, { privado: true, mencionaORobo: false, remetenteTelefone: tel, grupoId: 'p@s', quando: new Date(t('2026-11-10T15:40:00').getTime() + min * 60_000) });
+  const novo = (over: Partial<ContextoDaResposta> = {}) => ctx({ memoria: new ConversasPrivadas(), mudarPelada: vi.fn(async () => ({ data: '2026-11-11' })), ...over });
+
+  it('cancelar a pelada pergunta antes; só o sim cancela, e só na mensagem seguinte', async () => {
+    const c = novo();
+    expect((await responder(pv('cancela a pelada'), c))!.texto).toBe('Cancelo a pelada de quarta e aviso no grupo, certo?');
+    expect(c.mudarPelada).not.toHaveBeenCalled();
+    await responder(pv('lista', 1), c);
+    expect((await responder(pv('sim', 2), c))!.texto).toContain('Não tem nada esperando um sim');
+    await responder(pv('cancela a pelada', 3), c);
+    expect((await responder(pv('não', 4), c))!.texto).toBe('Beleza, deixei como tá');
+    await responder(pv('cancela a pelada', 5), c);
+    expect((await responder(pv('certo', 6), c))!.texto).toContain('Cancelei a pelada de quarta, 11/11');
+    expect(c.mudarPelada).toHaveBeenCalledTimes(1);
+    await responder(pv('a pelada voltou', 7), c);
+    await responder(pv('sim', 30), c);
+    expect(c.mudarPelada).toHaveBeenCalledTimes(1);
+  });
+  it('no grupo e para quem não é organizador, nada disso vale', async () => {
+    const c = novo();
+    await responder(msg('cancela a pelada', { remetenteTelefone: ADMIN }), c);
+    expect(await responder(pv('cancela a pelada', 0, '5583900000000'), c)).toBeNull();
+    await responder(msg('sim', { remetenteTelefone: ADMIN }), c);
+    expect(c.mudarPelada).not.toHaveBeenCalled();
+  });
+  it('nome errado: o "sim" completa a nota e a lista', async () => {
+    const mudarNota = vi.fn(async (nome: string) => (nome === 'Caio' ? { texto: '✅ Nota de Caio', mudou: true } : { texto: '🤔 Não achei "Cayo". Você quis dizer Caio?', mudou: false }));
+    const c = novo({ mudarNota });
+    await responder(pv('nota Cayo 3,5'), c);
+    expect((await responder(pv('isso', 1), c))!.texto).toBe('✅ Nota de Caio');
+    expect(mudarNota).toHaveBeenLastCalledWith('Caio', 3.5, expect.any(Date));
+    const mexerNaLista = vi.fn(async (_a: string, nome: string) => (nome === 'Caio' ? { texto: '✅ Caio confirmado!', mudou: true } : { texto: '🤔 Não achei "Cayo". Você quis dizer Caio?', mudou: false }));
+    const c2 = novo({ mexerNaLista });
+    await responder(pv('confirmar Cayo'), c2);
+    expect((await responder(pv('sim', 1), c2))!.texto).toContain('Caio confirmado');
+  });
+  it('cadastro: pede a nota, aceita só o número e oferece pôr na lista', async () => {
+    const c = novo({ cadastrar: vi.fn(async () => ({ texto: '✅ Cadastrado: Zé (2,5).', mudou: true })) });
+    expect((await responder(pv('cadastrar Zé'), c))!.texto).toContain('Qual a nota de Zé?');
+    expect((await responder(pv('2,5', 1), c))!.texto).toContain('Quer que eu ponha Zé na lista de quarta?');
+    expect(c.cadastrar).toHaveBeenCalledWith([{ nome: 'Zé', nota: 2.5 }], expect.any(Date));
+    await responder(pv('pode', 2), c);
+    expect(c.mexerNaLista).toHaveBeenCalledWith('adicionar', 'Zé', expect.any(Date));
+  });
+  it('times vencidos: oferece sortear de novo', async () => {
+    const c = novo({ proposta: { atual: proposta({ criadaEm: t('2026-11-10T10:00:00') }) } });
+    expect((await responder(pv('sim'), c))!.texto).toContain('Quer que eu sorteie de novo?');
+    await responder(pv('bora', 1), c);
+    expect(c.propor).toHaveBeenCalled();
   });
 });
