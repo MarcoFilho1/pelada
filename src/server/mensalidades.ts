@@ -19,7 +19,7 @@ import { mesDaVez, primeiraQuarta, vencimentoDe } from '@/domain/mensalidade';
 import { dataDe, inicioJogo, MAX_MENSALISTAS, mesDaQuarta, prazoMensalista } from '@/domain/tempo';
 import { mensalistasDoMes, previaMensalistasDoMes } from './mensalistas';
 import { ErroLista, peladaExistenteDaSemana } from './pelada';
-import { adminAdicionar, estadoDaPelada, fotoDaPresenca, restaurarPresenca, type FotoDaPresenca } from './presencas';
+import { adminAdicionar, adminRemover, estadoDaPelada, fotoDaPresenca, restaurarPresenca, type FotoDaPresenca } from './presencas';
 
 export type Situacao = (typeof mensalidades.$inferSelect)['situacao'];
 export type ItemDoMes = {
@@ -201,8 +201,8 @@ export async function desfazerMudanca(db: DB, id: number, now: Date): Promise<st
 }
 
 /** A presença atual é a que a própria mudança deixou (entrou na hora dela e segue pendente)? */
-const mudouPelaMensalidade = (atual: FotoDaPresenca, antes: { entrouEm: string } | null, quando: Date) =>
-  !!atual && atual.status === 'pendente' && atual.entrouEm.getTime() === quando.getTime() && antes?.entrouEm !== atual.entrouEm.toISOString();
+const mudouPelaMensalidade = (atual: FotoDaPresenca, antes: { entrouEm: string; status: string } | null, quando: Date) =>
+  !!atual && (atual.status === 'pendente' || atual.status === antes?.status) && atual.entrouEm.getTime() === quando.getTime() && antes?.entrouEm !== atual.entrouEm.toISOString();
 
 async function contarMensalistas(db: DB, mes: string): Promise<number> {
   const l = await db
@@ -228,7 +228,7 @@ export async function listaParaAbrir(db: DB, mes: string): Promise<{ mensalistas
 }
 
 /** Grava a lista do mês (menos `fora`, com os novos) e abre uma mensalidade para cada um. Abrir de novo não muda nada. */
-export async function abrirMes(db: DB, mes: string, now: Date, quem: string, fora: number[] = []): Promise<{ jaAberta: boolean }> {
+export async function abrirMes(db: DB, mes: string, now: Date, quem: string, fora: number[] = [], vencimento: string = vencimentoDe(mes, now)): Promise<{ jaAberta: boolean }> {
   const config = await lerConfig(db);
   if (!config) throw new ErroMensalidade('Ainda não sei o valor. Manda, por exemplo: *a mensalidade custa 44*');
   if (await lerMes(db, mes)) return { jaAberta: true };
@@ -243,10 +243,18 @@ export async function abrirMes(db: DB, mes: string, now: Date, quem: string, for
     await mensalistasDoMes(tx, mes);
     for (const id of saem) await sair(tx, mes, id, 'cancelada', now);
     for (const id of entram) await entrar(tx, mes, id, now);
-    await tx.insert(mensalidadeMeses).values({ mes, valorCentavos: config.valorCentavos, vencimento: vencimentoDe(mes, now), abertaEm: now });
-    await preencher(tx, mes, config.valorCentavos, vencimentoDe(mes, now));
+    await tx.insert(mensalidadeMeses).values({ mes, valorCentavos: config.valorCentavos, vencimento, abertaEm: now });
+    await preencher(tx, mes, config.valorCentavos, vencimento);
   });
   return { jaAberta: false };
+}
+
+/** Muda a data limite do mês (e de quem ainda deve). */
+export async function mudarVencimento(db: DB, mes: string, vencimento: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx.update(mensalidadeMeses).set({ vencimento }).where(eq(mensalidadeMeses.mes, mes));
+    await tx.update(mensalidades).set({ vencimento }).where(and(eq(mensalidades.mes, mes), eq(mensalidades.situacao, 'aberta')));
+  });
 }
 
 async function preencher(tx: DB, mes: string, valorCentavos: number, vencimento: string): Promise<void> {
@@ -271,7 +279,7 @@ export async function sincronizarMes(db: DB, mes: string, now: Date): Promise<vo
   const voltaram = aberto.itens.filter((i) => membros.has(i.jogadorId) && ['retirada', 'cancelada'].includes(i.situacao)).map((i) => i.jogadorId);
   const sairam = aberto.itens.filter((i) => !membros.has(i.jogadorId) && ['aberta', 'dispensada'].includes(i.situacao)).map((i) => i.jogadorId);
   if (!semLinha.length && !voltaram.length && !sairam.length) return;
-  const valores = { valorCentavos: aberto.valorCentavos, vencimento: prazoDeQuemEntra(mes, now) };
+  const valores = { valorCentavos: aberto.valorCentavos, vencimento: prazoDeQuemEntra(mes, now, aberto.vencimento) };
   await db.transaction(async (tx) => {
     if (semLinha.length) await tx.insert(mensalidades).values(semLinha.map((jogadorId) => ({ mes, jogadorId, ...valores }))).onConflictDoNothing();
     if (voltaram.length) await tx.update(mensalidades).set({ situacao: 'aberta', pagaEm: null, ...valores }).where(and(eq(mensalidades.mes, mes), inArray(mensalidades.jogadorId, voltaram)));
@@ -279,10 +287,10 @@ export async function sincronizarMes(db: DB, mes: string, now: Date): Promise<vo
   });
 }
 
-/** Quem entra antes da primeira pelada paga até ela; depois, até o dia seguinte. */
-function prazoDeQuemEntra(mes: string, now: Date): string {
-  const primeira = primeiraQuarta(mes);
-  return dataDe(now) <= primeira ? primeira : dataDe(new Date(now.getTime() + DIA_MS));
+/** Quem entra antes da data limite paga até ela; depois, até o dia seguinte. */
+function prazoDeQuemEntra(mes: string, now: Date, vencimento: string): string {
+  const limite = vencimento || primeiraQuarta(mes);
+  return dataDe(now) <= limite ? limite : dataDe(new Date(now.getTime() + DIA_MS));
 }
 
 // ---- Entrar e sair da lista do mês -------------------------------------------------
@@ -297,7 +305,10 @@ async function sair(tx: DB, mes: string, jogadorId: number, situacao: 'retirada'
   const pelada = await peladaDoMes(tx, mes, now);
   if (!pelada) return;
   const foto = await fotoDaPresenca(tx, pelada.id, jogadorId);
-  if (foto?.tipo === 'M' && foto.status !== 'removido') await restaurarPresenca(tx, pelada.id, jogadorId, { tipo: 'D', status: 'pendente', entrouEm: now }, now);
+  if (foto?.tipo === 'M' && foto.status !== 'removido') {
+    // Quem já tinha confirmado a presença segue confirmado, agora como diarista.
+    await restaurarPresenca(tx, pelada.id, jogadorId, { tipo: 'D', status: foto.status === 'confirmado' ? 'confirmado' : 'pendente', entrouEm: now }, now);
+  }
 }
 
 async function entrar(tx: DB, mes: string, jogadorId: number, now: Date): Promise<void> {
@@ -310,7 +321,7 @@ async function entrar(tx: DB, mes: string, jogadorId: number, now: Date): Promis
   await tx.delete(mensalidadeInteressados).where(eq(mensalidadeInteressados.jogadorId, jogadorId));
   const [m] = await tx.select().from(mensalidadeMeses).where(eq(mensalidadeMeses.mes, mes));
   if (m) {
-    const valores = { valorCentavos: m.valorCentavos, vencimento: prazoDeQuemEntra(mes, now) };
+    const valores = { valorCentavos: m.valorCentavos, vencimento: prazoDeQuemEntra(mes, now, m.vencimento) };
     await tx.insert(mensalidades).values({ mes, jogadorId, ...valores }).onConflictDoNothing();
     await tx
       .update(mensalidades)
@@ -332,6 +343,24 @@ export async function tirarMensalistas(db: DB, mes: string, ids: number[], op: {
     // Mês sem ninguém é um mês que não existe: ele voltaria copiado do anterior.
     if (!(await tx.select().from(mensalistasMes).where(eq(mensalistasMes.mes, mes)).limit(1)).length) throw new ErroMensalidade('Não dá para tirar todos os mensalistas: precisa ficar pelo menos 1.');
   });
+}
+
+/** A presença de quem saiu dos mensalistas na pelada da semana: continua (como diarista) ou sai da lista. Devolve quem está na lista. */
+export async function presencaDeQuemSaiu(db: DB, mes: string, ids: number[], querem: 'joga' | 'nao_joga' | null, now: Date): Promise<number[]> {
+  const pelada = await peladaDoMes(db, mes, now);
+  if (!pelada) return [];
+  const naLista: number[] = [];
+  for (const id of ids) {
+    const foto = await fotoDaPresenca(db, pelada.id, id);
+    const esta = !!foto && foto.status !== 'removido';
+    if (querem === 'nao_joga') {
+      if (esta) await adminRemover(db, pelada.id, id, now);
+      continue;
+    }
+    if (!esta && querem === 'joga') await adminAdicionar(db, pelada.id, id, now);
+    if (esta || querem === 'joga') naLista.push(id);
+  }
+  return naLista;
 }
 
 export async function botarMensalistas(db: DB, mes: string, ids: number[], op: { quem: string; descricao: string; now: Date }): Promise<void> {

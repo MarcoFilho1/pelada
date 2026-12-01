@@ -116,7 +116,7 @@ export type ContextoDaResposta = {
   /** Mensalistas e mensalidade: quem cuida (pelo telefone) e a conversa. Ausente: desligado. */
   mensalistas?: {
     gestor: (telefone: string, nome: string | null) => Gestor | null;
-    conversa: Pick<Mensalistas, 'tratar' | 'executar' | 'responderPelaIA' | 'textoDaPergunta' | 'mexeuNaLista' | 'interessadoPeloNome' | 'listaLiberada' | 'quantasPerguntas' | 'respondeu'>;
+    conversa: Pick<Mensalistas, 'tratar' | 'executar' | 'responderPelaIA' | 'textoDaPergunta' | 'mexeuNaLista' | 'interessadoPeloNome' | 'querSairPeloNome' | 'listaLiberada' | 'quantasPerguntas' | 'respondeu'>;
   };
   /** Privado: descartar a resposta se chegar mais mensagem da pessoa antes dela sair. */
   cancelar?: Cancelamento;
@@ -734,6 +734,20 @@ export function ferramentasDeAcao(m: MensagemRecebida, c: ContextoDaResposta, ma
           },
         ]
       : []),
+    ...(c.mensalistas && !m.privado
+      ? [
+          {
+            nome: 'sair_dos_mensalistas',
+            descricao: 'QUEM ESTÁ FALANDO disse que não quer mais ser mensalista (ou não neste mês). Não tira na hora: avisa quem cuida, que confirma. "joga": ele disse que vai jogar a pelada da semana mesmo assim (como diarista); "nao_joga": disse que não vai jogar; vazio se não disse.',
+            parametros: comTextos({ presenca: '"joga", "nao_joga" ou vazio.' }),
+            altera: true,
+            executar: async (args: unknown) => {
+              const v = (args as { presenca?: unknown } | null)?.presenca;
+              return new TextoPronto(await c.mensalistas!.conversa.querSairPeloNome(jogadorDoRemetente(m, c) ?? m.remetenteNome ?? '', v === 'joga' || v === 'nao_joga' ? v : null, m.quando), 'acao');
+            },
+          },
+        ]
+      : []),
     {
       nome: 'pedir_sorteio',
       descricao:
@@ -1184,8 +1198,8 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
       if ((p.tipo === 'lembrar' && !/lembr|cobr|avis|cutuc|chama/iu.test(m.texto)) || (p.tipo === 'abrir' && !/abr|come[cç]|inici|cobr/iu.test(m.texto))) {
         throw new ErroDeFerramenta('A pessoa não pediu isso agora. Só responda o que ela perguntou.');
       }
-      // Numa pergunta ("o Caio pagou?"), nada é marcado sem confirmar.
-      return new TextoPronto((await conversa.executar(p, gestor, m.quando, { confirmar: m.texto.includes('?') })).join('\n\n'), altera ? 'acao' : 'lista', undefined, [], true);
+      // Pela IA, nada muda sem a pessoa ver o que vai acontecer e confirmar.
+      return new TextoPronto((await conversa.executar(p, gestor, m.quando, { confirmar: altera })).join('\n\n'), altera ? 'acao' : 'lista', undefined, [], true);
     },
   });
   const escolha = (args: unknown, nome: string, mapa: Record<string, Pedido>) => mapa[campo(args, nome)] ?? null;
@@ -1202,7 +1216,14 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
     ferramenta('mensalidade_mudar', 'nao_pagou: desfaz um pagamento marcado. dispensar: não cobra a pessoa neste mês e mantém a vaga.', comEnum('acao', ['nao_pagou', 'dispensar'], 'O que fazer.', true), (a) => (campo(a, 'acao') === 'nao_pagou' ? { tipo: 'nao_pagou', nomes: nomesDe(a), certo: true } : campo(a, 'acao') === 'dispensar' ? { tipo: 'dispensa', nomes: nomesDe(a) } : null)),
     ferramenta('mensalidade_cobranca', 'abrir: abre a cobrança do mês e avisa no grupo. lembrar: lembra no grupo quem falta. parar / voltar: os lembretes do mês. Só quando o organizador pedir.', comEnum('acao', ['abrir', 'lembrar', 'parar', 'voltar'], 'O que fazer.'), (a) => escolha(a, 'acao', { abrir: { tipo: 'abrir' }, lembrar: { tipo: 'lembrar' }, parar: { tipo: 'parar' }, voltar: { tipo: 'voltar_lembretes' } })),
     ferramenta('mensalidade_pausar', 'Não cobra uma pessoa até um dia.', comTextos({ nomes: 'Os nomes, separados por vírgula.', ate: 'Até quando: "sexta", "dia 10" ou "10/12".' }), (a) => ({ tipo: 'pausar', nomes: nomesDe(a), ate: campo(a, 'ate') })),
-    ferramenta('mensalistas_mudar', 'Muda a lista de mensalistas do mês (não é a lista da semana): tirar, botar (novo entra no mês seguinte se este já começou), ou tirar_quem_nao_pagou (nomes vazio).', comEnum('acao', ['tirar', 'botar', 'tirar_quem_nao_pagou'], 'O que fazer.', true), (a) => (campo(a, 'acao') === 'tirar_quem_nao_pagou' ? { tipo: 'tirar_devedores' } : campo(a, 'acao') === 'tirar' || campo(a, 'acao') === 'botar' ? { tipo: campo(a, 'acao') as 'tirar' | 'botar', nomes: nomesDe(a) } : null)),
+    ferramenta('mensalistas_mudar', 'Muda a lista de mensalistas do mês (não é a lista de presença da semana): tirar, botar (novo entra no mês seguinte se este já começou), ou tirar_quem_nao_pagou (nomes vazio).', comTextos({ acao: '"tirar", "botar" ou "tirar_quem_nao_pagou".', nomes: 'Os nomes, separados por vírgula (vazio se não precisa).', presenca: 'Só ao tirar, e só se a pessoa disse: "joga" (sai dos mensalistas e joga a pelada da semana como diarista) ou "nao_joga" (sai das duas listas). Se ela não disse, vazio.' }), (a) => {
+      const acao = campo(a, 'acao');
+      if (acao === 'tirar_quem_nao_pagou') return { tipo: 'tirar_devedores' };
+      if (acao === 'botar') return { tipo: 'botar', nomes: nomesDe(a) };
+      const presenca = campo(a, 'presenca');
+      return acao === 'tirar' ? { tipo: 'tirar', nomes: nomesDe(a), ...(presenca === 'joga' || presenca === 'nao_joga' ? { presenca } : {}) } : null;
+    }),
+    ferramenta('mensalidade_data_limite', 'Define ou muda até quando o pessoal pode pagar a mensalidade. Também responde quando você perguntou a data limite.', comTextos({ ate: 'Como a pessoa disse: "sexta", "dia 10", "10/12" ou "sem data".' }), (a) => ({ tipo: 'prazo', ate: campo(a, 'ate') })),
     ferramenta('mensalistas_trocar', 'Troca um mensalista por outra pessoa na lista do mês.', comTextos({ sai: 'Quem sai.', entra: 'Quem entra.' }), (a) => (campo(a, 'sai') && campo(a, 'entra') ? { tipo: 'trocar', sai: campo(a, 'sai'), entra: campo(a, 'entra') } : null)),
     ferramenta('mensalistas_fila', 'A fila de quem quer ser mensalista: por ou tirar uma pessoa.', comTextos({ acao: '"por" ou "tirar".', nome: 'O nome da pessoa.' }), (a) => ({ tipo: campo(a, 'acao') === 'tirar' ? 'nao_quer' : 'quer', nome: lerNome(a) })),
     ferramenta('mensalidade_desfazer', 'Desfaz a última mudança de mensalistas ou mensalidade (não a da lista da semana).', semParametros, () => ({ tipo: 'desfazer' })),

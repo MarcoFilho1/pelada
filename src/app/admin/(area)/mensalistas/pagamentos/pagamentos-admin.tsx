@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
-import { reais } from '@/domain/mensalidade';
+import { reais, SEM_DATA } from '@/domain/mensalidade';
 import { diaMes, nomeDoMes } from '@/domain/tempo';
 import { Ampulheta, Marca, SetaDireita, SetaEsquerda } from '@/components/icones';
 import { PILULA, PILULA_SEGUNDA } from '@/components/pilula';
@@ -37,7 +37,7 @@ export function PagamentosAdmin({ mes, vencimento, itens }: Props) {
       <h1 className="mt-2 font-placa text-titulo font-semibold">Pagamentos</h1>
       <p className="mt-1 text-base text-apagado first-letter:uppercase">
         {nomeDoMes(mes)}
-        {vencimento && `, vence em ${diaMes(vencimento)}`}
+        {vencimento && (vencimento === SEM_DATA ? ', sem data limite' : `, vence em ${diaMes(vencimento)}`)}
       </p>
 
       {vencimento === null ? (
