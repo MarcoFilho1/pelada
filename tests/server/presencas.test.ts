@@ -4,6 +4,8 @@ import type { DB } from '@/db/client';
 import { jogadores, mensalistasMes, peladas, presencas } from '@/db/schema';
 import { aberturaLista } from '@/domain/tempo';
 import { definirMensalistas } from '@/server/mensalistas';
+import * as Mens from '@/server/mensalidades';
+import { marcaDe } from '@/domain/lista';
 import { definirEstadoManual, obterPeladaDaSemana } from '@/server/pelada';
 import {
   adminAdicionar,
@@ -524,5 +526,68 @@ describe('desfazer (foto e restauração da presença)', () => {
     await entrarNaFila(db, ds[0], SEGUNDA);
     await restaurarPresenca(db, p.id, ds[0], antes, SEGUNDA);
     expect(await db.select().from(presencas).where(eq(presencas.jogadorId, ds[0]))).toHaveLength(0);
+  });
+});
+
+describe('mensalista é quem pagou', () => {
+  const linha = (l: { nome: string; tipo: string; confirmado: boolean; marca?: 'M' | 'D' }[]) => l.map((i) => `${i.nome} ${marcaDe(i as never)}${i.confirmado ? ' ok' : ''}`);
+  const lista = async (now: Date) => estadoDaSemana(db, now);
+  async function comCobranca() {
+    const [ana, bia, caio] = await criar(['Ana', 'Bia', 'Caio']);
+    const [dudu] = await criar(['Dudu']);
+    await definirMensalistas(db, '2026-11', [ana, bia, caio]);
+    const pelada = await obterPeladaDaSemana(db, SEGUNDA);
+    await Mens.definirValor(db, 4400, SEGUNDA);
+    return { ana, bia, caio, dudu, pelada };
+  }
+  const pagar = (id: number, now: Date) => Mens.marcarPagas(db, '2026-11', [id], { quem: 'x', descricao: 'y', now, origem: 'manual' });
+  const abrir = (now: Date) => Mens.abrirMes(db, '2026-11', now, 'Pepe', [], '2026-11-30');
+
+  it('sem cobrança aberta todo mensalista é M; com ela, só quem pagou, e volta na hora em que paga', async () => {
+    const { ana, pelada } = await comCobranca();
+    expect(linha((await lista(TERCA)).principal)).toEqual(['Ana M', 'Bia M', 'Caio M']);
+    await abrir(TERCA);
+    expect(linha((await lista(TERCA)).principal)).toEqual(['Ana D', 'Bia D', 'Caio D']);
+    await adminConfirmar(db, pelada.id, ana, TERCA);
+    expect(linha((await lista(TERCA)).principal)).toEqual(['Ana D ok', 'Bia D', 'Caio D']);
+    await pagar(ana, TERCA);
+    expect(linha((await lista(TERCA)).principal)).toEqual(['Ana M ok', 'Bia D', 'Caio D']);
+    // A linha no banco nunca muda: só o que a lista mostra.
+    expect((await fotoDaPresenca(db, pelada.id, ana))!.tipo).toBe('M');
+  });
+  it('quem não pagou perde para quem pagou, guarda a frente dos diaristas e continua com o prazo das 14h', async () => {
+    const { bia, caio, dudu, pelada } = await comCobranca();
+    await abrir(TERCA);
+    await adminAdicionar(db, pelada.id, dudu, TERCA);
+    await pagar(caio, TERCA);
+    expect(linha((await lista(TERCA)).principal)).toEqual(['Caio M', 'Ana D', 'Bia D', 'Dudu D']);
+    await adminConfirmar(db, pelada.id, bia, TERCA);
+    const tarde = await lista(QUARTA_TARDE);
+    expect(linha(tarde.principal)).toEqual(['Bia D ok', 'Dudu D']);
+    expect(tarde.foraDoPrazo.map((i) => i.nome).sort()).toEqual(['Ana', 'Caio']);
+  });
+  it('dispensado é mensalista; saiu sem pagar e voltou é D, e vira M quando paga', async () => {
+    const { ana, bia, pelada } = await comCobranca();
+    await abrir(TERCA);
+    await Mens.mudarSituacao(db, '2026-11', [bia], 'dispensada', { quem: 'x', descricao: 'y', now: TERCA });
+    await adminRemover(db, pelada.id, ana, TERCA);
+    await adminAdicionar(db, pelada.id, ana, TERCA);
+    expect(linha((await lista(TERCA)).principal)).toEqual(['Bia M', 'Caio D', 'Ana D']);
+    await pagar(ana, TERCA);
+    expect(linha((await lista(TERCA)).principal)).toContain('Ana M');
+  });
+  it('mensalista do mês posto na lista sem ter pago entra como diarista', async () => {
+    const { dudu, pelada } = await comCobranca();
+    await definirMensalistas(db, '2026-11', [dudu, ...(await db.select().from(mensalistasMes)).map((x) => x.jogadorId)]);
+    await abrir(TERCA);
+    await adminAdicionar(db, pelada.id, dudu, TERCA);
+    expect(linha((await lista(TERCA)).principal).at(-1)).toBe('Dudu D');
+    expect((await fotoDaPresenca(db, pelada.id, dudu))!.tipo).toBe('D');
+  });
+  it('mensalidade de outro mês não muda a lista desta quarta', async () => {
+    const { ana } = await comCobranca();
+    await definirMensalistas(db, '2026-12', [ana]);
+    await Mens.abrirMes(db, '2026-12', TERCA, 'Pepe', [], '2026-12-31');
+    expect(linha((await lista(TERCA)).principal)).toEqual(['Ana M', 'Bia M', 'Caio M']);
   });
 });
