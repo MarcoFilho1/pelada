@@ -30,6 +30,8 @@ export const MAX_FALAS_DO_GRUPO = 12;
 /** Quantas mensagens com mudança na lista dá para desfazer, da mais nova para a mais velha. */
 export const MAX_DESFAZER = 5;
 
+type Recado = Extract<Espera, { tipo: 'recado' }>;
+
 type Conversa = { falas: FalaGuardada[]; desfazer: { quando: number; mudancas: Desfazer[] }[] };
 
 const cortar = (t: string) => (t.length > MAX_TEXTO_FALA ? `${t.slice(0, MAX_TEXTO_FALA - 1)}…` : t);
@@ -55,6 +57,22 @@ export class ConversasPrivadas {
     const e = this.esperas.get(k);
     this.esperas.delete(k);
     return e && now.getTime() < e.ate ? e.espera : null;
+  }
+
+  private recados = new Map<string, { recado: Recado; de: object; ate: number }>();
+
+  /** O recado mostrado e não resolvido: a conversa pode passar por outro assunto antes do "pode mandar". `de`: a mensagem que o pediu. */
+  guardarRecado(quem: string, recado: Recado, de: object, now: Date): void {
+    this.recados.set(chaveDe(quem), { recado, de, ate: now.getTime() + VALIDADE_DO_FIO_MS });
+  }
+
+  recado(quem: string, now: Date): { recado: Recado; de: object } | null {
+    const g = this.recados.get(chaveDe(quem));
+    return g && now.getTime() < g.ate ? g : null;
+  }
+
+  largarRecado(quem: string): void {
+    this.recados.delete(chaveDe(quem));
   }
 
   private conversas = new Map<string, Conversa>();

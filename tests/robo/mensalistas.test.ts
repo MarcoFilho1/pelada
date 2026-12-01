@@ -481,6 +481,12 @@ describe('rotina do mês', () => {
     if (!grupo.length) await diz('certo', PEPE);
     expect(grupo.join()).toContain('Mensalistas de dezembro - R$ 44 até quarta, 02/12');
   });
+  it('"pode, menos o Caio": a prévia diz quem fica de fora', async () => {
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    await diz('Agora vamos organizar os mensalistas. O valor é 44 e vai até quarta', PEPE);
+    expect((await diz('pode, menos o Caio', PEPE))!.join()).toContain('sem Caio, certo?');
+    expect(grupo.join()).toBe('');
+  });
   it('o "sim" a quem pede o valor muda de frase e dá o exemplo', async () => {
     await diz('Agora vamos organizar os mensalistas', PEPE);
     expect((await diz('sim', PEPE))![0]).toContain('Só falta o valor');
@@ -724,6 +730,9 @@ describe('rotina do mês', () => {
     expect((await diz('pode', PEPE))![0]).toBe('Fechado, até quarta, 02/12');
     for (const [t, d] of [['sexta', '2026-12-04'], ['até dia 10', '2026-12-10'], ['pode ser 15/12', '2026-12-15'], ['sem data', SEM_DATA], ['não precisa de data', SEM_DATA]] as const) expect(lerPrazo(t, SEG)).toBe(d);
     for (const t of ['beleza', 'o Caio pagou', '']) expect(lerPrazo(t, SEG)).toBeNull();
+    // O que se disse em 01/12 e ele não entendeu.
+    for (const t of ['Sim mensalidade\nAté quarta 02/12', 'Quarta dia 02/12', 'Sim, o pagamento deve ser feito ate quarta dia 02/12', 'A data limite é 02/12', 'até quarta', 'pode ser na quarta, dia 2']) expect([t, lerPrazo(t, SEG)]).toEqual([t, '2026-12-02']);
+    for (const t of ['não é quarta', 'quarta ou sexta', 'é dia 02/12 ou 05/12?', 'tem jogo quarta?', 'na segundo tempo']) expect([t, lerPrazo(t, SEG)]).toEqual([t, null]);
   });
   it('sai dos mensalistas e joga a mesma pelada como diarista, ou sai das duas listas', async () => {
     await abrir();
@@ -757,12 +766,23 @@ describe('rotina do mês', () => {
     await M.marcarPagas(db, MES, [ids.Ana], { quem: 'comprovante', descricao: 'x', now: t, origem: 'comprovante' });
     await M.anotarAviso(db, MES, 'novidade', t);
     privado = [];
-    await rotina(em('2026-12-01T09:01:00'));
+    // Outro comprovante no meio não empurra o aviso para depois.
+    await M.marcarPagas(db, MES, [ids.Bia], { quem: 'comprovante', descricao: 'y', now: em('2026-12-01T09:25:00'), origem: 'comprovante' });
+    await M.anotarAviso(db, MES, 'novidade', em('2026-12-01T09:25:00'));
+    await rotina(em('2026-12-01T09:29:00'));
     expect(privado).toEqual([]);
-    await rotina(em('2026-12-01T09:05:00'));
-    await rotina(em('2026-12-01T09:10:00'));
+    await rotina(em('2026-12-01T09:31:00'));
+    await rotina(em('2026-12-01T09:40:00'));
     expect(para(0)).toHaveLength(1);
-    expect(para(0)[0]).toMatch(/Caiu a mensalidade de Ana[\s\S]*Quer que eu lembre/);
+    expect(para(0)[0]).toMatch(/Caiu a mensalidade de Ana e Bia[\s\S]*Quer que eu lembre/);
+    // O próximo só meia hora depois do aviso anterior, e sem repetir a pergunta no mesmo dia.
+    await M.marcarPagas(db, MES, [ids.Caio], { quem: 'comprovante', descricao: 'z', now: em('2026-12-01T09:35:00'), origem: 'comprovante' });
+    await M.anotarAviso(db, MES, 'novidade', em('2026-12-01T09:35:00'));
+    await rotina(em('2026-12-01T09:58:00'));
+    expect(para(0)).toHaveLength(1);
+    await rotina(em('2026-12-01T10:06:00'));
+    expect(para(0).filter((x) => x.includes('Caiu a mensalidade de Caio'))).toHaveLength(1);
+    expect(para(0)[1]).not.toContain('Quer que eu lembre');
   });
   it('a lista do site manda: quem o admin tirou por lá não é cobrado', async () => {
     await abrir();
