@@ -104,6 +104,9 @@ export function ordenarArtilharia<T extends { nome: string; gols: number; assist
     .sort((a, b) => b.gols - a.gols || b.assistencias - a.assistencias || a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
+/** O mesmo aviso com ou sem proposta em andamento: por ele não se adivinha nada. */
+const TIMES_DEPOIS = 'Os times de hoje saem quando os organizadores mandarem; não diga se já houve sorteio.';
+
 /** `timesPendentes`: há times propostos esperando votos; enquanto houver, a IA não vê time nenhum. */
 export function ferramentasDeLeitura(db: DB, agora: () => Date, op: { timesPendentes?: () => boolean; pix?: { valor: string; chave: string } | null } = {}): Ferramenta[] {
   const ranking = async (periodoTxt: string | undefined) => {
@@ -260,8 +263,9 @@ export function ferramentasDeLeitura(db: DB, agora: () => Date, op: { timesPende
       async executar() {
         const p = await peladaDaNoite(db, agora());
         if (!p) return { data: null, ehHoje: false, times: [] };
-        if (op.timesPendentes?.() && p.data === dataDe(agora())) return { data: p.data, ehHoje: true, times: [], aviso: 'Os times de hoje ainda não foram definidos.' };
+        if (op.timesPendentes?.() && p.data === dataDe(agora())) return { data: p.data, ehHoje: true, times: [], aviso: TIMES_DEPOIS };
         const ts = await timesDaPelada(db, p.id);
+        if (!ts.length && p.data === dataDe(agora())) return { data: p.data, ehHoje: true, times: [], aviso: TIMES_DEPOIS };
         return { data: p.data, ehHoje: p.data === dataDe(agora()), times: ts.map((t) => ({ cor: t.cor, jogadores: t.jogadores.map((j) => j.nome) })) };
       },
     },

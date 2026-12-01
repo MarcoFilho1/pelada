@@ -18,7 +18,7 @@ import { decidir, emSilencio } from './agenda';
 import { type AvisosDaBateria, jaAvisouDaBateria, avisoDaBateria, lerBateria, quemAvisarDaBateria } from './bateria';
 import { aposEnvio, gravarEstado, lerEstado, nomeDoGrupo, pastaDoRobo } from './estado';
 import { criarLinkAnotador } from '@/server/anotador';
-import { cadastrarJogadores } from '@/server/jogadores';
+import { cadastrarJogadores, listarJogadores } from '@/server/jogadores';
 import { respostaCadastro } from './cadastro-zap';
 import { mudarNota, textoDasNotas, urlDoSite } from './organizador-zap';
 import { consultar } from './consultas';
@@ -53,6 +53,8 @@ import { EnvioIncerto, comEsperaDoLimite } from './limite';
 import { PASTA_DO_DIARIO, limparDiario, registrarConversa } from './diario';
 import { Calma } from './calma';
 import { Contadores } from './contadores';
+import { Fila, type ForaDaVez } from './fila';
+import { ConversaDaOrg, GrupoDeOrganizacao, nomeDoGrupoOrg, ORG, pedidoNaOrg } from './organizacao';
 import { GrupoRecente } from './grupo-recente';
 import { Seguradas } from './seguradas';
 import { citacaoPedeResposta } from './citacao';
@@ -311,22 +313,14 @@ function manterAcordado(sim: boolean): void {
 }
 
 /** Uma tarefa por vez: as respostas e a volta automática mexem no mesmo `estado`. */
-function criarFila() {
-  let fim: Promise<unknown> = Promise.resolve();
-  return <T>(tarefa: () => Promise<T>): Promise<T> => {
-    const r = fim.then(tarefa, tarefa);
-    fim = r.catch(() => {});
-    return r;
-  };
-}
-
 async function laco(): Promise<void> {
   carregarBanco();
   let estado = lerEstadoOuParar(arquivoEstado);
   const grupoId = estado.grupoId;
   if (!grupoId) parar('O robô ainda não sabe em qual grupo mandar. Rode `pnpm robo:configurar` primeiro.');
   const db = getDb();
-  const emFila = criarFila();
+  const fila = new Fila();
+  const emFila = <T>(tarefa: () => Promise<T>) => fila.naVez(tarefa);
 
   const { ia, admins } = configDasRespostas(process.env);
   const urlSite = urlDoSite(process.env);
@@ -354,6 +348,8 @@ async function laco(): Promise<void> {
     gravar(estado);
   }
   let conversaMensalistas: Mensalistas | null = null;
+  const org = new GrupoDeOrganizacao(nomeDoGrupoOrg(process.env), contadores, log);
+  const conversaDaOrg = new ConversaDaOrg();
   // Uma conexão só, aberta abaixo; mensagens que chegam enquanto ela abre esperam por ela.
   let conexao: Promise<WhatsApp> | null = null;
   /**
@@ -367,6 +363,26 @@ async function laco(): Promise<void> {
       if (!(err instanceof EnvioIncerto)) throw err;
       log('mensagem sem confirmação do WhatsApp: pode ter saído, não mando de novo');
     }
+  };
+  /** Um aviso no grupo de organização, uma vez só; `false`: não vale agora, e o aviso segue no privado. */
+  const avisarNaOrg = async (partes: string[], op: { esperar?: boolean } = {}): Promise<boolean> => {
+    if (!org.ativo() || !partes.length) return false;
+    const wa = await conexao!;
+    const saiu = await org.mandar(async (id) => {
+      const enviar = () =>
+        semRepetir(async () => {
+          if (wa.enviarCancelavel) await wa.enviarCancelavel(id, partes);
+          else for (const p of partes) await wa.enviar(id, p);
+        });
+      // Só o aviso em segundo plano espera o limite: na fila, a espera seguraria todas as respostas.
+      if (op.esperar) await comEsperaDoLimite(enviar, { aoEsperar: (tipo, ms) => log(`aviso ao grupo de organização segurado pelo limite (por ${tipo}); tenta de novo em ${Math.round(ms / 1000)} s`) });
+      else await enviar();
+    });
+    if (saiu) {
+      conversaDaOrg.disse(partes, new Date());
+      memoria.registrarRobo(ORG, partes, new Date());
+    }
+    return saiu;
   };
   /** Conversa em parágrafos sai em mensagens curtas, numa entrega só; lista, times e ranking saem inteiros. */
   const enviarSeparado = async (wa: WhatsApp, jid: string, texto: string): Promise<void> => {
@@ -475,6 +491,10 @@ async function laco(): Promise<void> {
     conversaMensalistas?.falouOutraCoisa();
     const wa = await conexao!;
     const texto = fixos ? await natural(textoFixo, 'organizador', fixos) : textoFixo;
+    if (await avisarNaOrg(emMensagensCurtas(texto), { esperar: true }).catch((err) => {
+      log(`aviso ao grupo de organização não saiu: ${(err as Error).message}`);
+      return true;
+    })) return;
     for (const admin of admins) {
       if (exceto.some((t) => ehAdmin(t, [admin]))) continue;
       try {
@@ -537,7 +557,14 @@ async function laco(): Promise<void> {
     conversaMensalistas?.falouOutraCoisa();
     let saiu = 0;
     let motivo = '';
-    for (const numero of avisadosDaBateria) {
+    let naOrg = false;
+    try {
+      naOrg = await avisarNaOrg([r.texto]);
+      if (naOrg) saiu = 1;
+    } catch (err) {
+      motivo = (err as Error).message;
+    }
+    for (const numero of naOrg ? [] : avisadosDaBateria) {
       try {
         const jid = await conversaDe(numero);
         if (!jid) throw new Error('o número não tem WhatsApp');
@@ -557,7 +584,7 @@ async function laco(): Promise<void> {
     falhaDaBateria = '';
     degrauAvisado = r.avisado;
     contadores.gravar('bateria', { ...avisos, [String(r.avisado)]: now.getTime() });
-    log(`bateria em ${leitura.nivel}%: aviso mandado a ${saiu} de ${avisadosDaBateria.length}`);
+    log(naOrg ? `bateria em ${leitura.nivel}%: aviso mandado ao grupo de organização` : `bateria em ${leitura.nivel}%: aviso mandado a ${saiu} de ${avisadosDaBateria.length}`);
   };
 
   // ---- Auto-revisão: avisos ao dono e o "pode mergear" ----
@@ -571,6 +598,7 @@ async function laco(): Promise<void> {
   /** Mensagens ao dono (1º de ROBO_ADMINS), numa entrega só pelo ZapGate; lança se não saiu. */
   const avisarDono = async (partes: string[]) => {
     conversaMensalistas?.falouOutraCoisa();
+    if (await avisarNaOrg(partes)) return;
     const wa = await conexao!;
     const jid = admins[0] ? await conversaDe(admins[0]) : null;
     if (!jid) throw new Error('sem conversa com o dono');
@@ -735,19 +763,36 @@ async function laco(): Promise<void> {
   // Memória curta de cada privado de organizador (falas e o que dá para desfazer), só enquanto o robô roda.
   const memoria = new ConversasPrivadas(join(pasta, 'conversas-privadas.json'));
 
-  const tratar = async (m: MensagemRecebida, cancelar?: Cancelamento) => {
-    if (m.privado && m.remetenteTelefone && ehAdmin(m.remetenteTelefone, admins)) conversas.set(m.remetenteTelefone, m.grupoId);
+  const tratar = async (m: MensagemRecebida, cancelar?: Cancelamento, fora: ForaDaVez = (envio) => envio()) => {
+    if (m.privado && !m.org && m.remetenteTelefone && ehAdmin(m.remetenteTelefone, admins)) conversas.set(m.remetenteTelefone, m.grupoId);
     // O que de fato saiu, para o diário das conversas (a auto-revisão lê).
     const enviado: string[] = [];
     const anotar = (erro?: string) => {
       // O caderno também aprende com o que o robô responde no grupo.
       if (cadernoLigado && !m.privado && m.grupoId === grupoId && enviado.length) ouvir(pastaDoOuvido, { quando: new Date(), quem: 'Bald (o robô, respondendo)', texto: enviado.join(' / ') });
-      const entrada = { quando: m.quando.toISOString(), onde: m.privado ? ('privado' as const) : ('grupo' as const), quem: m.remetenteNome, recebido: m.texto, enviado, ...(erro ? { erro } : {}) };
+      const entrada = { quando: m.quando.toISOString(), onde: m.org ? ('organizacao' as const) : m.privado ? ('privado' as const) : ('grupo' as const), quem: m.remetenteNome, recebido: m.texto, enviado, ...(erro ? { erro } : {}) };
       registrarConversa(PASTA_DO_DIARIO, entrada);
       espelharNoBanco?.('conversa', JSON.stringify(entrada), m.quando);
     };
-    const enviar = m.privado ? enviarNoPrivado(m.grupoId) : enviarNoGrupo;
-    const enviarPartes = m.privado ? enviarPartesNoPrivado(m.grupoId) : (partes: string[]) => enviarPartesNoGrupo(partes);
+    // A resposta sai fora da vez: o "digitando" desta conversa não segura a decisão das outras.
+    const enviarDaqui = m.privado ? enviarNoPrivado(m.grupoId) : enviarNoGrupo;
+    const enviarPartesDaqui = m.privado ? enviarPartesNoPrivado(m.grupoId) : (partes: string[]) => enviarPartesNoGrupo(partes);
+    const ditoNaOrg: string[] = [];
+    const saiuNaOrg = (partes: string[], r: unknown) => {
+      if (!m.org || r === 'cancelada') return;
+      ditoNaOrg.push(...partes);
+      conversaDaOrg.disse(ditoNaOrg, new Date());
+    };
+    const enviar = async (texto: string, op?: { cancelavel?: () => boolean }) => {
+      const r = await fora<void | 'cancelada'>(() => enviarDaqui(texto, op));
+      saiuNaOrg([texto], r);
+      return r;
+    };
+    const enviarPartes = async (partes: string[], op?: { cancelavel?: () => boolean }) => {
+      const r = await fora<void | 'cancelada'>(() => enviarPartesDaqui(partes, op));
+      saiuNaOrg(partes, r);
+      return r;
+    };
     try {
       const mergeando = await talvezMergear(m);
       if (mergeando) {
@@ -766,7 +811,8 @@ async function laco(): Promise<void> {
       const r = await responder(m, {
         estadoGrupoId: grupoId,
         freio,
-        admins,
+        // No grupo de organização, quem está lá é organizador (só lá).
+        admins: m.org && m.remetenteTelefone && !ehAdmin(m.remetenteTelefone, admins) ? [...admins, m.remetenteTelefone] : admins,
         calvinho: calvinhoDoEnv(process.env),
         apelidos: apelidosDoEnv(process.env),
         ia,
@@ -778,7 +824,11 @@ async function laco(): Promise<void> {
         propor: (n, times, incluirPendentes) => sortearTimesDaNoite(db, n, Math.random, times, incluirPendentes),
         importar: (n, texto) => importarTimesColados(db, n, texto),
         salvar: (n, p) => salvarProposta(db, n, p),
-        avisarOrganizadores,
+        ...(org.id ? { sigilo: true } : {}),
+        esperar: (ms: number) => fora(() => new Promise<void>((ok) => setTimeout(ok, ms))),
+        // No grupo de organização todos já viram a resposta.
+        avisarOrganizadores: m.org ? async () => {} : avisarOrganizadores,
+        ...(org.ativo() && !m.org ? { contarNaOrg: (texto: string) => void avisarNaOrg([texto], { esperar: true }).catch((err) => log(`mudança pelo privado não foi contada no grupo: ${(err as Error).message}`)) } : {}),
         anunciarNoGrupo: enviarNoGrupo,
         ...(usaZapGate() ? { anunciarPartesNoGrupo: enviarPartesNoGrupo } : {}),
         // Lista mandada no grupo pelo privado: vira a última do grupo, como a que sai pela marcação.
@@ -821,8 +871,8 @@ async function laco(): Promise<void> {
         mudarNota: (nome, nota) => mudarNota(db, nome, nota),
         urlSite,
         // Leitura primeiro, ações depois: a ordem das ferramentas é fixa (prefixo do cache).
-        perguntar: (texto, { agora, acoes, quem, ehJonas, jogador, privado, historico, contexto }) =>
-          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { pix, timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico, contexto, ...(privado ? { feitos: feitosNoGrupo() } : {}) }),
+        perguntar: (texto, { agora, acoes, quem, ehJonas, jogador, privado, historico, contexto, citou, org: naOrg }) =>
+          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { pix, timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico, contexto, ...(citou ? { citou } : {}), ...(naOrg ? { org: true } : {}), ...(privado ? { feitos: feitosNoGrupo() } : {}) }),
         enviar: async (texto: string, op?: { cancelavel?: () => boolean }) => {
           const r = await enviar(texto, op);
           if (r !== 'cancelada') enviado.push(texto);
@@ -840,7 +890,7 @@ async function laco(): Promise<void> {
           : {}),
         ...(cancelar ? { cancelar } : {}),
         pix: pixDosOrganizadores,
-        ...(conversaMensalistas ? { mensalistas: { gestor: (t: string, n: string | null) => gestorPeloTelefone(t, n), conversa: conversaMensalistas } } : {}),
+        ...(conversaMensalistas ? { mensalistas: { gestor: (t: string, n: string | null, naOrg?: boolean) => gestorPeloTelefone(t, n, naOrg), conversa: conversaMensalistas } } : {}),
         log,
       });
       if (proposta.atual !== propostaGravada || anuncio.atual !== anuncioGravado) {
@@ -852,7 +902,7 @@ async function laco(): Promise<void> {
       if (!r) return;
       anotar();
       if (!m.privado) grupoRecente.respondeu(m.id, new Date());
-      log(`respondeu ${m.privado ? 'no privado' : 'a uma marcação'} (${r.texto.split('\n')[0].slice(0, 60)})`);
+      log(`respondeu ${m.org ? 'no grupo de organização' : m.privado ? 'no privado' : 'a uma marcação'} (${r.texto.split('\n')[0].slice(0, 60)})`);
       if (r.ehListaCompleta && r.gravar && podeGravarLista(new Date(), r.gravar.foto, estado)) {
         estado = aposEnvio(estado, new Date(), r.gravar.tipo, r.gravar.foto);
         gravar(estado);
@@ -863,7 +913,7 @@ async function laco(): Promise<void> {
     }
   };
   const pedidosDoPrivado = new PedidosDoPrivado({
-    agendar: (tarefa) => void emFila(tarefa),
+    agendar: (tarefa, conversa) => void fila.naConversa(conversa, (fora) => tarefa(fora)).catch((err) => log(`mensagem no privado: ${(err as Error).message}`)),
     tratar,
   });
   // ---- Pix dos diaristas: lembrete no fim da pelada, comprovantes no grupo, aviso ao dono ----
@@ -1119,11 +1169,12 @@ async function laco(): Promise<void> {
       const destino = await enderecoDoDono();
       if (!destino) throw new Error('o número do dono (ROBO_DONO) não tem WhatsApp');
       conversaMensalistas?.falouOutraCoisa();
-      await enviarSeparado(await conexao!, destino, textoParaODono(c));
+      const naOrg = await avisarNaOrg(emMensagensCurtas(textoParaODono(c)));
+      if (!naOrg) await enviarSeparado(await conexao!, destino, textoParaODono(c));
       estado = { ...estado, cobranca: { ...c, avisarDonoEm: null } };
       log('aviso do Pix mandado ao dono da pelada');
       // A cópia (para quem acompanha) não atrasa nem desfaz o aviso: falha só fica no log.
-      if (telefoneDaCopia) {
+      if (telefoneDaCopia && !naOrg) {
         try {
           const wa = await conexao!;
           conversaDaCopia ??= await wa.conversaDoTelefone(telefoneDaCopia.startsWith('55') ? telefoneDaCopia : `55${telefoneDaCopia}`);
@@ -1185,21 +1236,30 @@ async function laco(): Promise<void> {
     .filter(Boolean)
     // Quem cuida é sempre organizador (o privado só atende organizador), sem repetir a mesma pessoa.
     .filter((n, i, l) => ehAdmin(n, admins) && l.findIndex((o) => ehAdmin(n, [o])) === i);
-  const gestorPeloTelefone = (telefone: string, nome: string | null): Gestor | null => {
+  const gestorPeloTelefone = (telefone: string, nome: string | null, naOrg = false): Gestor | null => {
+    // Com o grupo de organização a pergunta é uma só: no grupo, qualquer organizador responde; no privado, quem cuida.
+    if (naOrg) return { indice: 0, nome: nome?.trim() || 'organizador', local: ORG };
+    if (org.ativo()) return numerosDeQuemCuida.some((n) => ehAdmin(telefone, [n])) ? { indice: 0, nome: nome?.trim() || 'organizador', local: `privado:${telefone.slice(-8)}` } : null;
     const indice = numerosDeQuemCuida.findIndex((n) => ehAdmin(telefone, [n]));
     return indice < 0 ? null : { indice, nome: nome?.trim() || `organizador ${indice + 1}` };
   };
   conversaMensalistas = numerosDeQuemCuida.length
     ? new Mensalistas({
         db,
-        gestores: numerosDeQuemCuida.length,
-        dono: Math.max(0, numerosDeQuemCuida.findIndex((n) => ehAdmin(n, [process.env.ROBO_DONO ?? '']))),
+        get gestores() {
+          return org.ativo() ? 1 : numerosDeQuemCuida.length;
+        },
+        get dono() {
+          return org.ativo() ? 0 : Math.max(0, numerosDeQuemCuida.findIndex((n) => ehAdmin(n, [process.env.ROBO_DONO ?? ''])));
+        },
+        org: () => (org.ativo() ? ORG : null),
         pixChave: pix?.chave ?? null,
         enviarGrupo: enviarPartesNoGrupo,
         enviarGestor: async (i, partes, op) => {
           if (emSilencio(new Date())) throw new Error('silêncio');
+          if (await avisarNaOrg(partes, op)) return;
           const wa = await conexao!;
-          const jid = await conversaDe(numerosDeQuemCuida[i]);
+          const jid = await conversaDe(numerosDeQuemCuida[i] ?? numerosDeQuemCuida[0]);
           if (!jid) throw new Error('o número não tem WhatsApp');
           const enviar = () =>
             semRepetir(async () => {
@@ -1251,7 +1311,13 @@ async function laco(): Promise<void> {
     const comEle = m.mencionaORobo || chamouPeloApelido(m.texto, apelidosQueChamam) !== null || (m.respondeAoRobo && citacaoPedeResposta(m.texto, m.citou));
     grupoRecente.ouviu({ id: m.id, quem: apelidosDoEnv(process.env).find((a) => m.remetenteTelefone && ehAdmin(m.remetenteTelefone, [a.telefone]))?.nome ?? m.remetenteNome, texto: m.texto, quando: m.quando, comEle }, new Date());
   };
-  const aoReceber = (recebida: MensagemRecebida) => {
+  /** Quem é quem, pelo número: com apelido (`ROBO_APELIDOS`), o nome do site vale no lugar do nome do WhatsApp. */
+  const comNome = (m: MensagemRecebida): MensagemRecebida => {
+    const nome = m.remetenteTelefone ? apelidos.find((a) => ehAdmin(m.remetenteTelefone!, [a.telefone]))?.nome : undefined;
+    return nome ? { ...m, remetenteNome: nome } : m;
+  };
+  const aoReceber = (crua: MensagemRecebida) => {
+    const recebida = comNome(crua);
     const m = recebida;
     ouviuNoGrupo(m);
     // O ouvido do caderno: tudo o que o grupo escreve, com ou sem marcação. O robô só guarda; não responde por isso.
@@ -1283,7 +1349,7 @@ async function laco(): Promise<void> {
       for (let vez = seguradas.proximas(new Date()); vez.length; vez = seguradas.proximas(new Date())) {
         for (const m of vez) atender(m);
         // Até a fila terminar esta, e mais um respiro.
-        await emFila(async () => {});
+        await fila.vazia();
         if (seguradas.tem) await new Promise((ok) => setTimeout(ok, 15_000 + Math.round(Math.random() * 15_000)));
       }
     } finally {
@@ -1291,8 +1357,41 @@ async function laco(): Promise<void> {
     }
     agendarSoltura();
   };
+  let ordemNaOrg: Promise<void> = Promise.resolve();
+  let nomesDoSite = { quando: 0, nomes: [] as string[] };
+  const ditosDaOrg = new Set<string>();
+  const logDaOrg = (linha: string) => {
+    if (ditosDaOrg.has(linha)) return;
+    ditosDaOrg.add(linha);
+    log(`grupo de organização: ${linha}`);
+  };
+  /** Uma mensagem do grupo de organização: de quem está lá (com telefone), e só se for com o robô. */
+  const atenderNaOrg = async (recebida: MensagemRecebida) => {
+    if (!recebida.remetenteTelefone) return logDaOrg('mensagem de quem o WhatsApp não mostrou o telefone: ignorada');
+    if (!ehAdmin(recebida.remetenteTelefone, admins)) logDaOrg('alguém fora de ROBO_ADMINS falou: vale como organizador só neste grupo');
+    if (Date.now() - nomesDoSite.quando > 10 * 60_000) nomesDoSite = { quando: Date.now(), nomes: (await listarJogadores(db, { incluirInativos: false }).catch(() => [])).map((j) => j.nome) };
+    const m: MensagemRecebida = { ...recebida, privado: true, org: true };
+    const pedido = m.texto.trim() || m.mencionaORobo ? pedidoNaOrg(m, { apelidos: apelidosQueChamam, pergunta: conversaDaOrg.aberta(m.quando), nomes: nomesDoSite.nomes }) : null;
+    const comPedido = pedido === null ? null : { ...m, texto: pedido, midia: undefined };
+    // Comprovante: como o encaminhado no privado, sem legenda ou com o nome de quem pagou.
+    if (m.midia && legendaEhNome(m.texto)) {
+      void emFila(() => talvezComprovante(m))
+        .then((era) => {
+          if (!era && comPedido?.texto.trim()) pedidosDoPrivado.receber(comPedido);
+        })
+        .catch((err) => log(`comprovante: ${(err as Error).message}`));
+      return;
+    }
+    if (comPedido) pedidosDoPrivado.receber(comPedido);
+    else conversaDaOrg.ouviu(m.texto);
+  };
   const atender = (recebida: MensagemRecebida) => {
     let m = recebida;
+    if (!m.privado && org.id && m.grupoId === org.id) {
+      // Uma depois da outra, para a ordem da conversa não mudar.
+      ordemNaOrg = ordemNaOrg.then(() => atenderNaOrg(m)).catch((err) => log(`grupo de organização: ${(err as Error).message}`));
+      return;
+    }
     // Chamado pelo apelido no grupo da pelada ("Bald, me confirma"): vale como marcação. Foto fica de fora: pode ser comprovante.
     if (!m.privado && !m.midia && !m.mencionaORobo && m.grupoId === grupoId) {
       const pedido = chamouPeloApelido(m.texto, apelidosQueChamam);
@@ -1324,7 +1423,7 @@ async function laco(): Promise<void> {
     // da mesma pessoa viram um pedido só. No grupo, só marcação (ou resposta ao robô), cada uma
     // sozinha; a de outro grupo vai ao `responder` só para deixar a linha "marcação ignorada" no log.
     if (m.privado) pedidosDoPrivado.receber(m);
-    else if (m.mencionaORobo || m.respondeAoRobo) void emFila(() => tratar(m));
+    else if (m.mencionaORobo || m.respondeAoRobo) void fila.naConversa(m.grupoId, (fora) => tratar(m, undefined, fora)).catch((err) => log(`mensagem no grupo: ${(err as Error).message}`));
   };
 
   // Fica conectado a semana toda para responder (a Baileys reconecta sozinha nas quedas).
@@ -1338,6 +1437,7 @@ async function laco(): Promise<void> {
   conexao = conectarWhatsApp(false, 2 * 60_000, aoReceber, ouviuNoGrupo);
   const wa = await conexao;
   conectou = true;
+  await org.procurar((nome) => wa.gruposChamados(nome), grupoId);
   agendarSoltura();
   const sair = async () => {
     manterAcordado(false);
@@ -1420,6 +1520,7 @@ async function laco(): Promise<void> {
       await emFila(fazer).catch((err) => log(`${nome}: ${(err as Error).message}`));
       if (mensagensEnviadas !== antes) calma.avisou(new Date());
     };
+    await org.procurar((nome) => wa.gruposChamados(nome), grupoId, now);
     await rotina('revisão', () => conferirRevisao(now));
     // Diário das conversas: uma limpeza por dia (na partida e na virada), fica só a última semana.
     if (diaDaLimpeza !== dataDe(now)) {

@@ -40,9 +40,10 @@ export type Acao =
   | { acao: 'de_quem'; mes: string; comprovante: number };
 
 /** `grupo`: a mesma pergunta feita aos dois; quem responde primeiro vale. */
-export type Pergunta = { acao: Acao; texto: string; grupo: string | null; ate: string; /** Um próximo passo que o robô ofereceu: não segura as perguntas do mês. */ oferta?: boolean };
+export type Pergunta = { acao: Acao; texto: string; grupo: string | null; ate: string; /** Um próximo passo que o robô ofereceu: não segura as perguntas do mês. */ oferta?: boolean; /** Onde a pergunta foi feita (`Gestor.local`). */ local?: string };
 
-export type Gestor = { indice: number; nome: string };
+/** `local`: a conversa de onde fala ('' quando cada um tem a sua). Com o grupo de organização, a pergunta é uma só, e vale onde foi feita. */
+export type Gestor = { indice: number; nome: string; local?: string };
 
 export type Dependencias = {
   db: DB;
@@ -50,6 +51,8 @@ export type Dependencias = {
   gestores: number;
   /** Qual deles é o dono da pelada (quem decide se a lista sai); sem dizer, o último. */
   dono?: number;
+  /** O grupo de organização, se está valendo: o `local` dele; os avisos vão para lá, uma vez só. */
+  org?: () => string | null;
   pixChave: string | null;
   /** Manda no grupo, em mensagens curtas (lança se não saiu). */
   enviarGrupo: (partes: string[]) => Promise<void>;
@@ -165,7 +168,7 @@ export class Mensalistas {
 
   /** Quantas perguntas já fiz a cada um, e a quem a última coisa que eu disse foi uma pergunta minha. */
   private perguntas = new Map<number, number>();
-  private ultimaFoiPergunta = new Set<number>();
+  private ultimaFoiPergunta = new Map<number, string>();
 
   /** O nome que não deu para resolver no pedido de agora. */
   private duvidaDeNome: { errado: string; sugestao?: string } | null = null;
@@ -188,9 +191,22 @@ export class Mensalistas {
 
   constructor(private readonly d: Dependencias) {}
 
-  private marcarPergunta(indice: number): void {
+  private get org(): string | null {
+    return this.d.org?.() ?? null;
+  }
+
+  private marcarPergunta(indice: number, local = this.org ?? ''): void {
     this.perguntas.set(indice, (this.perguntas.get(indice) ?? 0) + 1);
-    this.ultimaFoiPergunta.add(indice);
+    this.ultimaFoiPergunta.set(indice, local);
+  }
+
+  private noAviso(): { local?: string } {
+    return this.org ? { local: this.org } : {};
+  }
+
+  /** A última coisa que eu disse nesta conversa foi uma pergunta minha. */
+  private daVez(g: Gestor): boolean {
+    return this.ultimaFoiPergunta.get(g.indice) === (g.local ?? '');
   }
 
   /** Antes de tratar uma mensagem; o número volta em `respondeu`. */
@@ -199,8 +215,8 @@ export class Mensalistas {
   }
 
   /** Respondi a esta pessoa: se não foi com uma pergunta nova, um "sim" solto já não é para a antiga. */
-  respondeu(indice: number, antes: number): void {
-    if (this.quantasPerguntas(indice) === antes) this.ultimaFoiPergunta.delete(indice);
+  respondeu(indice: number, antes: number, local = ''): void {
+    if (this.quantasPerguntas(indice) === antes && this.ultimaFoiPergunta.get(indice) === local) this.ultimaFoiPergunta.delete(indice);
   }
 
   /** O robô mandou outra coisa no privado dos organizadores (times, bateria, Pix). */
@@ -226,18 +242,18 @@ export class Mensalistas {
   private async tratarSemConduzir(texto: string, g: Gestor, now: Date, op: { temTimes?: boolean }): Promise<string[] | null> {
     const p = await this.perguntaAberta(g.indice, now);
     // Pedindo "os comandos" com todas as letras, vale mesmo depois de outro assunto.
-    if (p?.acao.acao === 'comandos' && querOsComandos(texto) && (/comandos/iu.test(texto) || (this.ultimaFoiPergunta.has(g.indice) && !op.temTimes))) {
+    if (p?.acao.acao === 'comandos' && querOsComandos(texto) && (/comandos/iu.test(texto) || (this.daVez(g) && !op.temTimes))) {
       return this.responder(p, { tipo: 'sim' }, g, now);
     }
     // "Não quero mexer nisso agora": larga o assunto, sem insistir.
-    if (p && this.ultimaFoiPergunta.has(g.indice) && ['valor', 'prazo', 'abrir', 'completar'].includes(p.acao.acao) && !p.grupo && agoraNao(texto)) {
+    if (p && this.daVez(g) && ['valor', 'prazo', 'abrir', 'completar'].includes(p.acao.acao) && !p.grupo && agoraNao(texto)) {
       await M.apagarPergunta(this.d.db, String(g.indice));
       return ['Beleza, sem pressa', p.acao.acao === 'completar' ? 'Quando quiser é só falar' : 'Quando quiser abrir é só falar *abre a mensalidade*'];
     }
     // Vendo o que vai ao grupo: mostra o texto, ou acrescenta uma frase.
-    if (p && VAO_AO_GRUPO.has(p.acao.acao) && this.ultimaFoiPergunta.has(g.indice) && !op.temTimes) {
+    if (p && VAO_AO_GRUPO.has(p.acao.acao) && this.daVez(g) && !op.temTimes) {
       if (querVer(texto)) {
-        this.marcarPergunta(g.indice);
+        this.marcarPergunta(g.indice, g.local ?? '');
         return [...(await this.textoDoGrupo(p.acao, now)), 'Envio assim?'];
       }
       const mais = lerAcrescimo(texto);
@@ -247,7 +263,7 @@ export class Mensalistas {
       }
     }
     // Mudou o valor na hora de confirmar ("n, deixa 44"): vale o novo, e a pergunta volta com ele.
-    if (p?.acao.acao === 'abrir' && this.ultimaFoiPergunta.has(g.indice)) {
+    if (p?.acao.acao === 'abrir' && this.daVez(g)) {
       const v = valorSolto(texto);
       if (v && lerValor(v) !== null) {
         const a = p.acao;
@@ -256,14 +272,14 @@ export class Mensalistas {
       }
     }
     // Um "sim" para uma pergunta que pede um dado: repete o que falta, em vez de virar outro assunto.
-    if (p && (p.acao.acao === 'valor' || p.acao.acao === 'completar') && this.ultimaFoiPergunta.has(g.indice) && !op.temTimes && lerResposta(texto)?.tipo === 'sim' && !(p.acao.acao === 'completar' && p.acao.sugestao)) {
-      this.marcarPergunta(g.indice);
+    if (p && (p.acao.acao === 'valor' || p.acao.acao === 'completar') && this.daVez(g) && !op.temTimes && lerResposta(texto)?.tipo === 'sim' && !(p.acao.acao === 'completar' && p.acao.sugestao)) {
+      this.marcarPergunta(g.indice, g.local ?? '');
       const vezes = (this.semValor.get(g.indice) ?? 0) + 1;
       this.semValor.set(g.indice, vezes);
       if (p.acao.acao !== 'valor') return [p.texto];
       return [vezes % 2 ? `Só falta o valor: quanto fica a mensalidade de ${mesCurto(p.acao.mes)}?` : 'Me manda só o número, tipo 44'];
     }
-    if (p?.acao.acao === 'completar' && this.ultimaFoiPergunta.has(g.indice)) {
+    if (p?.acao.acao === 'completar' && this.daVez(g)) {
       const novo = await this.completar(p.acao, texto, now);
       if (novo) {
         await M.apagarPergunta(this.d.db, String(g.indice));
@@ -275,7 +291,7 @@ export class Mensalistas {
       }
     }
     if (p?.acao.acao === 'valor') {
-      const daVez = this.ultimaFoiPergunta.has(g.indice);
+      const daVez = this.daVez(g);
       const v = lerValor(valorSolto(texto) ?? texto);
       if (daVez && v !== null) return this.executarSemConduzir({ tipo: 'valor', valor: String(v / 100).replace('.', ',') }, g, now);
       if (daVez && lerResposta(texto)?.tipo === 'nao') {
@@ -284,7 +300,7 @@ export class Mensalistas {
       }
     }
     if (p?.acao.acao === 'prazo') {
-      const daVez = this.ultimaFoiPergunta.has(g.indice);
+      const daVez = this.daVez(g);
       const t = normalizarNome(texto).replace(/[.!]+$/u, '').trim();
       const r = lerResposta(texto);
       const quando = lerPrazo(texto, now) ?? (daVez && (r?.tipo === 'sim' || /^(?:essa|isso|quarta mesmo)/u.test(t)) ? vencimentoDe(p.acao.mes, now) : null);
@@ -294,11 +310,15 @@ export class Mensalistas {
     if (p?.acao.acao === 'lista') {
       const r = lerRespostaDaLista(texto);
       const daLista = /lista/iu.test(texto);
-      if (r && (this.ultimaFoiPergunta.has(g.indice) || daLista) && !(op.temTimes && !daLista) && !interpretarMensalistas(texto)) return this.decidirLista(p.acao.mes, p.acao.quarta, r, g, now);
-      if (!r && this.ultimaFoiPergunta.has(g.indice) && lerResposta(texto)?.tipo === 'sim') {
-        this.marcarPergunta(g.indice);
+      if (r && (this.daVez(g) || daLista) && !(op.temTimes && !daLista) && !interpretarMensalistas(texto)) return this.decidirLista(p.acao.mes, p.acao.quarta, r, g, now);
+      if (!r && this.daVez(g) && lerResposta(texto)?.tipo === 'sim') {
+        this.marcarPergunta(g.indice, g.local ?? '');
         return ['Sim pra qual? Solto a lista *agora* ou *espero*?'];
       }
+    }
+    // Um "sim" solto em outra conversa, com uma pergunta que pede um dado: diz qual é e onde está.
+    if (p && ESPERAM_DADO.has(p.acao.acao) && (p.local ?? '') !== (g.local ?? '') && /^(?:sim|nao|s|n|pode|ok|certo)$/u.test(normalizarNome(texto).replace(/[.!]+$/u, '').trim())) {
+      return [p.local === this.org && this.org ? 'Tenho uma pergunta aberta lá no grupo' : 'Tenho uma pergunta aberta no privado', p.texto];
     }
     const explicadoHa = now.getTime() - (this.explicou.get(g.indice) ?? 0);
     if (explicadoHa < 30 * 60_000 && naoEntendeu(texto) && !interpretarMensalistas(texto)) {
@@ -308,7 +328,7 @@ export class Mensalistas {
     if (p && !ESPERAM_DADO.has(p.acao.acao)) {
       const t = normalizarNome(texto).replace(/[.!]+$/u, '').trim();
       const explicito = /^(?:sim|nao) mensalidade$/.test(t);
-      const daVez = this.ultimaFoiPergunta.has(g.indice);
+      const daVez = this.daVez(g);
       if (p.acao.acao === 'de_quem') {
         const quem = lerDeQuem(texto);
         const m = await M.lerMes(this.d.db, p.acao.mes);
@@ -325,7 +345,12 @@ export class Mensalistas {
           if (daVez || explicito) return this.responder(p, r, g, now);
           // Já falamos de outra coisa: "show" pode ser só um agradecimento; um "sim" merece confirmar do que se trata.
           if (t === 'sim' || t === 'nao' || r.tipo === 'sim_menos' || r.tipo === 'sim_so') {
-            this.marcarPergunta(g.indice);
+            this.marcarPergunta(g.indice, g.local ?? '');
+            // Perguntei em outra conversa: passa a valer aqui, mas só depois de a pessoa ver do que se trata.
+            if ((p.local ?? '') !== (g.local ?? '')) {
+              await M.guardarPergunta(this.d.db, String(g.indice), JSON.stringify({ ...p, local: g.local ?? '' } satisfies Pergunta), now);
+              return [p.local === this.org && this.org ? 'Tenho uma pergunta aberta lá no grupo' : 'Tenho uma pergunta aberta no privado', `${p.acao.acao === 'lembrar' ? await this.frase(p.acao, now) : p.texto}`, 'É sobre isso?'];
+            }
             return [`É sobre isso? ${p.acao.acao === 'lembrar' ? await this.frase(p.acao, now) : p.texto}`, 'Responde *sim mensalidade* ou *não mensalidade*'];
           }
         }
@@ -349,15 +374,21 @@ export class Mensalistas {
   }
 
   /** Alguém do grupo quer sair dos mensalistas: quem cuida confirma; a presença na pelada é outra conversa. */
-  async querSairPeloNome(nome: string, presenca: 'joga' | 'nao_joga' | null, now: Date): Promise<string> {
+  async querSairPeloNome(nome: string, presenca: 'joga' | 'nao_joga' | null, now: Date, pedidoPor: string | null = null): Promise<string> {
     const mes = mesDaVez(now);
     const r = this.resolver([nome], await M.nomesDosMensalistas(this.d.db, mes));
-    if (typeof r === 'string') return 'Tu não tá na lista de mensalistas desse mês';
+    if (typeof r === 'string') return pedidoPor ? `Não achei ${nome} nos mensalistas desse mês` : 'Tu não tá na lista de mensalistas desse mês';
     const p = r[0];
     const joga = presenca === 'joga' ? ' e vai jogar quarta como diarista' : presenca === 'nao_joga' ? ' e também não joga quarta' : '';
-    const partes = [`${p.nome} disse no grupo que quer sair dos mensalistas de ${mesCurto(mes)}${joga}`];
+    // Já perguntei dessa pessoa e ninguém respondeu ainda: não repete.
+    for (let i = 0; i < this.d.gestores; i++) {
+      const q = await this.perguntaAberta(i, now);
+      if (q?.acao.acao === 'tirar' && q.acao.pessoas.some((x) => x.jogadorId === p.jogadorId)) return pedidoPor ? 'Já perguntei isso pro pessoal, tô esperando' : `Já falei com o pessoal da mensalidade, ${p.nome}, tô esperando responderem`;
+    }
+    const partes = [pedidoPor ? `${pedidoPor} pediu no grupo pra tirar ${p.nome} dos mensalistas de ${mesCurto(mes)}${joga}` : `${p.nome} disse no grupo que quer sair dos mensalistas de ${mesCurto(mes)}${joga}`];
     const ok = await this.perguntarATodos({ acao: 'tirar', mes, pessoas: [p], porNaoPagar: false, ...(presenca ? { presenca } : {}) }, [...partes, 'Posso tirar?'], `tirar ${p.nome} dos mensalistas${joga}`, now, 20).catch(() => false);
     if (!ok) await this.recado([...partes, `Se for isso, manda *tira ${p.nome} dos mensalistas*`], now);
+    if (pedidoPor) return 'Beleza, perguntei pro pessoal da organização';
     return presenca === 'joga' ? `Beleza ${p.nome}, vou falar com o pessoal da mensalidade, e na quarta tu segue na lista` : `Beleza ${p.nome}, vou falar com o pessoal da mensalidade`;
   }
 
@@ -384,7 +415,7 @@ export class Mensalistas {
     if (resposta === 'nao') return this.responder(p, { tipo: 'nao' }, g, now);
     if (op.exceto?.length && op.somente?.length) return [TEXTO_PERGUNTE_DE_NOVO];
     const r: RespostaLida = op.somente?.length ? { tipo: 'sim_so', nomes: op.somente } : op.exceto?.length ? { tipo: 'sim_menos', nomes: op.exceto } : { tipo: 'sim' };
-    if (r.tipo === 'sim' && !this.ultimaFoiPergunta.has(g.indice)) return this.confirmar(p.acao, g, now, p.acao.acao === 'lembrar' ? await this.frase(p.acao, now) : p.texto, p.grupo);
+    if (r.tipo === 'sim' && !this.daVez(g)) return this.confirmar(p.acao, g, now, p.acao.acao === 'lembrar' ? await this.frase(p.acao, now) : p.texto, p.grupo);
     return this.responder(p, r, g, now);
   }
 
@@ -444,8 +475,8 @@ export class Mensalistas {
       const falta = nome ? ('nome' as const) : (this.faltou as 'divida' | 'mes' | 'ate' | null);
       if (falta) {
         const a: Acao = { acao: 'completar', pedido, falta, ...(nome ? { errado: nome.errado, ...(nome.sugestao ? { sugestao: nome.sugestao } : {}) } : {}) };
-        this.marcarPergunta(g.indice);
-        await M.guardarPergunta(this.d.db, String(g.indice), JSON.stringify({ acao: a, texto: r.join(' '), grupo: null, ate: new Date(now.getTime() + VALIDADE_COMANDO_MS).toISOString() } satisfies Pergunta), now);
+        this.marcarPergunta(g.indice, g.local ?? '');
+        await M.guardarPergunta(this.d.db, String(g.indice), JSON.stringify({ acao: a, texto: r.join(' '), grupo: null, ate: new Date(now.getTime() + VALIDADE_COMANDO_MS).toISOString(), ...(g.local ? { local: g.local } : {}) } satisfies Pergunta), now);
       }
       return r;
     } catch (e) {
@@ -488,6 +519,7 @@ export class Mensalistas {
         const v = lerValor(pedido.valor);
         if (v === null) return this.confirmar({ acao: 'valor', mes, fora: [], abrir: !aberto }, g, now, 'Não peguei o valor. Quanto é a mensalidade?');
         await M.definirValor(db, v, now);
+        if (this.org && g.local !== this.org) this.contarNaOrg([`${g.nome} botou a mensalidade de ${mesCurto(mes)} por ${reais(v)}`]);
         const esperava = await this.perguntaAberta(g.indice, now);
         if (esperava?.acao.acao === 'valor') {
           const e = esperava.acao;
@@ -785,8 +817,8 @@ export class Mensalistas {
       }
     }
     this.perguntadaEm.set(g.indice, now.getTime());
-    this.marcarPergunta(g.indice);
-    const p: Pergunta = { acao, texto, grupo, ate: new Date(now.getTime() + VALIDADE_COMANDO_MS).toISOString(), ...(oferta ? { oferta } : {}) };
+    this.marcarPergunta(g.indice, g.local ?? '');
+    const p: Pergunta = { acao, texto, grupo, ate: new Date(now.getTime() + VALIDADE_COMANDO_MS).toISOString(), ...(oferta ? { oferta } : {}), ...(g.local ? { local: g.local } : {}) };
     await M.guardarPergunta(this.d.db, String(g.indice), JSON.stringify(p), now);
     if (acao.acao === 'prazo' || acao.acao === 'valor' || /\?\s*$/u.test(texto)) return [texto];
     return [texto, this.variante(['Confirma?', 'Posso fazer?', 'Pode ser?'])];
@@ -862,7 +894,7 @@ export class Mensalistas {
     if (r.tipo === 'sim_menos' || r.tipo === 'sim_so') {
       const outra = await this.comEssas(acao, r.nomes, r.tipo === 'sim_so', now);
       if (typeof outra === 'string') {
-        this.marcarPergunta(g.indice);
+        this.marcarPergunta(g.indice, g.local ?? '');
         return [outra];
       }
       acao = outra;
@@ -1141,6 +1173,11 @@ export class Mensalistas {
 
   /** O outro organizador fica sabendo; o que não sai agora fica guardado para a rotina. */
   private async contarAoOutro(g: Gestor, partes: string[]): Promise<void> {
+    // No grupo de organização todo mundo já viu a resposta; feito no privado, conta lá.
+    if (this.org) {
+      if (g.local !== this.org) this.contarNaOrg(partes);
+      return;
+    }
     for (let i = 0; i < this.d.gestores; i++) {
       if (i === g.indice) continue;
       // Sem esperar: cada envio "digita" por segundos e seguraria a resposta de quem pediu.
@@ -1150,6 +1187,14 @@ export class Mensalistas {
         await M.guardarRecado(this.d.db, String(i), partes, new Date()).catch(() => {});
       });
     }
+  }
+
+  private contarNaOrg(partes: string[]): void {
+    if (this.ultimaFoiPergunta.get(0) === this.org) this.ultimaFoiPergunta.delete(0);
+    void this.d.enviarGestor(0, partes, { esperar: true }).catch(async (e) => {
+      this.d.log(`mensalistas: aviso ao grupo de organização fica para depois: ${(e as Error).message}`);
+      await M.guardarRecado(this.d.db, '0', partes, new Date()).catch(() => {});
+    });
   }
 
   private async tentarGrupo(partes: string[]): Promise<boolean> {
@@ -1193,7 +1238,7 @@ export class Mensalistas {
       if (outra && !outra.oferta && !['comandos', 'lista', 'completar'].includes(outra.acao.acao)) return false;
     }
     const grupo = `${acao.acao}:${now.getTime()}`;
-    const p: Pergunta = { acao, texto, grupo, ate: new Date(now.getTime() + horas * 3_600_000).toISOString() };
+    const p: Pergunta = { acao, texto, grupo, ate: new Date(now.getTime() + horas * 3_600_000).toISOString(), ...this.noAviso() };
     let saiu = false;
     for (let i = 0; i < this.d.gestores; i++) {
       try {
@@ -1267,7 +1312,7 @@ export class Mensalistas {
     // Uma pergunta que ficou para trás volta, em vez de sumir.
     const aberta = await this.perguntaAberta(g.indice, now);
     if (aberta && aberta.acao.acao !== 'comandos' && !aberta.oferta) {
-      this.marcarPergunta(g.indice);
+      this.marcarPergunta(g.indice, g.local ?? '');
       return [...partes, this.retomada(aberta)];
     }
     const mes = mesDaVez(now);
@@ -1340,8 +1385,9 @@ export class Mensalistas {
   }
 
   /** Depois de responder outro assunto no privado: a pergunta em aberto volta, uma vez só. */
-  async retomar(indice: number, now: Date): Promise<string | null> {
+  async retomar(indice: number, now: Date, local = ''): Promise<string | null> {
     const p = await this.perguntaAberta(indice, now);
+    if (p && (p.local ?? '') !== local) return null;
     if (!p || p.oferta || p.acao.acao === 'comandos') return null;
     const chave = `${p.acao.acao}:${p.ate}`;
     if (this.retomadas.get(indice) === chave) return null;
@@ -1350,8 +1396,8 @@ export class Mensalistas {
   }
 
   /** A retomada saiu: um "sim" agora é para ela. */
-  retomou(indice: number): void {
-    this.marcarPergunta(indice);
+  retomou(indice: number, local = ''): void {
+    this.marcarPergunta(indice, local);
   }
 
   // ---- Antes de ir ao grupo ----
@@ -1442,7 +1488,7 @@ export class Mensalistas {
       this.d.log(`mensalistas: a prévia fica com quem pediu: ${(e as Error).message}`);
       return this.confirmar(vista, g, now, frase);
     }
-    const p: Pergunta = { acao: vista, texto: frase, grupo: null, ate: new Date(now.getTime() + 20 * 3_600_000).toISOString() };
+    const p: Pergunta = { acao: vista, texto: frase, grupo: null, ate: new Date(now.getTime() + 20 * 3_600_000).toISOString(), ...this.noAviso() };
     await M.guardarPergunta(this.d.db, String(dono), JSON.stringify(p), now);
     this.marcarPergunta(dono);
     return ['Mandei pra quem manda na pelada dar o ok, e assim que responder eu envio no grupo'];
@@ -1487,7 +1533,7 @@ export class Mensalistas {
     const outra = await this.perguntaAberta(g.indice, now);
     if (outra && !['comandos', 'lista', 'abrir', 'valor', 'completar'].includes(outra.acao.acao)) return [...antes, 'Quando quiser abrir, manda *abre a mensalidade*'];
     if (outra?.acao.acao === 'abrir') {
-      this.marcarPergunta(g.indice);
+      this.marcarPergunta(g.indice, g.local ?? '');
       return [...antes, 'Posso abrir?'];
     }
     if (!(await M.lerConfig(this.d.db))) return [...antes, ...(await this.confirmar({ acao: 'valor', mes, fora: [], abrir: true }, g, now, 'Pra abrir só falta o valor. Quanto é a mensalidade?'))];
@@ -1514,7 +1560,7 @@ export class Mensalistas {
     const prazo: Acao = { acao: 'prazo', mes: a.mes, fora: a.fora, quem: g.nome };
     if (g.indice === dono) return this.confirmar(prazo, g, now);
     const texto = await this.frase(prazo, now);
-    const p: Pergunta = { acao: prazo, texto, grupo: null, ate: new Date(now.getTime() + 20 * 3_600_000).toISOString() };
+    const p: Pergunta = { acao: prazo, texto, grupo: null, ate: new Date(now.getTime() + 20 * 3_600_000).toISOString(), ...this.noAviso() };
     try {
       await this.d.enviarGestor(dono, [`${g.nome} quer abrir a mensalidade de ${mesCurto(a.mes)}`, texto]);
     } catch (e) {
@@ -1598,7 +1644,7 @@ export class Mensalistas {
       if (await this.perguntaAberta(i, now).then((o) => o && o.acao.acao !== 'comandos' && o.acao.acao !== 'lista')) continue;
       try {
         await this.d.enviarGestor(i, partes);
-        const p: Pergunta = { acao: { acao: 'lista', mes, quarta }, texto: 'soltar a lista de quarta no grupo agora ou esperar acertar os mensalistas', grupo: null, ate: new Date(now.getTime() + 20 * 3_600_000).toISOString() };
+        const p: Pergunta = { acao: { acao: 'lista', mes, quarta }, texto: 'soltar a lista de quarta no grupo agora ou esperar acertar os mensalistas', grupo: null, ate: new Date(now.getTime() + 20 * 3_600_000).toISOString(), ...this.noAviso() };
         await M.guardarPergunta(this.d.db, String(i), JSON.stringify(p), now);
         this.marcarPergunta(i);
         saiu = true;

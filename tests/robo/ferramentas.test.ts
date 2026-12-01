@@ -92,7 +92,7 @@ describe('ferramentasDeLeitura', () => {
       data: '2026-11-11',
       ehHoje: true,
       times: [],
-      aviso: 'Os times de hoje ainda não foram definidos.',
+      aviso: 'Os times de hoje saem quando os organizadores mandarem; não diga se já houve sorteio.',
     });
   });
 });
