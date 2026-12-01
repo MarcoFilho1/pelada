@@ -12,7 +12,7 @@ import { dataDe, diaMes } from '@/domain/tempo';
 import { apagarRecado, gravarRecado, lerRecado, tirarRecado } from '@/server/ponte-do-robo';
 
 export type Problema = { vi: string; corrigi: string };
-export type ResultadoDaRevisao = { quando: string; status: 'nada' | 'pr' | 'falhou'; pr?: number; url?: string; problemas?: Problema[]; motivo?: string };
+export type ResultadoDaRevisao = { quando: string; status: 'nada' | 'pr' | 'falhou' | 'resumo'; vezes?: number; achou?: number; noAr?: number; pr?: number; url?: string; problemas?: Problema[]; motivo?: string };
 export type ResultadoDoMerge = { quando: string; status: 'ok' | 'falhou'; pr: number; motivo?: string };
 
 const HORA_MS = 3_600_000;
@@ -43,11 +43,22 @@ export function diaDaRevisao(quando: string, now: Date): string {
   return diaMes(dia);
 }
 
+/** O resumo do dia: "Hoje olhei as conversas 6 vezes, achei 2 coisas, 1 já tá no ar". */
+function textoDoResumoDaRevisao(r: ResultadoDaRevisao): string {
+  const { vezes = 0, achou = 0, noAr = 0 } = r;
+  if (!vezes) return 'Hoje não teve conversa nova pra eu olhar';
+  const olhei = `Hoje olhei as conversas ${vezes} ${vezes === 1 ? 'vez' : 'vezes'}`;
+  if (!achou) return `${olhei} e não achei nada pra arrumar`;
+  const espera = achou - noAr;
+  return `${olhei}, achei ${achou} ${achou === 1 ? 'coisa' : 'coisas'}, ${[noAr ? `${noAr} já tá no ar` : '', espera > 0 ? `${espera} ${espera === 1 ? 'espera' : 'esperam'} o teu *pode mergear*` : ''].filter(Boolean).join(' e ')}`;
+}
+
 /** As mensagens para o dono, uma por parte, como alguém contaria no WhatsApp. */
 export function avisoDaRevisao(r: ResultadoDaRevisao, now: Date): string[] {
   const dia = diaDaRevisao(r.quando, now);
   const de = /\d/.test(dia) ? `do dia ${dia}` : `de ${dia}`;
   if (r.status === 'nada') return [`Dei uma olhada nas conversas ${de} e não achei nada pra arrumar`];
+  if (r.status === 'resumo') return [textoDoResumoDaRevisao(r)];
   if (r.status === 'falhou') return [`Não consegui olhar as conversas ${de}`, `O motivo: ${solto(r.motivo ?? 'não sei dizer')}`];
   const problemas = r.problemas ?? [];
   const varios = problemas.length > 1;
@@ -73,6 +84,7 @@ function valido(v: unknown): v is ResultadoDaRevisao {
   if (!v || typeof v !== 'object') return false;
   const r = v as Partial<ResultadoDaRevisao>;
   if (r.status === 'nada' || r.status === 'falhou') return true;
+  if (r.status === 'resumo') return [r.vezes, r.achou, r.noAr].every((n) => Number.isInteger(n) && n! >= 0);
   return r.status === 'pr' && typeof r.pr === 'number' && Array.isArray(r.problemas) && r.problemas.every((p) => typeof p?.vi === 'string' && typeof p?.corrigi === 'string');
 }
 
