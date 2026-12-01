@@ -1,9 +1,10 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { DB } from '@/db/client';
-import { jogadores, mensalistasMes, peladas, presencas } from '@/db/schema';
+import { jogadores, mensalidades, mensalistasMes, peladas, presencas } from '@/db/schema';
 import {
   calcularLista,
   podeConfirmar,
+  temPrazo,
   travaDoJogador,
   travaParaSair,
   type EstadoLista,
@@ -27,6 +28,14 @@ export type EstadoDaSemana = EstadoLista & {
   foraDoPrazo: ItemLista[];
 };
 
+/**
+ * Quem é mensalista na lista depende de ter pago: com a cobrança do mês aberta, quem ainda não pagou vai como D
+ * (a linha no banco segue M) e volta a M no instante em que paga. Sem cobrança aberta, todo mensalista é M.
+ */
+function pelaMensalidade<P extends Presenca>({ naoPagou, ...p }: P & { naoPagou: boolean }): Presenca {
+  return naoPagou ? { ...p, tipo: 'D', mensalista: false, ...(p.tipo === 'M' ? { vagaFixa: true } : {}) } : p;
+}
+
 /** Presenças da pelada, só de jogadores ativos (quem parou de vir some das listas). */
 async function lerPresencas(db: DB | Tx, peladaId: number, travar: boolean): Promise<Presenca[]> {
   const consulta = db
@@ -38,6 +47,7 @@ async function lerPresencas(db: DB | Tx, peladaId: number, travar: boolean): Pro
       status: presencas.status,
       entrouEm: presencas.entrouEm,
       mensalista: sql<boolean>`${mensalistasMes.jogadorId} is not null`,
+      naoPagou: sql<boolean>`coalesce(${mensalidades.situacao} = 'aberta', false)`,
     })
     .from(presencas)
     .innerJoin(jogadores, eq(jogadores.id, presencas.jogadorId))
@@ -47,12 +57,13 @@ async function lerPresencas(db: DB | Tx, peladaId: number, travar: boolean): Pro
       mensalistasMes,
       and(eq(mensalistasMes.jogadorId, presencas.jogadorId), eq(mensalistasMes.mes, sql`to_char(${peladas.data}, 'YYYY-MM')`)),
     )
+    .leftJoin(mensalidades, and(eq(mensalidades.jogadorId, presencas.jogadorId), eq(mensalidades.mes, sql`to_char(${peladas.data}, 'YYYY-MM')`)))
     .where(and(eq(presencas.peladaId, peladaId), eq(jogadores.ativo, true)));
-  return travar ? consulta.for('update', { of: presencas }) : consulta;
+  return (await (travar ? consulta.for('update', { of: presencas }) : consulta)).map(pelaMensalidade);
 }
 
 function perdeuPrazo(p: Presenca, data: string, now: Date): boolean {
-  return p.tipo === 'M' && p.status === 'pendente' && now >= prazoMensalista(data);
+  return temPrazo(p) && p.status === 'pendente' && now >= prazoMensalista(data);
 }
 
 /** Está na lista ou na fila (não saiu e não perdeu o prazo). */
@@ -65,7 +76,7 @@ function montar(pelada: Pelada, ps: Presenca[], now: Date): EstadoDaSemana {
   const foraDoPrazo = ps
     .filter((p) => perdeuPrazo(p, pelada.data, now))
     .sort((a, b) => a.entrouEm.getTime() - b.entrouEm.getTime() || a.id - b.id)
-    .map((p) => ({ jogadorId: p.jogadorId, nome: p.nome, tipo: p.tipo, confirmado: false, marca: p.tipo === 'M' || p.mensalista ? ('M' as const) : ('D' as const) }));
+    .map((p) => ({ jogadorId: p.jogadorId, nome: p.nome, tipo: p.tipo, confirmado: false, marca: p.tipo === 'M' || p.mensalista ? ('M' as const) : ('D' as const), ...(p.vagaFixa ? { vagaFixa: true } : {}) }));
   return { ...estado, peladaId: pelada.id, data: pelada.data, estadoManual: pelada.estadoManual, foraDoPrazo };
 }
 
@@ -78,13 +89,15 @@ async function previaDasPresencas(db: DB, data: string): Promise<Presenca[]> {
   const { ids } = await previaMensalistasDoMes(db, mesDaQuarta(data));
   if (!ids.length) return [];
   const linhas = await db
-    .select({ id: jogadores.id, nome: jogadores.nome })
+    .select({ id: jogadores.id, nome: jogadores.nome, naoPagou: sql<boolean>`coalesce(${mensalidades.situacao} = 'aberta', false)` })
     .from(jogadores)
+    .leftJoin(mensalidades, and(eq(mensalidades.jogadorId, jogadores.id), eq(mensalidades.mes, mesDaQuarta(data))))
     .where(and(inArray(jogadores.id, ids), eq(jogadores.ativo, true)));
   const entrouEm = aberturaLista(data);
   return linhas
     .sort((a, b) => normalizarNome(a.nome).localeCompare(normalizarNome(b.nome), 'pt-BR'))
-    .map((j, i, todas) => ({ id: i - todas.length, jogadorId: j.id, nome: j.nome, tipo: 'M' as const, status: 'pendente' as const, entrouEm }));
+    .map((j, i, todas) => ({ id: i - todas.length, jogadorId: j.id, nome: j.nome, tipo: 'M' as const, status: 'pendente' as const, entrouEm, naoPagou: j.naoPagou }))
+    .map(pelaMensalidade);
 }
 
 /**
@@ -237,7 +250,12 @@ export async function adminAdicionar(db: DB, peladaId: number, jogadorId: number
         .select({ id: mensalistasMes.jogadorId })
         .from(mensalistasMes)
         .where(and(eq(mensalistasMes.mes, mesDaQuarta(pelada.data)), eq(mensalistasMes.jogadorId, jogadorId)));
-      if (mensalista && cabeComoM(pelada, ps, estado, jogadorId, now)) tipo = 'M';
+      const [devendo] = await tx
+        .select({ id: mensalidades.id })
+        .from(mensalidades)
+        .where(and(eq(mensalidades.mes, mesDaQuarta(pelada.data)), eq(mensalidades.jogadorId, jogadorId), eq(mensalidades.situacao, 'aberta')));
+      // Quem ainda não pagou entra como diarista, no fim da ordem de chegada.
+      if (mensalista && !devendo && cabeComoM(pelada, ps, estado, jogadorId, now)) tipo = 'M';
     }
     await porNaLista(tx, peladaId, jogadorId, tipo, now);
   });

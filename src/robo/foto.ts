@@ -1,4 +1,4 @@
-import type { ItemLista } from '@/domain/lista';
+import { temPrazo, type ItemLista } from '@/domain/lista';
 import type { EstadoDaSemana } from '@/server/presencas';
 
 export type Onde = 'confirmado' | 'pendente' | 'fila' | 'prazo';
@@ -24,7 +24,7 @@ export type Mudancas = {
 export function fotografar(estado: EstadoDaSemana): FotoDaLista {
   const jogadores: FotoDaLista['jogadores'] = {};
   const por = (itens: ItemLista[], onde: (i: ItemLista) => Onde) => {
-    for (const i of itens) jogadores[i.jogadorId] = { nome: i.nome, onde: onde(i), tipo: i.tipo };
+    for (const i of itens) jogadores[i.jogadorId] = { nome: i.nome, onde: onde(i), tipo: temPrazo(i) ? 'M' : 'D' };
   };
   por(estado.foraDoPrazo, () => 'prazo');
   por(estado.fila, () => 'fila');
