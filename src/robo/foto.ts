@@ -97,20 +97,20 @@ export function juntarNomes(nomes: string[]): string {
   return `${nomes.slice(0, -1).join(', ')} e ${nomes[nomes.length - 1]}`;
 }
 
-/** Uma linha por tipo que aconteceu, na ordem do desenho. */
+/** O que mudou, numa frase; quem subiu ou foi para a fila e a lista fechada ou reaberta vêm em linhas próprias. */
 export function linhasDoCabecalho(m: Mudancas): string[] {
-  const linhas: string[] = [];
-  const add = (rotulo: string, nomes: string[]) => {
-    if (nomes.length) linhas.push(`${rotulo}: ${juntarNomes(nomes)}.`);
-  };
-  add('✅ Confirmaram', m.confirmaram);
-  add('👋 Saíram', m.sairam);
-  add('➕ Entraram na lista', m.entraramNaLista);
-  add('⬆️ Subiram da fila', m.subiramDaFila);
-  add('⬇️ Foram para a fila', m.foramParaFila);
-  add('📝 Entraram na fila', m.entraramNaFila);
-  add('⌛ Perderam o prazo', m.perderamPrazo);
-  if (m.manual === 'fechou') linhas.push('🔒 Um organizador fechou a lista.');
-  if (m.manual === 'reabriu') linhas.push('🔓 Um organizador reabriu a lista.');
+  const pedaco = (nomes: string[], um: string, varios: string) => (nomes.length ? [`${juntarNomes(nomes)} ${nomes.length === 1 ? um : varios}`] : []);
+  const frase = juntarNomes([
+    ...pedaco(m.confirmaram, 'confirmou', 'confirmaram'),
+    ...pedaco(m.sairam, 'saiu', 'saíram'),
+    ...pedaco(m.entraramNaLista, 'entrou', 'entraram'),
+    ...pedaco(m.entraramNaFila, 'tá na fila', 'tão na fila'),
+    ...pedaco(m.perderamPrazo, 'perdeu o prazo', 'perderam o prazo'),
+  ]);
+  const linhas = frase ? [frase] : [];
+  if (m.subiramDaFila.length) linhas.push(`Abriu vaga e ${juntarNomes(m.subiramDaFila)} ${m.subiramDaFila.length === 1 ? 'subiu' : 'subiram'} da fila`);
+  if (m.foramParaFila.length) linhas.push(`${juntarNomes(m.foramParaFila)} ${m.foramParaFila.length === 1 ? 'foi' : 'foram'} pra fila`);
+  if (m.manual === 'fechou') linhas.push('A lista foi fechada');
+  if (m.manual === 'reabriu') linhas.push('A lista abriu de novo');
   return linhas;
 }

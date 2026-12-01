@@ -61,7 +61,7 @@ describe('avisoDaBateria', () => {
     expect(avisoDaBateria({ nivel: 16, carregando: false }, 15)).toEqual({ avisado: 15, texto: null });
   });
   it('o texto diz o nível e o que fazer; abaixo de 5% pede agora', () => {
-    expect(avisoDaBateria({ nivel: 20, carregando: false }, null).texto).toBe('🔋 Bateria do celular do robô em 20%. Ponha para carregar: se o aparelho desligar, o robô para.');
+    expect(avisoDaBateria({ nivel: 20, carregando: false }, null).texto).toBe('Meu celular tá com 20%, põe pra carregar senão eu apago');
     expect(avisoDaBateria({ nivel: 3, carregando: false }, 5).texto).toContain('agora');
   });
 });

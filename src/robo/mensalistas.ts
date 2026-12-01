@@ -146,8 +146,8 @@ export function partesDasNovidades(linhas: string[]): string[] {
   return cabe.length ? ['Me atualizei, te conto o que mudou', ...cabe] : [];
 }
 
-export const TEXTO_SO_GESTOR = '🔐 Só quem cuida dos mensalistas mexe nisso.';
-export const TEXTO_PERGUNTE_DE_NOVO = '🤔 Não entendi se é sim ou não. Responde *sim* ou *não*?';
+export const TEXTO_SO_GESTOR = 'Isso é com quem cuida dos mensalistas';
+export const TEXTO_PERGUNTE_DE_NOVO = 'Não peguei, é sim ou não?';
 
 /** Pedidos que podem vir juntos na mesma mensagem. */
 const JUNTAVEIS = new Set<Acao['acao']>(['tirar', 'botar', 'trocar', 'pagou', 'nao_pagou', 'dispensa']);
@@ -166,7 +166,7 @@ const PREVIAS = 'previas-do-grupo';
 
 const naoAchei = (texto: string, candidatos: Pessoa[]) => {
   const s = sugerirNome(texto, candidatos);
-  return s ? `🤔 Não achei "${texto}". Você quis dizer ${s.nome}?` : `🤔 Não achei "${texto}".`;
+  return s ? `Não achei "${texto}". Você quis dizer ${s.nome}?` : `Não achei "${texto}"`;
 };
 
 export type Novidades = { dia: string; linhas: string[] };
@@ -426,7 +426,7 @@ export class Mensalistas {
         return s ? naoAchei(t, candidatos) : `${naoAchei(t, candidatos)} Como é o nome da pessoa no site?`;
       }
       if ('varios' in r) this.duvidaDeNome = { errado: t };
-      if ('varios' in r) return `🤔 Tem mais de um "${t}": ${nomes(r.varios)}. Qual deles?`;
+      if ('varios' in r) return `Tem ${nomes(r.varios)}, ${r.varios.length === 2 ? 'qual dos dois' : 'qual deles'}?`;
       if (!achados.some((a) => a.jogadorId === r.jogadorId)) achados.push({ jogadorId: r.jogadorId, nome: r.nome });
     }
     return achados;
@@ -456,7 +456,7 @@ export class Mensalistas {
       }
       return r;
     } catch (e) {
-      if (e instanceof M.ErroMensalidade) return [`🤔 ${e.message}`];
+      if (e instanceof M.ErroMensalidade) return [e.message];
       throw e;
     }
   }
@@ -490,7 +490,7 @@ export class Mensalistas {
       case 'total': {
         if (!aberto) return semMes();
         const pg = soma(pagos(aberto));
-        return [`💵 Em ${mesCurto(mes)} entrou ${reais(pg)} de ${reais(pg + soma(devedores(aberto)))} (${pagos(aberto).length} ${plural(pagos(aberto).length, 'pagou', 'pagaram')})`];
+        return [`Em ${mesCurto(mes)} entrou ${reais(pg)} de ${reais(pg + soma(devedores(aberto)))}, ${pagos(aberto).length} ${plural(pagos(aberto).length, 'pagou', 'pagaram')}`];
       }
       case 'valor': {
         const v = lerValor(pedido.valor);
@@ -505,7 +505,7 @@ export class Mensalistas {
         }
         // Falta só abrir: já pergunta, em vez de deixar a pessoa adivinhar o próximo passo.
         if (!aberto && mesDeEntrada(now) === mes && (await M.listaParaAbrir(db, mes)).mensalistas.length) return [`Anotei, ${reais(v)} por mês`, ...(await this.confirmar({ acao: 'abrir', mes, fora: [] }, g, now))];
-        return [`✅ Mensalidade em ${reais(v)}${aberto ? `. ${mesCurto(mes)} já estava aberto e continua em ${reais(aberto.valorCentavos)}` : ''}`];
+        return [`Mensalidade em ${reais(v)}${aberto ? `. ${mesCurto(mes)} já estava aberto e continua em ${reais(aberto.valorCentavos)}` : ''}`];
       }
       case 'recebedor': {
         const ok = await M.definirRecebedor(db, pedido.nome.slice(0, 80), now);
@@ -578,14 +578,14 @@ export class Mensalistas {
       }
       case 'lembrar': {
         if (!aberto) return semMes();
-        if (!cobraveis(aberto, now).length) return ['🙌 Não tem ninguém para lembrar'];
+        if (!cobraveis(aberto, now).length) return ['Não tem ninguém pra lembrar'];
         return this.confirmar({ acao: 'lembrar', mes }, g, now);
       }
       case 'parar':
       case 'voltar_lembretes': {
         if (!aberto) return semMes();
         await M.pararLembretes(db, mes, pedido.tipo === 'parar');
-        return pedido.tipo === 'parar' ? [`🔕 Não lembro mais ninguém da mensalidade de ${mesCurto(mes)}`, 'Comprovante no grupo continua valendo'] : [`🔔 Voltei a lembrar da mensalidade de ${mesCurto(mes)}`];
+        return pedido.tipo === 'parar' ? [`Parei de lembrar da mensalidade de ${mesCurto(mes)}`, 'Comprovante no grupo continua valendo'] : [`Voltei a lembrar da mensalidade de ${mesCurto(mes)}`];
       }
       case 'pausar': {
         if (!aberto) return semMes();
@@ -598,13 +598,13 @@ export class Mensalistas {
         }
         await M.pausarCobranca(db, mes, r.map((p) => p.jogadorId), ate, { quem: g.nome, descricao: `pausar a cobrança de ${nomes(r)}`, now });
         this.desfazDe.add(g.indice);
-        return [`👍 Não cobro ${nomes(r)} até ${diaMes(ate)}`];
+        return [`Beleza, não cobro ${nomes(r)} até ${diaMes(ate)}`];
       }
       case 'pagou':
         return this.pedidoPagou(pedido, g, now, confirmar);
       case 'nao_pagou': {
         if (!aberto) return semMes();
-        if (pedido.mes !== undefined && Number(mes.slice(5)) !== pedido.mes) return ['🤔 Só tiro pagamento do mês atual. O do mês anterior, pelo site'];
+        if (pedido.mes !== undefined && Number(mes.slice(5)) !== pedido.mes) return ['Só tiro pagamento do mês atual, o do mês anterior é pelo site'];
         const r = this.resolver(pedido.nomes, aberto.itens);
         if (typeof r === 'string') return [r];
         const eramPagos = r.filter((p) => pagos(aberto).some((i) => i.jogadorId === p.jogadorId));
@@ -623,7 +623,7 @@ export class Mensalistas {
       case 'tirar_devedores': {
         if (!aberto) return semMes();
         const l = cobraveis(aberto, now);
-        if (!l.length) return ['🙌 Não tem ninguém devendo'];
+        if (!l.length) return ['Não tem ninguém devendo'];
         return this.confirmar({ acao: 'tirar', mes, pessoas: l.map((i) => ({ jogadorId: i.jogadorId, nome: i.nome })), porNaoPagar: true }, g, now);
       }
       case 'botar': {
@@ -635,9 +635,9 @@ export class Mensalistas {
         // Quem saiu por não pagar pode voltar no mesmo mês; novo, só no seguinte depois que o mês começou.
         const voltam = novos.filter((p) => aberto?.itens.some((i) => i.jogadorId === p.jogadorId && i.situacao === 'retirada'));
         const agora = mesDeEntrada(now) === mes || voltam.length === novos.length;
-        if (!agora && voltam.length) return ['🤔 Uns voltam agora e outros só no mês que vem. Me manda separado'];
+        if (!agora && voltam.length) return ['Uns voltam agora e outros só no mês que vem. Me manda separado'];
         const vagas = MAX_MENSALISTAS - ja.length;
-        if (agora && novos.length > vagas) return [vagas > 0 ? `🤔 Só tem ${vagas} ${plural(vagas, 'vaga', 'vagas')} de mensalista` : '🤔 Não tem vaga de mensalista'];
+        if (agora && novos.length > vagas) return [vagas > 0 ? `Só tem ${vagas} ${plural(vagas, 'vaga', 'vagas')} de mensalista` : 'Não tem vaga de mensalista agora'];
         return this.confirmar({ acao: 'botar', mes: agora ? mes : mesSeguinte(mes), pessoas: novos }, g, now);
       }
       case 'trocar': {
@@ -653,7 +653,7 @@ export class Mensalistas {
       case 'nao_quer': {
         const r = this.resolver([pedido.nome], await this.todos());
         if (typeof r === 'string') return [r];
-        return [await (pedido.tipo === 'quer' ? this.interessado(r[0], now) : M.tirarInteressado(db, r[0].jogadorId).then((ok) => (ok ? `👍 Tirei ${r[0].nome} da fila de mensalista` : `${r[0].nome} não estava na fila de mensalista`)))];
+        return [await (pedido.tipo === 'quer' ? this.interessado(r[0], now) : M.tirarInteressado(db, r[0].jogadorId).then((ok) => (ok ? `Tirei ${r[0].nome} da fila de mensalista` : `${r[0].nome} não tava na fila de mensalista`)))];
       }
       case 'interessados': {
         const l = await M.listarInteressados(db);
@@ -678,7 +678,7 @@ export class Mensalistas {
       }
       case 'desfazer': {
         const u = await M.ultimaMudanca(db, now);
-        if (!u) return ['🤔 Não tem mudança de mensalista para desfazer'];
+        if (!u) return ['Não tem mudança de mensalista pra desfazer'];
         return this.confirmar({ acao: 'desfazer', id: u.id }, g, now, `Vou desfazer: ${u.descricao} (feito por ${u.quem} em ${diaMes(dataDe(u.quando))})`);
       }
     }
@@ -688,7 +688,7 @@ export class Mensalistas {
     let meses = await this.mesesComCobranca(now);
     if (p.mes !== undefined) {
       meses = meses.filter((m) => Number(m.mes.slice(5)) === p.mes);
-      if (!meses.length) return ['🤔 Não tenho a cobrança desse mês. Só mexo no mês atual e no anterior'];
+      if (!meses.length) return ['Não tenho a cobrança desse mês, só mexo no atual e no anterior'];
     }
     if (!meses.length) return this.ofereceAbrir(mesDaVez(now), g, now, [`A mensalidade de ${mesCurto(mesDaVez(now))} ainda não foi aberta`]);
     const deve = (i: M.ItemDoMes) => ['aberta', 'retirada', 'dispensada'].includes(i.situacao);
@@ -701,7 +701,7 @@ export class Mensalistas {
         const r = this.achar(t, m.itens.filter((i) => i.situacao !== 'cancelada'));
         if (r && 'varios' in r) {
           this.duvidaDeNome = { errado: t };
-          return [`🤔 Tem mais de um "${t}": ${nomes(r.varios)}. Qual deles?`];
+          return [`Tem ${nomes(r.varios)}, ${r.varios.length === 2 ? 'qual dos dois' : 'qual deles'}?`];
         }
         if (r) achados.push({ m, i: r });
       }
@@ -723,14 +723,14 @@ export class Mensalistas {
         if (!l.pessoas.some((x) => x.jogadorId === i.jogadorId)) l.pessoas.push(i);
         porMes.set(m.mes, l);
       } else if (naDiaria) diarias.push(naDiaria.nome);
-      else if (achados.length) return [`👍 ${achados[0].i.nome} já estava com a mensalidade paga`];
+      else if (achados.length) return [`${achados[0].i.nome} já tava com a mensalidade paga`];
       else {
         const s = sugerirNome(t, meses.flatMap((m) => m.itens));
         this.duvidaDeNome = { errado: t, ...(s ? { sugestao: s.nome } : {}) };
         return s ? [naoAchei(t, meses.flatMap((m) => m.itens))] : [`Não achei ${t} nos mensalistas desse mês`, 'Como é o nome? Se for pagamento de diária, me fala também'];
       }
     }
-    if (porMes.size > 1) return ['🤔 Essas pessoas devem meses diferentes. Me manda uma de cada vez'];
+    if (porMes.size > 1) return ['Essas pessoas devem meses diferentes. Me manda uma de cada vez'];
     const saida = diarias.map((t) => this.d.marcarDiaria(t, now));
     const unico = [...porMes.values()][0];
     if (!unico) {
@@ -747,16 +747,16 @@ export class Mensalistas {
   /** Entra na fila de interessados (pelo organizador ou pelo próprio jogador, no grupo). */
   async interessado(p: Pessoa, now: Date): Promise<string> {
     const mes = mesDaVez(now);
-    if ((await M.nomesDosMensalistas(this.d.db, mes)).some((m) => m.jogadorId === p.jogadorId)) return `👍 ${p.nome} já é mensalista`;
+    if ((await M.nomesDosMensalistas(this.d.db, mes)).some((m) => m.jogadorId === p.jogadorId)) return `${p.nome} já é mensalista`;
     const novo = await M.porInteressado(this.d.db, p.jogadorId, now);
     const pos = (await M.listarInteressados(this.d.db)).findIndex((x) => x.jogadorId === p.jogadorId) + 1;
-    return novo ? `📝 ${p.nome} entrou na fila pra ser mensalista (${pos}º). Começa no próximo mês, se tiver vaga` : `👍 ${p.nome} já tá na fila pra ser mensalista (${pos}º)`;
+    return novo ? `${p.nome} é o ${pos}º da fila de mensalista, entra no próximo mês se tiver vaga` : `${p.nome} já tá na fila de mensalista, em ${pos}º`;
   }
 
   /** O jogador pediu no grupo. */
   async interessadoPeloNome(nome: string, now: Date): Promise<string> {
     const r = this.resolver([nome], await this.todos());
-    if (typeof r === 'string') return '🤔 Não sei quem você é no site. Pede pra um organizador me avisar';
+    if (typeof r === 'string') return 'Não sei quem você é no site. Pede pra um organizador me avisar';
     return this.interessado(r[0], now);
   }
 
@@ -887,7 +887,7 @@ export class Mensalistas {
     try {
       return await this.aplicar(acao, g, now);
     } catch (e) {
-      if (e instanceof M.ErroMensalidade) return [`🤔 ${e.message}`];
+      if (e instanceof M.ErroMensalidade) return [e.message];
       throw e;
     }
   }
@@ -951,7 +951,7 @@ export class Mensalistas {
             partes.push(...(await this.aplicar(x, g, now)));
           } catch (e) {
             if (!(e instanceof M.ErroMensalidade)) throw e;
-            partes.push(`🤔 ${e.message}`);
+            partes.push(e.message);
           }
         }
         return partes;
@@ -967,7 +967,7 @@ export class Mensalistas {
         const r = await M.abrirMes(db, a.mes, now, a.quem ?? g.nome, a.fora.map((p) => p.jogadorId), a.vence);
         if (r.jaAberta) return [`A mensalidade de ${mesCurto(a.mes)} já estava aberta`];
         const saiu = await this.avisarAbertura(a.mes, now);
-        return feito(`✅ Abri a mensalidade de ${mesCurto(a.mes)}`, [saiu ? 'Já avisei no grupo' : 'O aviso no grupo sai assim que der', 'A lista de presença de quarta corre junto, uma coisa não atrapalha a outra']);
+        return feito(`Abri a mensalidade de ${mesCurto(a.mes)}`, [saiu ? 'Já avisei no grupo' : 'O aviso no grupo sai assim que der', 'A lista de presença de quarta corre junto, uma coisa não atrapalha a outra']);
       }
       case 'divulgar': {
         const m = await M.lerMes(db, a.mes);
@@ -976,7 +976,7 @@ export class Mensalistas {
       }
       case 'lembrar': {
         const ok = await this.lembrarNoGrupo(a.mes, now, a.extra);
-        return ok === 'ninguem' ? ['🙌 Não tem ninguém para lembrar'] : ok ? feito('📣 Lembrei no grupo', [], 'lembrei no grupo quem falta pagar') : ['😕 Não consegui mandar no grupo agora. Entre 22h e 8h eu não começo conversa'];
+        return ok === 'ninguem' ? ['Não tem ninguém pra lembrar'] : ok ? feito('Lembrei no grupo', [], 'lembrei no grupo quem falta pagar') : ['Não consegui mandar agora, entre 22h e 8h eu não começo conversa'];
       }
       case 'aviso':
         return (await this.tentarGrupo([...a.partes, ...(a.extra ? a.extra.split('\n') : [])])) ? feito('Mandei lá no grupo', [], 'mandou um aviso no grupo') : ['Não consegui mandar no grupo agora. Entre 22h e 8h eu não começo conversa'];
@@ -990,15 +990,15 @@ export class Mensalistas {
         return feito(`Fechado, às ${a.hora}h eu lembro no grupo`, [], `confirmou o lembrete das ${a.hora}h no grupo`);
       case 'pagou': {
         await M.marcarPagas(db, a.mes, a.pessoas.map((p) => p.jogadorId), { ...op(`marcar ${nomes(a.pessoas)} como ${plural(a.pessoas.length, 'pago', 'pagos')}`), origem: 'manual' });
-        return feito(`✅ ${nomes(a.pessoas)} ${plural(a.pessoas.length, 'pagou', 'pagaram')} a mensalidade de ${mesCurto(a.mes)}`, [await this.quantoFalta(a.mes)]);
+        return feito(`Marquei, ${nomes(a.pessoas)} ${plural(a.pessoas.length, 'pagou', 'pagaram')} ${mesCurto(a.mes)}`, [await this.quantoFalta(a.mes)], `${nomes(a.pessoas)} ${plural(a.pessoas.length, 'pagou', 'pagaram')} ${mesCurto(a.mes)}`);
       }
       case 'nao_pagou': {
         await M.mudarSituacao(db, a.mes, a.pessoas.map((p) => p.jogadorId), 'aberta', op(`tirar o pagamento de ${nomes(a.pessoas)}`));
-        return feito(`↩️ ${nomes(a.pessoas)} ${plural(a.pessoas.length, 'voltou', 'voltaram')} pra quem falta pagar`);
+        return feito(`${nomes(a.pessoas)} ${plural(a.pessoas.length, 'voltou', 'voltaram')} pra quem falta pagar`);
       }
       case 'dispensa': {
         await M.mudarSituacao(db, a.mes, a.pessoas.map((p) => p.jogadorId), 'dispensada', op(`dispensar ${nomes(a.pessoas)}`));
-        return feito(`🙌 ${nomes(a.pessoas)} ${plural(a.pessoas.length, 'dispensado', 'dispensados')} em ${mesCurto(a.mes)}`);
+        return feito(`${nomes(a.pessoas)} não ${plural(a.pessoas.length, 'paga', 'pagam')} ${mesCurto(a.mes)}`);
       }
       case 'tirar':
         return this.aplicarTirar(a, op, feito, now);
@@ -1010,16 +1010,16 @@ export class Mensalistas {
           return feito(`Fechado, ${nomes(a.pessoas)} ${plural(a.pessoas.length, 'entra', 'entram')} em ${mesCurto(a.mes)}`);
         }
         await M.botarMensalistas(db, a.mes, quais, d);
-        return feito(`✅ ${nomes(a.pessoas)} ${plural(a.pessoas.length, 'entrou', 'entraram')} nos mensalistas de ${mesCurto(a.mes)}`);
+        return feito(`${nomes(a.pessoas)} ${plural(a.pessoas.length, 'é mensalista', 'são mensalistas')} em ${mesCurto(a.mes)}`);
       }
       case 'trocar': {
         const d = op(`trocar ${a.sai.nome} por ${a.entra.nome}`);
         if (mesDeEntrada(now) === a.mes) {
           await M.trocarMensalista(db, a.mes, a.sai.jogadorId, a.entra.jogadorId, d);
-          return feito(`🔁 Saiu ${a.sai.nome}, entrou ${a.entra.nome} nos mensalistas de ${mesCurto(a.mes)}`, await this.presencaDe([a.sai], a.mes, a.presenca, now));
+          return feito(`Saiu ${a.sai.nome} e entrou ${a.entra.nome} nos mensalistas de ${mesCurto(a.mes)}`, await this.presencaDe([a.sai], a.mes, a.presenca, now));
         }
         await M.trocarParaODepois(db, a.mes, a.sai.jogadorId, a.entra.jogadorId, d);
-        return feito(`🔁 Saiu ${a.sai.nome}, e ${a.entra.nome} entra em ${mesCurto(mesSeguinte(a.mes))}`);
+        return feito(`Saiu ${a.sai.nome}, e ${a.entra.nome} entra em ${mesCurto(mesSeguinte(a.mes))}`);
       }
       case 'lista':
         return [TEXTO_PERGUNTE_DE_NOVO];
@@ -1033,7 +1033,7 @@ export class Mensalistas {
         // Quem tinha saído por não pagar e voltou a ser mensalista não deve a diária daquela noite.
         const voltaram = (await M.lerMes(db, mes))?.itens.filter((i) => retirados.includes(i.jogadorId) && i.situacao !== 'retirada').map((i) => i.jogadorId) ?? [];
         if (voltaram.length) this.d.naoCobrarDiaria(primeiraQuarta(mes), voltaram);
-        return feito(`↩️ Desfeito: ${descricao}`);
+        return feito(`Desfiz: ${descricao}`);
       }
       case 'de_quem':
         return [TEXTO_PERGUNTE_DE_NOVO];
@@ -1071,7 +1071,7 @@ export class Mensalistas {
       const membros = await M.nomesDosMensalistas(db, a.mes);
       pessoas = pessoas.filter((p) => membros.some((m) => m.jogadorId === p.jogadorId));
     }
-    if (!pessoas.length) return ['🙌 Não sobrou ninguém para tirar: já pagaram ou já tinham saído'];
+    if (!pessoas.length) return ['Não sobrou ninguém pra tirar, já pagaram ou já tinham saído'];
     const ids = pessoas.map((p) => p.jogadorId);
     await M.tirarMensalistas(db, a.mes, ids, { ...op(`tirar ${nomes(pessoas)} dos mensalistas`), porNaoPagar: a.porNaoPagar });
     const extra: string[] = [];
@@ -1093,7 +1093,7 @@ export class Mensalistas {
       ]);
       if (!saiu) extra.push('O aviso no grupo não saiu agora');
     }
-    return feito(`🚪 ${nomes(pessoas)} ${plural(pessoas.length, 'saiu', 'saíram')} dos mensalistas de ${mesCurto(a.mes)}`, extra);
+    return feito(`Tirei ${nomes(pessoas)} dos mensalistas de ${mesCurto(a.mes)}`, extra, `${nomes(pessoas)} ${plural(pessoas.length, 'saiu', 'saíram')} dos mensalistas de ${mesCurto(a.mes)}`);
   }
 
   private async responderDeQuem(a: Extract<Acao, { acao: 'de_quem' }>, quem: { nome: string } | 'nenhum' | null, g: Gestor, now: Date): Promise<string[]> {
@@ -1101,7 +1101,7 @@ export class Mensalistas {
     if (quem === 'nenhum' || !quem) {
       await M.resolverDuvida(this.d.db, a.comprovante);
       await this.encerrar(p, g.indice);
-      return ['👍 Deixei esse comprovante de lado'];
+      return ['Deixei esse comprovante de lado'];
     }
     const m = await M.lerMes(this.d.db, a.mes);
     const r = this.resolver([quem.nome], m ? m.itens : []);
@@ -1113,7 +1113,7 @@ export class Mensalistas {
     try {
       return await this.aplicar({ acao: 'pagou', mes: a.mes, pessoas: r }, g, now);
     } catch (e) {
-      if (e instanceof M.ErroMensalidade) return [`🤔 ${e.message}`];
+      if (e instanceof M.ErroMensalidade) return [e.message];
       throw e;
     }
   }
@@ -1123,7 +1123,7 @@ export class Mensalistas {
   async quantoFalta(mes: string): Promise<string> {
     const m = await M.lerMes(this.d.db, mes);
     const dv = m ? devedores(m) : [];
-    return dv.length ? `${plural(dv.length, 'Falta', 'Faltam')} ${nomes(dv)}` : '🎉 Todo mundo pagou';
+    return dv.length ? `${plural(dv.length, 'Falta', 'Faltam')} ${nomes(dv)}` : 'Todo mundo pagou';
   }
 
   /** O outro organizador fica sabendo; o que não sai agora fica guardado para a rotina. */

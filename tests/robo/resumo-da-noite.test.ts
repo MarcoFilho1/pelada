@@ -87,17 +87,17 @@ describe('textoDaNoite', () => {
       linha('Luiz', { gols: 3, assistencias: 1 }),
     ];
     expect(textoDaNoite(hoje)).toBe(
-      '🏁 Fim de pelada! Destaques de hoje:\n⚽ Artilheiro: Pepe e Luiz (3 gols)\n🎯 Garçom: Manoel e Israel (2 assistências)\n🏆 Mais vitórias: Manoel (4 vitórias)',
+      'Acabou, os destaques de hoje\n\nPepe e Luiz fizeram 3 gols cada\n\nManoel e Israel deram 2 assistências cada\n\nManoel ganhou 4',
     );
   });
 
   it('singular e linhas que ninguém fez ficam de fora', () => {
-    expect(textoDaNoite([linha('Ana', { gols: 1, vitorias: 1 })])).toBe('🏁 Fim de pelada! Destaques de hoje:\n⚽ Artilheiro: Ana (1 gol)\n🏆 Mais vitórias: Ana (1 vitória)');
+    expect(textoDaNoite([linha('Ana', { gols: 1, vitorias: 1 })])).toBe('Acabou, os destaques de hoje\n\nAna fez 1 gol\n\nAna ganhou 1');
   });
 
   it('noite sem nada (ou sem partidas): null', () => {
     expect(textoDaNoite([])).toBeNull();
-    expect(textoDaNoite([linha('Ana', { gols: 1 })], true)).toBe('🏁 Destaques da pelada de ontem:\n⚽ Artilheiro: Ana (1 gol)');
+    expect(textoDaNoite([linha('Ana', { gols: 1 })], true)).toBe('Os destaques da pelada de ontem\n\nAna fez 1 gol');
     expect(textoDaNoite([linha('Ana')])).toBeNull();
   });
 });
@@ -106,13 +106,13 @@ describe('tabelasGerais', () => {
   it('três mensagens, top 5 cada, medalhas nos 3 primeiros', () => {
     const geral = ['A', 'B', 'C', 'D', 'E', 'F'].map((n, i) => linha(n, { gols: 10 - i, assistencias: i + 1, vitorias: 6 - i }));
     const [art, gar, vit] = tabelasGerais(geral);
-    expect(art).toBe('⚽ Artilharia geral:\n🥇 A 10\n🥈 B 9\n🥉 C 8\n4. D 7\n5. E 6');
-    expect(gar).toBe('🎯 Garçons geral:\n🥇 F 6\n🥈 E 5\n🥉 D 4\n4. C 3\n5. B 2');
-    expect(vit).toBe('🏆 Vitórias geral:\n🥇 A 6\n🥈 B 5\n🥉 C 4\n4. D 3\n5. E 2');
+    expect(art).toBe('Artilharia geral:\n🥇 A 10\n🥈 B 9\n🥉 C 8\n4. D 7\n5. E 6');
+    expect(gar).toBe('Passes geral:\n🥇 F 6\n🥈 E 5\n🥉 D 4\n4. C 3\n5. B 2');
+    expect(vit).toBe('Vitórias geral:\n🥇 A 6\n🥈 B 5\n🥉 C 4\n4. D 3\n5. E 2');
   });
 
   it('tabela sem ninguém pontuando fica de fora', () => {
-    expect(tabelasGerais([linha('Ana', { gols: 2 })])).toEqual(['⚽ Artilharia geral:\n🥇 Ana 2']);
+    expect(tabelasGerais([linha('Ana', { gols: 2 })])).toEqual(['Artilharia geral:\n🥇 Ana 2']);
   });
 });
 
@@ -120,9 +120,9 @@ describe('textosDoResumo', () => {
   it('a noite primeiro, depois as tabelas; noite vazia: nada', () => {
     const r = textosDoResumo([linha('Ana', { gols: 1 })], [linha('Ana', { gols: 1 }), linha('Bia', { vitorias: 2 })]);
     expect(r).toHaveLength(3);
-    expect(r[0]).toMatch(/^🏁/);
-    expect(r[1]).toMatch(/^⚽ Artilharia geral/);
-    expect(r[2]).toMatch(/^🏆 Vitórias geral/);
+    expect(r[0]).toMatch(/^Acabou/);
+    expect(r[1]).toMatch(/^Artilharia geral/);
+    expect(r[2]).toMatch(/^Vitórias geral/);
     expect(textosDoResumo([], [linha('Ana', { gols: 1 })])).toEqual([]);
   });
 });

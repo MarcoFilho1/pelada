@@ -17,8 +17,8 @@ describe('o que o organizador quer com a pelada', () => {
 
 describe('respostas curtas', () => {
   it('nome sugerido', () => {
-    expect(nomeSugerido('🤔 Não achei "Cayo". Você quis dizer Caio Lima?')).toBe('Caio Lima');
-    expect(nomeSugerido('🤔 Cayo não está na lista.')).toBeNull();
+    expect(nomeSugerido('Não achei "Cayo". Você quis dizer Caio Lima?')).toBe('Caio Lima');
+    expect(nomeSugerido('Cayo não tá na lista não')).toBeNull();
   });
   it('notas que faltavam', () => {
     expect(lerNotasQueFaltavam('2,5', ['Caio'])).toEqual([{ nome: 'Caio', nota: 2.5 }]);

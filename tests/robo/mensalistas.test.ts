@@ -95,7 +95,7 @@ describe('comandos', () => {
     expect(grupo).toEqual([]);
     expect((await diz('pode!'))![0]).toContain('combinar a data limite');
     expect(grupo).toEqual([]);
-    expect((await diz('quarta mesmo', PEPE))![1]).toBe('✅ Abri a mensalidade de dezembro');
+    expect((await diz('quarta mesmo', PEPE))![1]).toBe('Abri a mensalidade de dezembro');
     expect(grupo[0]).toMatch(/dezembro, R\$ 44[\s\S]*Ana, Bia e Caio[\s\S]*02\/12[\s\S]*chave@pix/);
     expect(para(0).join()).toContain('Pepe');
   });
@@ -110,8 +110,8 @@ describe('comandos', () => {
     await abrir();
     expect((await diz('Ana e Fulano pagaram a mensalidade'))![0]).toBe('Não achei Fulano nos mensalistas desse mês');
     expect(await sit('Ana')).toBe('aberta');
-    expect((await diz('Ana pagou'))!.slice(0, 2)).toEqual(['✅ Ana pagou a mensalidade de dezembro', 'Faltam Bia e Caio']);
-    expect((await diz('Ana pagou a mensalidade'))![0]).toBe('👍 Ana já estava com a mensalidade paga');
+    expect((await diz('Ana pagou'))!.slice(0, 2)).toEqual(['Marquei, Ana pagou dezembro', 'Faltam Bia e Caio']);
+    expect((await diz('Ana pagou a mensalidade'))![0]).toBe('Ana já tava com a mensalidade paga');
     expect((await diz('mensalistas'))!.slice(0, 3)).toEqual(['Da mensalidade de dezembro já pagou 1: Ana', 'Faltam Bia e Caio', 'Entrou R$ 44 de R$ 132']);
   });
   it('"pagou" de um diarista vai para a diária', async () => {
@@ -158,17 +158,17 @@ describe('comandos', () => {
   });
   it('pausa não lembra até o dia; parar e lembrar', async () => {
     await abrir();
-    expect(await diz('não cobra o Caio até sexta')).toContain('👍 Não cobro Caio até 04/12');
+    expect(await diz('não cobra o Caio até sexta')).toContain('Beleza, não cobro Caio até 04/12');
     await diz('lembra quem falta');
     await diz('sim');
     expect(grupo.at(-1)).toMatch(/faltam Ana e Bia/);
-    expect((await diz('para de cobrar a mensalidade'))![0]).toContain('Não lembro mais');
+    expect((await diz('para de cobrar a mensalidade'))![0]).toContain('Parei de lembrar');
   });
   it('interessados, preço, total e histórico', async () => {
     await abrir();
-    expect((await diz('o Davi quer ser mensalista'))![0]).toContain('Davi entrou na fila pra ser mensalista (1º). Começa no próximo mês');
-    expect(await m.interessadoPeloNome('Zeca', SEG)).toContain('Zeca entrou na fila pra ser mensalista (2º)');
-    expect(await m.interessadoPeloNome('Ana', SEG)).toBe('👍 Ana já é mensalista');
+    expect((await diz('o Davi quer ser mensalista'))![0]).toContain('Davi é o 1º da fila de mensalista');
+    expect(await m.interessadoPeloNome('Zeca', SEG)).toContain('Zeca é o 2º da fila de mensalista');
+    expect(await m.interessadoPeloNome('Ana', SEG)).toBe('Ana já é mensalista');
     expect((await diz('quem quer ser mensalista'))![0]).toBe('Querem ser mensalista, por ordem: Davi e Zeca');
     expect((await diz('quanto o João paga pra entrar agora', MARCO, em('2026-12-03T10:00:00')))!.join()).toMatch(/R\$ 44.*janeiro/);
     await diz('Ana pagou');
@@ -294,7 +294,7 @@ describe('rotina do mês', () => {
     expect(perguntas[0]).toContain('faltam Bia e Caio');
     expect(await membros()).toHaveLength(3);
     const r = await diz('pode tirar', PEPE, em('2026-12-05T11:00:00'));
-    expect(r!.join()).toMatch(/Bia e Caio saíram[\s\S]*Caio jogou dia 02\/12/);
+    expect(r!.join()).toMatch(/Tirei Bia e Caio[\s\S]*Caio jogou dia 02\/12/);
     expect(diarias).toEqual([{ data: '2026-12-02', nomes: ['Caio'] }]);
     expect(await membros()).toEqual(['Ana']);
     expect(grupo.at(-1)).toContain('Dá pra jogar como diarista');
@@ -515,7 +515,7 @@ describe('rotina do mês', () => {
     const r2 = await m.executar({ tipo: 'botar', nomes: ['Davi'] }, PEPE, SEG);
     expect(r2[0]).toMatch(/tirar Caio[\s\S]*E também[\s\S]*colocar Davi/);
     const feito = await diz('isso', PEPE);
-    expect(feito!.join()).toMatch(/Caio saiu[\s\S]*Davi entrou/);
+    expect(feito!.join()).toMatch(/Tirei Caio[\s\S]*Davi é mensalista/);
     expect(await membros()).toEqual(['Ana', 'Bia', 'Davi']);
     // Em outra mensagem, a pergunta nova é outra.
     await m.executar({ tipo: 'botar', nomes: ['Zeca'] }, PEPE, em('2026-11-30T12:30:00'));
@@ -561,11 +561,11 @@ describe('rotina do mês', () => {
   it('o pedido pela metade se completa com a resposta, sem repetir a frase inteira', async () => {
     await abrir();
     await diz('Fulano pagou a mensalidade');
-    expect((await diz('é o Caio'))!.join()).toContain('Caio pagou a mensalidade');
+    expect((await diz('é o Caio'))!.join()).toContain('Caio pagou dezembro');
     expect(await sit('Caio')).toBe('paga');
     expect((await diz('não cobra a Bia até o dia tal'))?.join() ?? '').toBeDefined();
     await m.executar({ tipo: 'pausar', nomes: ['Bia'], ate: 'logo' }, MARCO, SEG);
-    expect((await diz('sexta'))![0]).toContain('Não cobro Bia até 04/12');
+    expect((await diz('sexta'))![0]).toContain('não cobro Bia até 04/12');
   });
   it('nenhuma resposta sobre o mês termina no vazio', async () => {
     await abrir();

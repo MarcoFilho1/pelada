@@ -36,27 +36,27 @@ beforeEach(async () => {
 
 describe('consultas do robô (artilheiro, garçom, ranking, times)', () => {
   it('sem partidas: frases curtas', async () => {
-    expect(await consultar(db, 'artilheiro', NOVEMBRO)).toBe('⚽ Ninguém fez gol ainda.');
-    expect(await consultar(db, 'garcom', NOVEMBRO)).toBe('🎯 Ninguém deu assistência ainda.');
-    expect(await consultar(db, 'ranking', NOVEMBRO)).toBe('🏆 Ainda não tem partida no ranking.');
+    expect(await consultar(db, 'artilheiro', NOVEMBRO)).toBe('Ninguém fez gol ainda');
+    expect(await consultar(db, 'garcom', NOVEMBRO)).toBe('Ninguém deu assistência ainda');
+    expect(await consultar(db, 'ranking', NOVEMBRO)).toBe('Ainda não teve partida');
   });
 
   it('mês atual com partida: os 3 primeiros em gols e em assistências', async () => {
     await novembroJogado();
-    expect(await consultar(db, 'artilheiro', NOVEMBRO)).toBe('⚽ Artilheiros (novembro):\n🥇 Ana 2\n🥈 Bia 1');
-    expect(await consultar(db, 'garcom', NOVEMBRO)).toBe('🎯 Garçons (novembro):\n🥇 Bia 1\n🥈 Davi 1');
+    expect(await consultar(db, 'artilheiro', NOVEMBRO)).toBe('Quem mais fez gol em novembro\n🥇 Ana 2\n🥈 Bia 1');
+    expect(await consultar(db, 'garcom', NOVEMBRO)).toBe('Quem mais deu passe em novembro\n🥇 Bia 1\n🥈 Davi 1');
   });
 
   it('ranking: os 5 primeiros em pontos, na ordem do site', async () => {
     await novembroJogado();
     const site = await rankingDoPeriodo(db, { tipo: 'mes', ano: 2026, mes: 11 });
     const esperado = site.slice(0, 5).map((l, i) => `${['🥇', '🥈', '🥉'][i] ?? `${i + 1}.`} ${l.nome} ${l.pontos}`);
-    expect(await consultar(db, 'ranking', NOVEMBRO)).toBe(`🏆 Ranking (novembro):\n${esperado.join('\n')}`);
+    expect(await consultar(db, 'ranking', NOVEMBRO)).toBe(`O ranking de novembro tá assim\n${esperado.join('\n')}`);
   });
 
   it('mês atual sem partida: geral', async () => {
     await novembroJogado();
-    expect(await consultar(db, 'artilheiro', DEZEMBRO)).toBe('⚽ Artilheiros (geral):\n🥇 Ana 2\n🥈 Bia 1');
+    expect(await consultar(db, 'artilheiro', DEZEMBRO)).toBe('Quem mais fez gol no geral\n🥇 Ana 2\n🥈 Bia 1');
   });
 
   it('artilheiros: no máximo 3', async () => {
@@ -75,13 +75,13 @@ describe('consultas do robô (artilheiro, garçom, ranking, times)', () => {
 
   it('times: só os da pelada de hoje, com COMPLETE; sem times, avisa', async () => {
     const quarta = new Date('2026-11-11T19:00:00-03:00');
-    expect(await consultar(db, 'times', quarta)).toBe('👕 Os times da quarta ainda não foram sorteados.');
+    expect(await consultar(db, 'times', quarta)).toBe('Ainda não sorteamos os times');
     await novembroJogado(); // pelada de 04/11 tem times, mas não é hoje
-    expect(await consultar(db, 'times', quarta)).toBe('👕 Os times da quarta ainda não foram sorteados.');
+    expect(await consultar(db, 'times', quarta)).toBe('Ainda não sorteamos os times');
     const [p] = await db.insert(peladas).values({ data: '2026-11-11' }).returning({ id: peladas.id });
-    expect(await consultar(db, 'times', quarta)).toBe('👕 Os times da quarta ainda não foram sorteados.');
+    expect(await consultar(db, 'times', quarta)).toBe('Ainda não sorteamos os times');
     await salvarTimesDefinitivos(db, p.id, [[ana, bia, caio], [davi]], [[], [3]]);
-    expect(await consultar(db, 'times', quarta)).toBe('👕 Times de hoje:\n\n⚪ Branco\n- Ana\n- Bia\n- Caio\n\n⚫ Preto\n- Davi\n- COMPLETE');
+    expect(await consultar(db, 'times', quarta)).toBe('Os times de hoje\n\n⚪ Branco\n- Ana\n- Bia\n- Caio\n\n⚫ Preto\n- Davi\n- COMPLETE');
     await db.update(jogadores).set({ nome: 'Ana Maria' }).where(eq(jogadores.id, ana));
     expect(await consultar(db, 'times', quarta)).toContain('- Ana Maria');
   });
@@ -89,8 +89,8 @@ describe('consultas do robô (artilheiro, garçom, ranking, times)', () => {
   it('times antes da quarta: os já confirmados para a próxima quarta, com a data', async () => {
     const segunda = new Date('2026-11-09T15:00:00-03:00');
     const [p] = await db.insert(peladas).values({ data: '2026-11-11' }).returning({ id: peladas.id });
-    expect(await consultar(db, 'times', segunda)).toBe('👕 Os times da quarta ainda não foram sorteados.');
+    expect(await consultar(db, 'times', segunda)).toBe('Ainda não sorteamos os times');
     await salvarTimesDefinitivos(db, p.id, [[ana, bia], [caio, davi]], [[], []]);
-    expect(await consultar(db, 'times', segunda)).toBe('👕 Times de quarta, 11/11:\n\n⚪ Branco\n- Ana\n- Bia\n\n⚫ Preto\n- Caio\n- Davi');
+    expect(await consultar(db, 'times', segunda)).toBe('Os times de quarta, 11/11\n\n⚪ Branco\n- Ana\n- Bia\n\n⚫ Preto\n- Caio\n- Davi');
   });
 });

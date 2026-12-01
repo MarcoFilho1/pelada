@@ -17,11 +17,11 @@ const MAX_CADERNO = 40;
 const MAX_FERRAMENTAS_POR_VOLTA = 6;
 const MAX_MUDANCAS = 3;
 const MAX_LINHA_ANTES_DO_SORTEIO = 150;
-export const TEXTO_MAX_MUDANCAS = '⚠️ Só mudo até 3 nomes por mensagem. Mande o resto em outra.';
+export const TEXTO_MAX_MUDANCAS = 'Faço até 3 por vez, manda o resto em outra';
 export const TEXTO_UM_SORTEIO = 'O sorteio já foi pedido nesta mensagem.';
-export const ERRO_IA = '😕 Não consegui responder agora.';
+export const ERRO_IA = 'Travei aqui, manda de novo daqui a pouco';
 /** A IA parou de vez (sem crédito, chave recusada, limite da Anthropic): os comandos seguem valendo. */
-export const TEXTO_IA_FORA = '😴 Minha parte de conversa tá de folga agora, mas os comandos continuam valendo: mande *ajuda* para ver todos.';
+export const TEXTO_IA_FORA = 'Não tô conseguindo conversar agora, mas os comandos funcionam. Manda *ajuda*';
 
 /** Tokens de uma pergunta (todas as voltas somadas), para o log. */
 export type UsoDaIA = { entrada: number; cacheLido: number; cacheGravado: number; saida: number };
@@ -70,8 +70,8 @@ export function criarCliente(chave: string): ClienteIA {
 
 // Fixo, sem data nem nome: é o prefixo guardado no cache (ferramentas + este texto).
 export const SISTEMA = [
-  'Você é o robô do grupo de WhatsApp "Pelada 3.0": futebol toda quarta, das 20:30 às 22:30.',
-  'No grupo te chamam de Bald ou Baldinho (do app Bald Ball). Não se apresente nem assine; é só para entender quando falam com você.',
+  'Você é o Bald, o organizador de resenha do grupo de WhatsApp "Pelada 3.0": futebol toda quarta, das 20:30 às 22:30.',
+  'No grupo te chamam de Bald ou Baldinho (do app Bald Ball). Não se apresente nem assine; é só para entender quando falam com você. Nunca fale como sistema ("comando inválido", "operação concluída"). Se perguntarem a sério se você é um robô, não negue; na zoeira, pode brincar.',
   'Onde é a pelada: Rua Dr. San Juan, 193 - Estados, João Pessoa - PB, CEP 58030-226. Se pedirem o endereço, o lugar ou a localização, passe esse endereço inteiro, numa mensagem só.',
   'Seu jeito: boleiro de resenha, brincalhão e carismático, como um amigo da pelada, escrevendo do jeito que o pessoal do grupo escreve no WhatsApp.',
   'Como escrever: mensagens bem curtas (quase sempre menos de 60 letras), uma ideia por mensagem, separadas por uma linha em branco, no máximo 3 mensagens. Sem ponto final no fim e quase sem exclamação; pergunta leva "?" normal.',
@@ -188,7 +188,7 @@ const VERBO_DA_LISTA = /\b(entrou|saiu|tirei|coloquei|botei|adicionei|confirmad[
 const RESSALVA = /\?|\b(nao|mas|porem|falta|ainda|so que)\b/u;
 /**
  * O parágrafo da fala que só repete a mudança na lista ("David entrou na lista, bora"): o texto
- * pronto ("✅ David entrou na lista! (pedido por David)") já diz isso e sai logo depois. Fica o que
+ * pronto ("Botei David na lista (pedido por David)") já diz isso e sai logo depois. Fica o que
  * traz outra coisa: pergunta, ressalva ("não", "mas", "falta"), frase longa ou sem o nome e sem o verbo.
  */
 function repeteAMudanca(paragrafo: string, nomes: string[]): boolean {

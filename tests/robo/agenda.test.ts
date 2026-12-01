@@ -89,7 +89,7 @@ describe('decidir', () => {
     it('a mensagem abre com quem falta confirmar e traz a lista', () => {
       const lista = estado({ principal: [item(1, 'Ana', true), item(2, 'Bia', false, 'D'), item(4, 'Davi', false)] });
       const texto = montarMensagem('pendentes', lista, fotografar(lista), fotografar(lista));
-      expect(texto.split('\n')[0]).toBe('⏳ Ainda falta confirmar: Bia e Davi. Bora confirmar!');
+      expect(texto.split('\n')[0]).toBe('Bia e Davi, vcs vão quarta?');
       expect(texto).toContain('Ana');
     });
   });

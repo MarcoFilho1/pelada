@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ERRO_IA, MAX_FERRAMENTAS_ESTRITAS, paraTools, perguntar, perguntarEmPartes, SISTEMA, TEXTO_IA_FORA, type ClienteIA, type OpcoesIA } from '@/robo/ia';
 import { ErroDeFerramenta, TextoPronto, type Ferramenta } from '@/robo/ferramentas';
 
-const ERRO = '😕 Não consegui responder agora.';
+const ERRO = 'Travei aqui, manda de novo daqui a pouco';
 type Pedido = Anthropic.MessageCreateParamsNonStreaming;
 
 const uso = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
@@ -129,9 +129,9 @@ describe('perguntar (Claude)', () => {
   });
 
   it('ferramenta que devolve texto pronto: vai como está, sem aspas de JSON', async () => {
-    const { cliente, pedidos } = falso(chamada('ver_fila', {}), texto('📝 Fila:\n1. Caio'));
-    await perguntar('fila?', base(cliente, [ferramenta('ver_fila', async () => '📝 Fila:\n1. Caio')]));
-    expect(pedidos[1].messages[2]).toEqual({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: '📝 Fila:\n1. Caio' }] });
+    const { cliente, pedidos } = falso(chamada('ver_fila', {}), texto('Na fila tá assim:\n1. Caio'));
+    await perguntar('fila?', base(cliente, [ferramenta('ver_fila', async () => 'Na fila tá assim:\n1. Caio')]));
+    expect(pedidos[1].messages[2]).toEqual({ role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu_1', content: 'Na fila tá assim:\n1. Caio' }] });
   });
 
   it('recusa (stop_reason refusal): texto genérico, sem rodar a ferramenta da volta', async () => {
@@ -200,7 +200,7 @@ describe('perguntar (Claude)', () => {
 
   it('falha de ferramenta vira tool_result com is_error e a conversa segue', async () => {
     const recusa = ferramenta('remover_jogador', async () => {
-      throw new ErroDeFerramenta('🤔 Zé não está na lista.');
+      throw new ErroDeFerramenta('Zé não tá na lista não');
     });
     const quebra = ferramenta('lista_da_semana', async () => {
       throw new Error('conexão com o banco sk-ant-segredo caiu');
@@ -217,7 +217,7 @@ describe('perguntar (Claude)', () => {
     expect(await perguntar('tira o Zé', base(cliente, [recusa, quebra]))).toBe('O Zé não está na lista 🤔');
     expect(resultadosDe(pedidos[1], 2)).toEqual([
       { type: 'tool_result', tool_use_id: 'a', is_error: true, content: 'Ferramenta inexistente: apagar_tudo.' },
-      { type: 'tool_result', tool_use_id: 'b', is_error: true, content: '🤔 Zé não está na lista.' },
+      { type: 'tool_result', tool_use_id: 'b', is_error: true, content: 'Zé não tá na lista não' },
       { type: 'tool_result', tool_use_id: 'c', is_error: true, content: 'Não deu para consultar agora.' },
     ]);
     expect(JSON.stringify(pedidos)).not.toContain('sk-ant-segredo');
@@ -289,29 +289,29 @@ describe('perguntar (Claude)', () => {
     expect(usuario).not.toContain('p'.repeat(501));
   });
 
-  const acao = (executar = vi.fn(async (args: unknown) => new TextoPronto(`👋 ${(args as { nome: string }).nome} saiu da lista. (pedido por Zeca)`, 'acao'))) =>
+  const acao = (executar = vi.fn(async (args: unknown) => new TextoPronto(`Tirei ${(args as { nome: string }).nome} da lista (pedido por Zeca)`, 'acao'))) =>
     ferramenta('remover_jogador', executar, { altera: true });
 
   it('ação já feita e depois falha: o grupo recebe o texto da ação, não o erro genérico', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { cliente } = falso(chamada('remover_jogador', { nome: 'Pepe' }), () => Promise.reject(new Anthropic.InternalServerError(500, undefined, 'x', new Headers())));
-    expect(await perguntar('tira o Pepe', base(cliente, [acao()]))).toBe('👋 Pepe saiu da lista. (pedido por Zeca)');
+    expect(await perguntar('tira o Pepe', base(cliente, [acao()]))).toBe('Tirei Pepe da lista (pedido por Zeca)');
     log.mockRestore();
   });
 
   it('no máximo 3 mudanças na lista por conversa: 5 remoções pedidas → 3 escritas, 2 is_error', async () => {
-    const executar = vi.fn(async (args: unknown) => new TextoPronto(`👋 ${(args as { nome: string }).nome} saiu da lista. (pedido por Zeca)`, 'acao'));
+    const executar = vi.fn(async (args: unknown) => new TextoPronto(`Tirei ${(args as { nome: string }).nome} da lista (pedido por Zeca)`, 'acao'));
     const usos = mensagem(['A', 'B', 'C', 'D', 'E'].map((n, i) => ({ type: 'tool_use', id: `r${i}`, name: 'remover_jogador', input: { nome: n } })), 'tool_use');
     const { cliente, pedidos } = falso(usos, chamada('remover_jogador', { nome: 'F' }, 'r9'), texto('Feito!'));
     const r = await perguntar('tira todo mundo', base(cliente, [acao(executar)]));
     expect(executar).toHaveBeenCalledTimes(3);
     const res = resultadosDe(pedidos[1], 2);
     expect(res.slice(3)).toEqual([
-      { type: 'tool_result', tool_use_id: 'r3', is_error: true, content: '⚠️ Só mudo até 3 nomes por mensagem. Mande o resto em outra.' },
-      { type: 'tool_result', tool_use_id: 'r4', is_error: true, content: '⚠️ Só mudo até 3 nomes por mensagem. Mande o resto em outra.' },
+      { type: 'tool_result', tool_use_id: 'r3', is_error: true, content: 'Faço até 3 por vez, manda o resto em outra' },
+      { type: 'tool_result', tool_use_id: 'r4', is_error: true, content: 'Faço até 3 por vez, manda o resto em outra' },
     ]);
-    expect(resultadosDe(pedidos[2], 4)).toEqual([{ type: 'tool_result', tool_use_id: 'r9', is_error: true, content: '⚠️ Só mudo até 3 nomes por mensagem. Mande o resto em outra.' }]);
-    expect(r).toBe('Feito!\n\n👋 A saiu da lista. (pedido por Zeca)\n\n👋 B saiu da lista. (pedido por Zeca)\n\n👋 C saiu da lista. (pedido por Zeca)');
+    expect(resultadosDe(pedidos[2], 4)).toEqual([{ type: 'tool_result', tool_use_id: 'r9', is_error: true, content: 'Faço até 3 por vez, manda o resto em outra' }]);
+    expect(r).toBe('Feito!\n\nTirei A da lista (pedido por Zeca)\n\nTirei B da lista (pedido por Zeca)\n\nTirei C da lista (pedido por Zeca)');
   });
 
   it('toda mudança na lista sai palavra por palavra: só acrescenta as que a resposta não traz', async () => {
@@ -322,9 +322,9 @@ describe('perguntar (Claude)', () => {
       ],
       'tool_use',
     );
-    const { cliente } = falso(usos, texto('Pronto! 👋 Ana saiu da lista. (pedido por Zeca) e a Bia também saiu.'));
+    const { cliente } = falso(usos, texto('Pronto! Tirei Ana da lista (pedido por Zeca) e a Bia também saiu.'));
     expect(await perguntar('tira Ana e Bia', base(cliente, [acao()]))).toBe(
-      'Pronto! 👋 Ana saiu da lista. (pedido por Zeca) e a Bia também saiu.\n\n👋 Bia saiu da lista. (pedido por Zeca)',
+      'Pronto! Tirei Ana da lista (pedido por Zeca) e a Bia também saiu.\n\nTirei Bia da lista (pedido por Zeca)',
     );
   });
 
@@ -414,24 +414,24 @@ describe('resenha e mensagens em partes', () => {
   });
 
   it('a fala sai em uma mensagem por parágrafo; os textos prontos vêm inteiros depois', async () => {
-    const executar = vi.fn(async () => new TextoPronto('✅ Ana confirmado! (pedido por Zeca)', 'acao'));
+    const executar = vi.fn(async () => new TextoPronto('Fechou, Ana tá confirmado (pedido por Zeca)', 'acao'));
     const { cliente } = falso(chamada('confirmar_jogador', { nome: 'Ana' }), texto('Fechou!\n\nAna tá dentro 💪'));
     const partes = await perguntarEmPartes('confirma a Ana', base(cliente, [ferramenta('confirmar_jogador', executar, { altera: true })]));
-    expect(partes).toEqual(['Fechou!', 'Ana tá dentro 💪', '✅ Ana confirmado! (pedido por Zeca)']);
+    expect(partes).toEqual(['Fechou!', 'Ana tá dentro 💪', 'Fechou, Ana tá confirmado (pedido por Zeca)']);
     // `perguntar` junta as mesmas partes num texto só (o grupo recebe uma mensagem).
     const { cliente: c2 } = falso(chamada('confirmar_jogador', { nome: 'Ana' }), texto('Fechou!\n\nAna tá dentro 💪'));
-    expect(await perguntar('confirma a Ana', base(c2, [ferramenta('confirmar_jogador', executar, { altera: true })]))).toBe('Fechou!\n\nAna tá dentro 💪\n\n✅ Ana confirmado! (pedido por Zeca)');
+    expect(await perguntar('confirma a Ana', base(c2, [ferramenta('confirmar_jogador', executar, { altera: true })]))).toBe('Fechou!\n\nAna tá dentro 💪\n\nFechou, Ana tá confirmado (pedido por Zeca)');
   });
 
   it('a lista repetida na fala sai inteira numa mensagem só, no lugar dela (antes saía picotada por parágrafo)', async () => {
-    const listaTexto = '🔄 Status: sem nenhuma atualização.\n\nPelada 18/11 - 20:30-22:30\n\n 1. Caio (M) ✅\n 2. Davi (D) ⏳\n\nInteressados pra diarista\n 1. Bia';
+    const listaTexto = 'Não mudou nada desde a última\n\nPelada 18/11 - 20:30-22:30\n\n 1. Caio (M) ✅\n 2. Davi (D) ⏳\n\nInteressados pra diarista\n 1. Bia';
     const verLista = ferramenta('ver_lista', async () => new TextoPronto(listaTexto, 'lista'));
     const { cliente } = falso(chamada('ver_lista', {}), texto(`Beleza, segue a lista:\n\n${listaTexto}\n\nQuer sortear?`));
     expect(await perguntarEmPartes('lista?', base(cliente, [verLista]))).toEqual(['Beleza, segue a lista:', listaTexto, 'Quer sortear?']);
   });
 
   it('o ranking (texto pronto de consulta) vai inteiro mesmo quando a fala só diz "esse é o ranking"', async () => {
-    const ranking = '🏆 Ranking (novembro):\n🥇 Gabriel 1\n🥈 Gianluca 1';
+    const ranking = 'O ranking de novembro tá assim\n🥇 Gabriel 1\n🥈 Gianluca 1';
     const f = ferramenta('ranking', async () => new TextoPronto(ranking, 'lista'));
     const { cliente } = falso(chamada('ranking', {}), texto('Esse é o ranking de novembro, todo mundo com 1 ponto.'));
     expect(await perguntarEmPartes('ranking?', base(cliente, [f]))).toEqual(['Esse é o ranking de novembro, todo mundo com 1 ponto.', ranking]);
@@ -502,7 +502,7 @@ describe('privado: histórico da conversa e link repetido', () => {
   });
 
   it('a fala que repete o link do texto pronto sai; o resto da fala fica', async () => {
-    const PRONTO = '📝 Link para anotar as partidas de quarta, 18/11:\nhttps://site/anotar/ABC\nAbre direto na tela de partidas, sem senha.';
+    const PRONTO = 'Pra anotar as partidas de quarta, 18/11:\nhttps://site/anotar/ABC\nAbre direto na tela de partidas, sem senha.';
     const anotar = ferramenta('link_de_anotar', async () => new TextoPronto(PRONTO, 'acao'));
     const { cliente } = falso(chamada('link_de_anotar', {}), texto('Toma o link!\n\nhttps://site/anotar/ABC'));
     expect(await perguntarEmPartes('quero o link', { ...base(cliente, [anotar]), privado: true })).toEqual(['Toma o link!', PRONTO]);
@@ -511,11 +511,11 @@ describe('privado: histórico da conversa e link repetido', () => {
 
 describe('fala que só repete a mudança na lista sai (o texto pronto já diz)', () => {
   const entrou = (nome = 'David') =>
-    ferramenta('adicionar_jogador', vi.fn(async () => new TextoPronto(`✅ ${nome} entrou na lista! (pedido por ${nome})`, 'acao', undefined, [nome])), { altera: true });
+    ferramenta('adicionar_jogador', vi.fn(async () => new TextoPronto(`Botei ${nome} na lista (pedido por ${nome})`, 'acao', undefined, [nome])), { altera: true });
 
   it('"David entrou na lista, bora" some; fica o texto pronto', async () => {
     const { cliente } = falso(chamada('adicionar_jogador', { nome: 'eu' }), texto('David entrou na lista, bora'));
-    expect(await perguntarEmPartes('coloca eu na lista', base(cliente, [entrou()]))).toEqual(['✅ David entrou na lista! (pedido por David)']);
+    expect(await perguntarEmPartes('coloca eu na lista', base(cliente, [entrou()]))).toEqual(['Botei David na lista (pedido por David)']);
   });
 
   it('o que traz outra coisa fica: saudação, pergunta, ressalva', async () => {
@@ -527,18 +527,18 @@ describe('fala que só repete a mudança na lista sai (o texto pronto já diz)',
       'Bom dia, Calvinho! Bora pra pelada de quarta 🙌',
       'Mais alguém, Luciano?',
       'Luciano entrou, mas o Pedro não tá cadastrado',
-      '✅ Luciano entrou na lista! (pedido por Luciano)',
+      'Botei Luciano na lista (pedido por Luciano)',
     ]);
   });
 
   it('sem o nome, mas com o verbo da lista ("Pronto, tá na lista"): também sai', async () => {
     const { cliente } = falso(chamada('adicionar_jogador', { nome: 'eu' }), texto('Pronto, tá na lista'));
-    expect(await perguntarEmPartes('me bota', base(cliente, [entrou()]))).toEqual(['✅ David entrou na lista! (pedido por David)']);
+    expect(await perguntarEmPartes('me bota', base(cliente, [entrou()]))).toEqual(['Botei David na lista (pedido por David)']);
   });
 
   it('nome dentro de outra palavra não conta ("Davidson" não é o David)', async () => {
     const { cliente } = falso(chamada('adicionar_jogador', { nome: 'eu' }), texto('Davidson chega cedo hoje'));
-    expect(await perguntarEmPartes('me bota', base(cliente, [entrou()]))).toEqual(['Davidson chega cedo hoje', '✅ David entrou na lista! (pedido por David)']);
+    expect(await perguntarEmPartes('me bota', base(cliente, [entrou()]))).toEqual(['Davidson chega cedo hoje', 'Botei David na lista (pedido por David)']);
   });
 });
 
@@ -553,11 +553,11 @@ describe('pagamento da diária marcado pela IA (30/11)', () => {
       'marcar_pagamento_do_pix',
       vi.fn(async (a: unknown) => {
         const { nome } = a as { nome: string };
-        return new TextoPronto(nome === 'xico' ? '✅ Xico marcado como pago.' : 'Juca já estava marcado como pago.', 'acao', undefined, [nome]);
+        return new TextoPronto(nome === 'xico' ? 'Marquei Xico' : 'Juca já estava marcado como pago.', 'acao', undefined, [nome]);
       }),
       { altera: true },
     );
-    expect(await perguntarEmPartes('xico e juca pagaram a diaria', base(cliente, [marcar]))).toEqual(['✅ Xico marcado como pago.', 'Juca já estava marcado como pago.']);
+    expect(await perguntarEmPartes('xico e juca pagaram a diaria', base(cliente, [marcar]))).toEqual(['Marquei Xico', 'Juca já estava marcado como pago.']);
   });
 });
 
