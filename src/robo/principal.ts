@@ -901,7 +901,7 @@ async function laco(): Promise<void> {
       hoje,
       desde: mens?.desde ?? hoje,
     });
-    /** Confirma com uma frase curta (no grupo, ou a quem encaminhou). */
+    /** Além do ✅, confirma com uma frase curta (no grupo, ou a quem encaminhou). */
     const confirmarPagamento = async (quem: string, oque: 'mensalidade' | 'diária') => {
       const frases = [`Caiu, ${quem}, ${oque} confirmada`, `Recebi a ${oque} de ${quem}, valeu`, `Boa ${quem}, ${oque} tá paga`, `Fechou, ${quem}, marquei tua ${oque}`];
       const frase = frases[Math.floor(Math.random() * frases.length)];
@@ -912,10 +912,15 @@ async function laco(): Promise<void> {
         log(`confirmação do pagamento não saiu: ${(err as Error).message}`);
       }
     };
+    // A única reação que o robô manda (as outras saíram em 01/12). Melhor esforço: se não sair, só fica no log.
+    const ok = () => {
+      void (async () => (await conexao!).reagir?.(m.grupoId, m.id!, '✅'))().catch((err) => log(`reação do comprovante não saiu: ${(err as Error).message}`));
+    };
     const novo = { codigo: leitura.codigo ?? null, mensagemId: m.id, pagador: leitura.pagador, valorCentavos: leitura.valor === null ? null : Math.round(leitura.valor * 100), quando: now };
     if (decisao.tipo === 'ignorar') return true;
     if (decisao.tipo === 'ja_pago') {
       await Mensalidades.guardarJaPago(db, mens!.mes, novo);
+      ok();
       return true;
     }
     if (decisao.tipo === 'recusado') {
@@ -933,6 +938,7 @@ async function laco(): Promise<void> {
         try {
           await Mensalidades.marcarPagas(db, mens!.mes, [decisao.pessoa.jogadorId], { quem: 'comprovante', descricao: `marcar ${decisao.pessoa.nome} como pago (comprovante)`, now, origem: 'comprovante', comprovante: novo });
           await Mensalidades.anotarAviso(db, mens!.mes, 'novidade', now);
+          ok();
           log(`mensalidade de ${decisao.pessoa.nome} paga por comprovante`);
           await confirmarPagamento(decisao.pessoa.nome, 'mensalidade');
           return true;
@@ -951,6 +957,7 @@ async function laco(): Promise<void> {
     const atual = estado.cobranca;
     if (!atual) return true;
     const d = decisao.pessoa;
+    ok();
     if (d && jaPagou(atual, d.jogadorId)) return true;
     const nome = d?.nome ?? m.remetenteNome?.trim() ?? 'alguém';
     estado = {

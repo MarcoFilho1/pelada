@@ -54,7 +54,7 @@ export type MensagemRecebida = {
   quando: Date;
   /** Conversa privada (não grupo): `grupoId` é a conversa; só os organizadores são atendidos. */
   privado?: boolean;
-  /** Id da mensagem no WhatsApp. */
+  /** Id da mensagem no WhatsApp (para o ✅ do comprovante). */
   id?: string;
   /** Endereço de quem mandou (telefone ou LID), para juntar mensagens quebradas da mesma pessoa. */
   remetente?: string;
