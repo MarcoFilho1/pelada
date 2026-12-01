@@ -5,6 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { diaMes, dataDe } from '@/domain/tempo';
+import { VALIDADE_DO_FIO_MS, type Espera } from './fio';
 import type { FotoDaPresenca } from '@/server/presencas';
 
 /** Uma fala da conversa, como vai para a IA. */
@@ -41,6 +42,21 @@ const hora = (ms: number, now: Date) => {
 };
 
 export class ConversasPrivadas {
+  private esperas = new Map<string, { espera: Espera; ate: number }>();
+
+  /** O robô perguntou algo a este organizador: a próxima mensagem pode ser a resposta. */
+  esperar(quem: string, espera: Espera, now: Date): void {
+    this.esperas.set(chaveDe(quem), { espera, ate: now.getTime() + VALIDADE_DO_FIO_MS });
+  }
+
+  /** Tira e devolve o que se esperava (vale para uma mensagem só). */
+  tirarEspera(quem: string, now: Date): Espera | null {
+    const k = chaveDe(quem);
+    const e = this.esperas.get(k);
+    this.esperas.delete(k);
+    return e && now.getTime() < e.ate ? e.espera : null;
+  }
+
   private conversas = new Map<string, Conversa>();
 
   /** `arquivo`: onde as falas ficam entre um reinício e outro (sem ele, só na memória). */

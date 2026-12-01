@@ -63,7 +63,7 @@ describe('avisoDaRevisao', () => {
 describe('avisoDoMerge', () => {
   it('ok e falhou', () => {
     expect(avisoDoMerge({ quando: '', status: 'ok', pr: 70 })).toEqual(['Pronto, juntei a correção', 'Já tô usando']);
-    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'os testes falharam' })).toEqual(['Não consegui juntar a correção, ficou tudo como estava', 'O motivo: os testes falharam']);
+    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'os testes falharam' })).toEqual(['Não consegui juntar a correção, ficou tudo como estava', 'O motivo: os testes falharam', 'Quer que eu tente de novo? Responde *pode mergear*']);
   });
 });
 
@@ -138,13 +138,13 @@ describe('CaixaDaRevisao', () => {
     expect(c.resultadoDoMerge()).toEqual({ quando: 'y', status: 'ok', pr: 70 });
   });
 
-  it('merge sem resposta: depois de 30 min avisa; antes, espera', () => {
+  it('merge sem resposta: depois de 45 min avisa; antes, espera', () => {
     const p = pasta();
     gravar(p, 'mergeando.json', { pr: 70, desde: new Date(AGORA.getTime() - 10 * 60_000).toISOString() });
     expect(new CaixaDaRevisao(p, () => AGORA).resultadoDoMerge()).toBeNull();
-    gravar(p, 'mergeando.json', { pr: 70, desde: new Date(AGORA.getTime() - 31 * 60_000).toISOString() });
+    gravar(p, 'mergeando.json', { pr: 70, desde: new Date(AGORA.getTime() - 46 * 60_000).toISOString() });
     const r = new CaixaDaRevisao(p, () => AGORA).resultadoDoMerge();
-    expect(r).toMatchObject({ status: 'falhou', pr: 70, motivo: 'o merge não respondeu em 30 min' });
+    expect(r).toMatchObject({ status: 'falhou', pr: 70, motivo: 'o merge não respondeu em 45 min' });
     expect(existsSync(join(p, 'mergeando.json'))).toBe(false);
   });
 });

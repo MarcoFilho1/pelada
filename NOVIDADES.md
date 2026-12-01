@@ -10,6 +10,7 @@ na voz do robô ("agora eu…"): ele manda as primeiras linhas no privado de que
 
 ## 2026-12-01
 
+- Respondendo a uma mensagem minha, pode me confirmar ou me tira da lista vale sem me marcar.
 - Pode me chamar no fim da frase também: Pode me confirmar, baldinho.
 - Antes de abrir a mensalidade no grupo, combino a data limite com quem manda na pelada (pode ser sem data).
 - Dá pra sair dos mensalistas e jogar a mesma pelada como diarista: as duas listas andam separadas.
@@ -17,6 +18,7 @@ na voz do robô ("agora eu…"): ele manda as primeiras linhas no privado de que
 - Dá pra marcar pra depois: lembra o pessoal amanhã às 10.
 - Antes de mandar algo no grupo eu mostro pra quem manda na pelada, e com o tempo aprendo a mandar direto.
 - Quando cai um comprovante no grupo, além do certinho eu confirmo com uma frase.
+- Organizador pode cancelar a pelada, voltar atrás e fechar ou reabrir a lista por aqui; eu pergunto antes.
 - Quando eu não tiver certeza do que tu quer, eu pergunto antes de fazer.
 
 ## 2026-11-30

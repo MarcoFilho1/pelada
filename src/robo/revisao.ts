@@ -16,7 +16,7 @@ export type ResultadoDaRevisao = { quando: string; status: 'nada' | 'pr' | 'falh
 export type ResultadoDoMerge = { quando: string; status: 'ok' | 'falhou'; pr: number; motivo?: string };
 
 const HORA_MS = 3_600_000;
-const ESPERA_DO_MERGE_MS = 30 * 60_000;
+const ESPERA_DO_MERGE_MS = 45 * 60_000;
 
 /** Só a frase "pode mergear" (sem ligar para acento, caixa, espaços e ponto no fim). */
 export function ehPodeMergear(texto: string): boolean {
@@ -54,7 +54,7 @@ export function avisoDaRevisao(r: ResultadoDaRevisao, now: Date): string[] {
 
 /** `noCelular`: o robô roda num celular e a correção chega pela atualização automática, não na hora. */
 export function avisoDoMerge(r: ResultadoDoMerge, noCelular = false): string[] {
-  if (r.status !== 'ok') return ['Não consegui juntar a correção, ficou tudo como estava', `O motivo: ${solto(r.motivo ?? 'não sei dizer')}`];
+  if (r.status !== 'ok') return ['Não consegui juntar a correção, ficou tudo como estava', `O motivo: ${solto(r.motivo ?? 'não sei dizer')}`, ...(r.pr > 0 && !/refeita/u.test(r.motivo ?? '') ? ['Quer que eu tente de novo? Responde *pode mergear*'] : [])];
   return ['Pronto, juntei a correção', noCelular ? 'Daqui a pouco já tô usando' : 'Já tô usando'];
 }
 
@@ -122,7 +122,7 @@ export class CaixaDaRevisao {
     return pr;
   }
 
-  /** O fim do merge (ou o aviso de que ele não respondeu em 30 min); senão `null`. */
+  /** O fim do merge (ou o aviso de que ele não respondeu em 45 min); senão `null`. */
   resultadoDoMerge(): ResultadoDoMerge | null {
     if (existsSync(this.caminho('merge.json'))) {
       let r: ResultadoDoMerge | null = null;
@@ -145,7 +145,7 @@ export class CaixaDaRevisao {
     const desde = m.desde ? new Date(m.desde).getTime() : 0;
     if (this.agora().getTime() - desde < ESPERA_DO_MERGE_MS) return null;
     rmSync(this.caminho('mergeando.json'), { force: true });
-    return { quando: this.agora().toISOString(), status: 'falhou', pr: m.pr ?? 0, motivo: 'o merge não respondeu em 30 min' };
+    return { quando: this.agora().toISOString(), status: 'falhou', pr: m.pr ?? 0, motivo: 'o merge não respondeu em 45 min' };
   }
 }
 
@@ -212,12 +212,18 @@ export class CaixaNoBanco {
   async resultadoDoMerge(): Promise<ResultadoDoMerge | null> {
     const texto = await tirarRecado(this.db, 'merge');
     if (texto !== null) {
+      const juntando = await this.ler<{ pr?: number }>('mergeando');
       await apagarRecado(this.db, 'mergeando');
       let r: ResultadoDoMerge | null = null;
       try {
         r = JSON.parse(texto) as ResultadoDoMerge;
       } catch {
         r = null;
+      }
+      // Não juntou: o "pode mergear" continua valendo para tentar de novo (se não chegou revisão mais nova).
+      const pr = r?.pr ?? juntando?.pr;
+      if (r?.status === 'falhou' && typeof pr === 'number' && pr > 0 && !/refeita/u.test(r.motivo ?? '') && (await lerRecado(this.db, 'pendente')) === null) {
+        await this.gravar('pendente', { quando: this.agora().toISOString(), status: 'pr', pr, problemas: [] } satisfies ResultadoDaRevisao);
       }
       return r && typeof r.pr === 'number' ? r : { quando: this.agora().toISOString(), status: 'falhou', pr: 0, motivo: 'o resultado do merge veio ilegível' };
     }
@@ -227,6 +233,6 @@ export class CaixaNoBanco {
     if (this.agora().getTime() - desde < ESPERA_DO_MERGE_MS) return null;
     await apagarRecado(this.db, 'mergeando');
     await apagarRecado(this.db, 'pedido');
-    return { quando: this.agora().toISOString(), status: 'falhou', pr: m.pr ?? 0, motivo: 'o merge não respondeu em 30 min' };
+    return { quando: this.agora().toISOString(), status: 'falhou', pr: m.pr ?? 0, motivo: 'o merge não respondeu em 45 min' };
   }
 }
