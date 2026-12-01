@@ -1,11 +1,15 @@
 import { desc, inArray, lte } from 'drizzle-orm';
 import type { DB } from '@/db/client';
 import { jogadores, peladas } from '@/db/schema';
+import { acharJogador } from '@/domain/nome';
 import { nomeDoPeriodo, periodoDaUrl } from '@/domain/periodo';
 import type { LinhaRankingComNota, Periodo } from '@/domain/ranking';
-import { dataDe, mesDe } from '@/domain/tempo';
+import { mesDaVez, reais, SEM_DATA } from '@/domain/mensalidade';
+import { dataDe } from '@/domain/tempo';
+import { lerConfig, lerMes, nomesDosMensalistas } from '@/server/mensalidades';
 import { previaMensalistasDoMes } from '@/server/mensalistas';
 import { historicoDaPelada } from '@/server/partidas';
+import { idDaPeladaDaData } from '@/server/pelada';
 import { estadoDaSemanaSemCriar } from '@/server/presencas';
 import { periodosDisponiveis, rankingDoPeriodo } from '@/server/ranking';
 import { timesDaPelada } from '@/server/times';
@@ -98,7 +102,7 @@ export function ordenarArtilharia<T extends { nome: string; gols: number; assist
 }
 
 /** `timesPendentes`: há times propostos esperando votos; enquanto houver, a IA não vê time nenhum. */
-export function ferramentasDeLeitura(db: DB, agora: () => Date, op: { timesPendentes?: () => boolean } = {}): Ferramenta[] {
+export function ferramentasDeLeitura(db: DB, agora: () => Date, op: { timesPendentes?: () => boolean; pix?: { valor: string; chave: string } | null } = {}): Ferramenta[] {
   const ranking = async (periodoTxt: string | undefined) => {
     const { periodo, linhas } = await rankingDoPeriodoPedido(db, agora(), periodoTxt);
     return { periodo: nomeDoPeriodo(periodo), linhas };
@@ -125,13 +129,57 @@ export function ferramentasDeLeitura(db: DB, agora: () => Date, op: { timesPende
     },
     {
       nome: 'mensalistas_do_mes',
-      descricao: 'Os mensalistas do mês atual.',
+      descricao: 'Os mensalistas do mês da próxima pelada (no fim do mês, já é o mês que vem).',
       parametros: semParametros,
       async executar() {
-        const mes = mesDe(agora());
+        const mes = mesDaVez(agora());
         const { ids, copiado } = await previaMensalistasDoMes(db, mes);
         const linhas = ids.length ? await db.select({ nome: jogadores.nome }).from(jogadores).where(inArray(jogadores.id, ids)) : [];
         return { mes, aindaNaoDefinidos: copiado, mensalistas: linhas.map((l) => l.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')) };
+      },
+    },
+    {
+      nome: 'ficha_do_jogador',
+      descricao: 'Os números de uma pessoa (pontos, jogos, vitórias, gols, assistências, aproveitamento e posição) num período. Para "quantos gols eu tenho", "como tá o Caio".',
+      parametros: { type: 'object', properties: { nome: { type: 'string', description: 'O nome no site.' }, periodo: { type: 'string', description: 'Vazio para o mês; "geral" para tudo; ou AAAA-MM.' } }, required: ['nome', 'periodo'], additionalProperties: false },
+      async executar(args) {
+        const { nome, periodo: p } = (args ?? {}) as { nome?: string; periodo?: string };
+        const { periodo, linhas } = await ranking(p?.trim() || undefined);
+        const achado = nome ? acharJogador(nome, linhas) : null;
+        if (!achado) return { periodo, aviso: `${nome ?? 'Essa pessoa'} não tem partida nesse período.` };
+        if (!('jogador' in achado)) return { periodo, variosComEsseNome: achado.varios.map((v) => v.nome) };
+        const l = achado.jogador;
+        return { periodo, nome: l.nome, posicao: linhas.indexOf(l) + 1, de: linhas.length, pontos: l.pontos, jogos: l.jogos, vitorias: l.vitorias, empates: l.empates, derrotas: l.derrotas, gols: l.gols, assistencias: l.assistencias, aproveitamento: l.aproveitamento };
+      },
+    },
+    {
+      nome: 'situacao_de_pagamento',
+      descricao: 'Pagamentos: a chave Pix, o valor da diária, a mensalidade do mês (se está aberta, o valor, a data limite) e, para uma pessoa, se é mensalista e se já pagou. Para "já paguei?", "qual o Pix?", "quanto é a diária?", "quanto é a mensalidade?", "até quando pago?". Só responda de uma pessoa se ela mesma perguntou ou se for organizador no privado.',
+      parametros: { type: 'object', properties: { nome: { type: 'string', description: 'O nome no site, ou vazio para só o mês.' } }, required: ['nome'], additionalProperties: false },
+      async executar(args) {
+        const { nome } = (args ?? {}) as { nome?: string };
+        const mes = mesDaVez(agora());
+        const aberto = await lerMes(db, mes);
+        const config = await lerConfig(db);
+        const base = { pix: op.pix?.chave ?? 'não sei', diaria: op.pix ? `R$ ${op.pix.valor}` : 'não sei', comoPagar: 'manda o comprovante no grupo', mes, aberta: !!aberto, valor: aberto || config ? reais(aberto?.valorCentavos ?? config!.valorCentavos) : 'ainda não definido', dataLimite: aberto ? (aberto.vencimento === SEM_DATA ? 'sem data limite' : aberto.vencimento) : null };
+        if (!nome?.trim()) return base;
+        const pessoas: { nome: string; situacao: string }[] = aberto ? aberto.itens.filter((i) => i.situacao !== 'cancelada') : (await nomesDosMensalistas(db, mes)).map((x) => ({ ...x, situacao: 'aberta' as const }));
+        const achado = acharJogador(nome, pessoas);
+        if (!achado || !('jogador' in achado)) return { ...base, pessoa: nome, mensalista: false, aviso: 'Não é mensalista neste mês; joga como diarista.' };
+        return { ...base, pessoa: achado.jogador.nome, mensalista: true, ...(aberto ? { situacao: achado.jogador.situacao === 'aberta' ? 'falta pagar' : achado.jogador.situacao } : {}) };
+      },
+    },
+    {
+      nome: 'partidas_de_uma_data',
+      descricao: 'As partidas e os placares de uma pelada passada, pela data. Para "quanto foi na quarta passada", "placares do dia 25/11".',
+      parametros: { type: 'object', properties: { data: { type: 'string', description: 'AAAA-MM-DD.' } }, required: ['data'], additionalProperties: false },
+      async executar(args) {
+        const { data } = (args ?? {}) as { data?: string };
+        if (!data || !/^\d{4}-\d{2}-\d{2}$/.test(data)) throw new ErroDeFerramenta('A data é AAAA-MM-DD.');
+        const id = await idDaPeladaDaData(db, data);
+        if (id === null) return { data, aviso: 'Não tem pelada nessa data.' };
+        const historico = await historicoDaPelada(db, id);
+        return { data, partidas: historico.map((h, i) => ({ numero: i + 1, timeA: h.timeA.cor, timeB: h.timeB.cor, placarA: h.placar.A, placarB: h.placar.B, resultado: h.resultado })) };
       },
     },
     {

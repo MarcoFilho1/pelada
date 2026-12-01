@@ -10,6 +10,8 @@ import * as M from '@/server/mensalidades';
 import { definirMensalistas } from '@/server/mensalistas';
 import { obterPeladaDaSemana } from '@/server/pelada';
 import { confirmar, fotoDaPresenca } from '@/server/presencas';
+import { gravarRecado } from '@/server/ponte-do-robo';
+import { agendar, lerAgendados } from '@/robo/agendados';
 import { createTestDb } from '../helpers/db';
 
 const em = (s: string) => new Date(`${s}-03:00`);
@@ -57,8 +59,12 @@ const sit = async (nome: string) => (await M.lerMes(db, MES))?.itens.find((i) =>
 const membros = async () => (await M.nomesDosMensalistas(db, MES)).map((x) => x.nome);
 const para = (i: number) => privado.filter((p) => p.i === i).map((p) => p.partes.join(' | '));
 
+/** Já aprendeu que pode mandar no grupo sem perguntar (as prévias têm testes próprios). */
+const semPrevia = () => gravarRecado(db, 'previas-do-grupo', JSON.stringify(Object.fromEntries(['abrir', 'lembrar', 'divulgar', 'aviso'].map((t) => [t, { seguidas: 3 }]))), SEG);
+
 beforeEach(async () => {
   db = await createTestDb();
+  await semPrevia();
   ids = {};
   for (const nome of ['Ana', 'Bia', 'Caio', 'Davi', 'Zeca']) ids[nome] = (await db.insert(jogadores).values({ nome }).returning())[0].id;
   await definirMensalistas(db, '2026-11', [ids.Ana, ids.Bia, ids.Caio]);
@@ -455,8 +461,7 @@ describe('rotina do mês', () => {
     expect((await diz('até sexta', PEPE))!.join()).toMatch(/até dia 04\/12[\s\S]*Abri[\s\S]*corre junto/);
     expect(grupo[0]).toMatch(/Ana, Bia e Caio[\s\S]*Pix chave@pix/);
     const de = await diz('Mande a lista atual no grupo e peca pra galera ir confirmando e pagando', PEPE);
-    expect(de![0]).toContain('presença de quarta é outra');
-    await diz('sim', PEPE);
+    expect(de![0]).toBe('Mandei lá no grupo');
     expect(grupo.at(-1)).toMatch(/Os mensalistas de dezembro são Ana, Bia e Caio[\s\S]*R\$ 44 no Pix chave@pix/);
     expect(interpretarMensalistas('como organizar os mensalistas?')).toBeNull();
     expect(interpretarMensalistas('manda a lista no grupo')).toBeNull();
@@ -582,6 +587,76 @@ describe('rotina do mês', () => {
     expect(await m.retomar(1, SEG)).toBeNull();
     m.retomou(1);
     expect((await diz('pode', PEPE))!.join()).toContain('até quando');
+  });
+  it('antes de ir ao grupo o dono vê o resumo; mostra, acrescenta, e aprende depois de 3 "certo"', async () => {
+    await abrir();
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    const h = (min: number) => new Date(SEG.getTime() + min * 60_000);
+    const pede = async (min: number) => diz('manda os mensalistas no grupo e cobra o pessoal', PEPE, h(min));
+    const n = grupo.length;
+    const r1 = await pede(1);
+    expect(r1).toHaveLength(1);
+    expect(r1![0]).toMatch(/^Envio no grupo avisando quem são os mensalistas[\s\S]*R\$ 44 até quarta, 02\/12, com a chave Pix e pedindo o comprovante, certo\?$/);
+    expect((await diz('mostra como vai ficar', PEPE, h(2)))!.join()).toMatch(/Ana, Bia e Caio[\s\S]*chave@pix[\s\S]*Envio assim\?$/);
+    expect((await diz('acrescenta que é pra mandar até meio dia', PEPE, h(3)))!.join()).toContain('meio dia');
+    expect(grupo).toHaveLength(n);
+    expect((await diz('certo', PEPE, h(4)))![0]).toBe('Mandei lá no grupo');
+    expect(grupo.at(-1)).toContain('meio dia');
+    await pede(10);
+    await diz('sim', PEPE, h(11));
+    await pede(20);
+    expect((await diz('sim', PEPE, h(21)))!.join()).toContain('Já peguei o jeito');
+    const direto = await pede(30);
+    expect(direto![0]).toBe('Mandei lá no grupo');
+    await diz('me pergunta antes de mandar no grupo', PEPE, h(31));
+    expect((await pede(40))![0]).toContain('certo?');
+    expect((await diz('não', PEPE, h(41)))!.join()).toContain('O que eu mudo?');
+  });
+  it('quem pede não é o dono: a prévia vai para ele, e só depois sai no grupo', async () => {
+    await abrir();
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    const n = grupo.length;
+    const r = await diz('lembra quem falta', MARCO);
+    expect(r!.at(-1)).toMatch(/Confirma|certo|Posso|Pode/);
+    expect((await diz('sim', MARCO))![0]).toContain('dar o ok');
+    expect(grupo).toHaveLength(n);
+    expect(para(1).at(-1)).toMatch(/Marco pediu[\s\S]*certo\?/);
+    expect((await diz('pode', PEPE))![0]).toContain('Lembrei no grupo');
+    expect(grupo.length).toBe(n + 1);
+  });
+  it('agenda: lembra amanhã, na hora certa, uma vez; ver e cancelar; fora de hora e atrasado', async () => {
+    await abrir();
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    const n = grupo.length;
+    expect((await diz('lembra o pessoal amanha', PEPE))![0]).toMatch(/^Amanhã às 10h eu lembro no grupo quem ainda não tiver pago[\s\S]*certo\?$/);
+    expect((await diz('sim', PEPE))![0]).toBe('Marquei pra amanhã às 10h');
+    expect((await diz('o que tem agendado', PEPE))![0]).toContain('amanhã às 10h');
+    await m.fazerAgendados(em('2026-12-01T09:59:00'));
+    expect(grupo).toHaveLength(n);
+    grupoFora = true;
+    await m.fazerAgendados(em('2026-12-01T10:00:00'));
+    expect(await lerAgendados(db)).toHaveLength(1);
+    grupoFora = false;
+    await m.fazerAgendados(em('2026-12-01T10:06:00'));
+    await m.fazerAgendados(em('2026-12-01T10:12:00'));
+    expect(grupo.slice(n).filter((x) => x.includes('chave@pix'))).toHaveLength(1);
+    expect(para(1).at(-1)).toBe('Mandei no grupo o que tu tinha marcado');
+    expect((await diz('lembra a galera amanhã às 23h', PEPE))![0]).toContain('só entre 9h e 21h');
+    expect((await diz('às 18', PEPE))![0]).toContain('às 18h');
+    await diz('sim', PEPE);
+    expect((await diz('cancela o lembrete', PEPE))![0]).toContain('Cancelei');
+    await agendar(db, { em: em('2026-12-01T10:00:00').toISOString(), oque: 'aviso', partes: ['oi'], quem: 1 }, SEG);
+    await m.fazerAgendados(em('2026-12-01T19:00:00'));
+    expect(grupo.at(-1)).not.toContain('oi');
+    expect(para(1).at(-1)).toContain('fora do ar');
+    expect(await lerAgendados(db)).toEqual([]);
+  });
+  it('aviso escrito: quem manda na pelada vê antes', async () => {
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    const r = await m.executar({ tipo: 'aviso', texto: 'Quarta começa 20h' }, PEPE, SEG);
+    expect(r).toEqual(['Envio no grupo: "Quarta começa 20h", certo?']);
+    await diz('sim', PEPE);
+    expect(grupo.at(-1)).toBe('Quarta começa 20h');
   });
   it('a data limite se combina com o dono antes de abrir: data, sem data, e muda depois', async () => {
     await M.definirValor(db, 4400, SEG);

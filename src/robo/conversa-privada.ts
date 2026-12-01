@@ -22,6 +22,10 @@ export const VALIDADE_DESFAZER_MS = 30 * 60_000;
 export const MAX_FALAS = 24;
 /** Cada fala vai cortada (a lista e os times inteiros ocupariam tokens à toa). */
 export const MAX_TEXTO_FALA = 700;
+/** A conversa do grupo, como se fosse mais uma. */
+const GRUPO = 'grupo';
+export const VALIDADE_DO_GRUPO_MS = 2 * 60 * 60_000;
+export const MAX_FALAS_DO_GRUPO = 12;
 /** Quantas mensagens com mudança na lista dá para desfazer, da mais nova para a mais velha. */
 export const MAX_DESFAZER = 5;
 
@@ -73,8 +77,8 @@ export class ConversasPrivadas {
   }
 
   /** As falas anteriores, da mais velha para a mais nova; as da pessoa com a hora na frente. */
-  historico(quem: string, now: Date): Fala[] {
-    const falas = (this.conversas.get(chaveDe(quem))?.falas ?? []).filter((f) => now.getTime() - f.quando < VALIDADE_CONVERSA_MS);
+  historico(quem: string, now: Date, validade = VALIDADE_CONVERSA_MS): Fala[] {
+    const falas = (this.conversas.get(chaveDe(quem))?.falas ?? []).filter((f) => now.getTime() - f.quando < validade);
     return falas.map((f) => ({ papel: f.papel, texto: f.papel === 'user' ? `[${hora(f.quando, now)}] ${f.texto}` : f.texto }));
   }
 
@@ -89,6 +93,17 @@ export class ConversasPrivadas {
   registrar(quem: string, pergunta: string, resposta: string, now: Date): void {
     if (!pergunta.trim() || !resposta.trim()) return;
     this.por(quem, [{ papel: 'user', texto: pergunta, quando: now.getTime() }, { papel: 'assistant', texto: resposta, quando: now.getTime() }], now);
+  }
+
+  /** No grupo: quem falou, o que pediu e o que o robô respondeu (só o que ele respondeu). */
+  registrarGrupo(nome: string, pergunta: string, resposta: string, now: Date): void {
+    if (!pergunta.trim() || !resposta.trim()) return;
+    this.por(GRUPO, [{ papel: 'user', texto: `${nome}: ${pergunta}`.slice(0, 220), quando: now.getTime() }, { papel: 'assistant', texto: resposta.slice(0, 300), quando: now.getTime() }], now);
+  }
+
+  /** As últimas respostas no grupo, das últimas 2 horas. */
+  historicoDoGrupo(now: Date): Fala[] {
+    return this.historico(GRUPO, now, VALIDADE_DO_GRUPO_MS).slice(-MAX_FALAS_DO_GRUPO);
   }
 
   /** O que o robô mandou sem a pessoa perguntar (aviso, pergunta do mês): faz parte da conversa. */

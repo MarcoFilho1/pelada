@@ -702,6 +702,8 @@ async function laco(): Promise<void> {
     // O que de fato saiu, para o diário das conversas (a auto-revisão lê).
     const enviado: string[] = [];
     const anotar = (erro?: string) => {
+      // O caderno também aprende com o que o robô responde no grupo.
+      if (cadernoLigado && !m.privado && m.grupoId === grupoId && enviado.length) ouvir(pastaDoOuvido, { quando: new Date(), quem: 'Bald (o robô, respondendo)', texto: enviado.join(' / ') });
       const entrada = { quando: m.quando.toISOString(), onde: m.privado ? ('privado' as const) : ('grupo' as const), quem: m.remetenteNome, recebido: m.texto, enviado, ...(erro ? { erro } : {}) };
       registrarConversa(PASTA_DO_DIARIO, entrada);
       espelharNoBanco?.('conversa', JSON.stringify(entrada), m.quando);
@@ -765,7 +767,7 @@ async function laco(): Promise<void> {
         urlSite,
         // Leitura primeiro, ações depois: a ordem das ferramentas é fixa (prefixo do cache).
         perguntar: (texto, { agora, acoes, quem, ehJonas, jogador, privado, historico, contexto }) =>
-          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico, contexto, ...(privado ? { feitos: feitosNoGrupo() } : {}) }),
+          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { pix, timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico, contexto, ...(privado ? { feitos: feitosNoGrupo() } : {}) }),
         enviar: async (texto: string, op?: { cancelavel?: () => boolean }) => {
           const r = await enviar(texto, op);
           if (r !== 'cancelada') enviado.push(texto);
@@ -905,6 +907,17 @@ async function laco(): Promise<void> {
       hoje,
       desde: mens?.desde ?? hoje,
     });
+    /** Além do ✅, confirma com uma frase curta (no grupo, ou a quem encaminhou). */
+    const confirmarPagamento = async (quem: string, oque: 'mensalidade' | 'diária') => {
+      const frases = [`Caiu, ${quem}, ${oque} confirmada`, `Recebi a ${oque} de ${quem}, valeu`, `Boa ${quem}, ${oque} tá paga`, `Fechou, ${quem}, marquei tua ${oque}`];
+      const frase = frases[Math.floor(Math.random() * frases.length)];
+      try {
+        if (m.privado) await (await conexao!).enviar(m.grupoId, `Marquei a ${oque} de ${quem}`);
+        else await (await conexao!).enviar(m.grupoId, frase);
+      } catch (err) {
+        log(`confirmação do pagamento não saiu: ${(err as Error).message}`);
+      }
+    };
     const ok = () => {
       reagirEm(m.grupoId, m.id!)('✅');
       reacoes.delete(m.id!);
@@ -933,6 +946,7 @@ async function laco(): Promise<void> {
           await Mensalidades.anotarAviso(db, mens!.mes, 'novidade', now);
           ok();
           log(`mensalidade de ${decisao.pessoa.nome} paga por comprovante`);
+          await confirmarPagamento(decisao.pessoa.nome, 'mensalidade');
           return true;
         } catch (err) {
           if (!(err instanceof Mensalidades.ErroMensalidade)) throw err;
@@ -958,6 +972,7 @@ async function laco(): Promise<void> {
     };
     gravar(estado);
     log(`comprovante de ${nome}${d ? '' : ' (não sei qual diarista é)'}`);
+    if (d) await confirmarPagamento(nome, 'diária');
     return true;
   };
 

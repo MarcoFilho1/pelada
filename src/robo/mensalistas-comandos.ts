@@ -7,6 +7,13 @@ import { dataDe } from '@/domain/tempo';
 
 export type Pedido =
   | { tipo: 'mensalistas' | 'quem_falta' | 'total' | 'lembrar' | 'parar' | 'voltar_lembretes' | 'tirar_devedores' | 'interessados' | 'quanto' | 'desfazer' | 'ajuda' | 'explica' | 'solta_lista' | 'segura_lista' | 'organizar' | 'divulgar' }
+  /** Para depois: lembrar quem falta, mandar os mensalistas ou um aviso no grupo. */
+  | { tipo: 'agendar'; oque: 'lembrar' | 'divulgar' | 'aviso'; quando: string; texto?: string }
+  | { tipo: 'agenda' | 'desagendar' }
+  /** Um aviso escrito, no grupo. */
+  | { tipo: 'aviso'; texto: string }
+  /** Parar (ou voltar) de mostrar antes de mandar no grupo. */
+  | { tipo: 'previas'; mostrar: boolean }
   /** Abrir o mês; a frase pode já trazer o valor e a data ("por 44, até dia 10"). */
   | { tipo: 'abrir'; valor?: string; ate?: string }
   /** A data limite da mensalidade: 'sexta', 'dia 10', 'sem data'. */
@@ -166,6 +173,12 @@ function lerPedido(texto: string): Pedido | null {
   const prazo = /^(?:muda|mudar|troca|bota|coloca|poe|deixa)?\s*(?:a |o )?(?:data limite|data|prazo|limite|vencimento) d[ae] mensalidade (?:pra|para|pro|e|eh|ate|no|fica)\s*(?:o |a )?(.+)$/u.exec(n);
   if (prazo) return { tipo: 'prazo', ate: prazo[1] };
   if (/^(?:tira|deixa|bota|mensalidade)?\s*(?:a )?(?:mensalidade )?(?:sem data limite|sem prazo|a data limite da mensalidade)$/u.test(n)) return { tipo: 'prazo', ate: 'sem data' };
+  if (/^(?:o que|oq|quais) (?:ta|esta|tem|voce tem|tu tem|tao) (?:agendado|marcado|programado)s?$|^(?:ver )?(?:a )?agenda$|^agendados$/u.test(n)) return { tipo: 'agenda' };
+  if (/^(?:cancela|cancelar|tira|apaga|desmarca|desagenda)(?:r)? (?:o |os |esse |esses |tudo que ta )?(?:lembretes?|avisos?|agendamentos?|agendados?|agendado)(?: agendados?)?(?: de .+)?$/u.test(n)) return { tipo: 'desagendar' };
+  if (/^(?:pode )?(?:manda|mandar|envia|enviar) (?:direto|sem (?:me )?perguntar)(?: no grupo)?$|^nao precisa (?:mais )?(?:me )?perguntar(?: antes)?(?: de mandar)?(?: no grupo)?$/u.test(n)) return { tipo: 'previas', mostrar: false };
+  if (/^(?:me )?(?:pergunta|pergunte|mostra|mostre)(?: sempre)? antes de (?:mandar|enviar)(?: no grupo)?$/u.test(n)) return { tipo: 'previas', mostrar: true };
+  const lembra = /^(?:me )?(?:lembra|lembre|lembrar|cobra|cobre|cobrar|avisa|avise) (?:o pessoal|a galera|o povo|todo mundo|eles|geral|quem (?:ainda )?(?:falta|deve|nao pagou)|a turma)(?: (?:d[ae] )?(?:mensalidade|mes|pagar|de pagar))? ((?:amanha|hoje|segunda|terca|quarta|quinta|sexta|sabado|domingo|dia \d|as \d|daqui|na |no |depois de amanha).*)$/u.exec(n);
+  if (lembra) return { tipo: 'agendar', oque: 'lembrar', quando: lembra[1] };
   const abre = /^(?:pode abrir|abre|abrir|abra|comeca|comecar|inicia|iniciar) a (?:cobranca da )?mensalidade(?: (?:de|do) \p{L}+)?(?:,? (?:por|a|com|valor(?: de)?) (?:r\$ ?)?(\d{1,4}(?:[.,]\d{1,2})?)(?: reais| conto)?)?(?:,? (?:e )?(sem (?:data|prazo|limite)(?: limite)?|(?:ate|pra|para) .+))?$/u.exec(n);
   if (abre) return { tipo: 'abrir', ...(abre[1] ? { valor: abre[1] } : {}), ...(abre[2] ? { ate: abre[2] } : {}) };
   if (/^(?:lembra|lembre|lembrar|cobra|cobre|cobrar) (?:quem (?:ainda )?(?:falta|nao pagou|deve)|os que faltam)(?: (?:pagar )?(?:a |o )?(?:mensalidade|mes))?(?: no grupo)?$/u.test(n)) return { tipo: 'lembrar' };
@@ -272,6 +285,17 @@ export function querOsComandos(texto: string): boolean {
   const ps = normalizarNome(texto).replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter((p) => p && !/^(?:k{2,}|(?:ha|rs){2,})$/u.test(p));
   return ps.some((p) => QUER.has(p)) && ps.every((p) => QUER.has(p) || ENFEITE.has(p));
 }
+
+/** "acrescenta que…", "fala também que…": mais uma frase no que vai ao grupo. */
+export function lerAcrescimo(texto: string): string | null {
+  const m = /^\s*(?:e\s+)?(?:(?:acrescenta|adiciona|completa|p[õo]e|bota|coloca)(?:\s+(?:tamb[ée]m|tbm|a[íi]|junto|mais))?|(?:fala|diz|avisa|pede)\s+(?:tamb[ée]m|tbm))(?:\s+que)?\s*[:,]?\s+([\s\S]{4,300})$/iu.exec(texto);
+  if (!m) return null;
+  const t = m[1].trim().replace(/[.]$/u, '');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** "mostra como vai ficar", "manda o texto". */
+export const querVer = (texto: string): boolean => /(?:^| )(?:mostra|como (?:vai ficar|fica|vai sair)|ver (?:o texto|antes|como)|qual (?:o )?texto|manda o texto)(?: |$)/u.test(normalizarNome(texto).replace(/[?!.]+$/u, ''));
 
 /** "não quero mexer agora", "depois vejo isso", "outra hora". */
 export function agoraNao(texto: string): boolean {

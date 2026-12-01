@@ -512,7 +512,8 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
   // A IA leva alguns segundos: a ampulheta mostra logo que a mensagem foi vista.
   c.reagir?.(REACAO_PENSANDO);
   // No privado, a IA vê as últimas falas: "troca o Caio pelo Jonas" e "desfaz" dependem do que veio antes.
-  const historico = m.privado && m.remetenteTelefone ? c.memoria?.historico(m.remetenteTelefone, m.quando) : undefined;
+  // No grupo, as últimas coisas que ele respondeu ali (2 horas): "e ele?", "isso", "foi o que tu disse".
+  const historico = m.privado ? (m.remetenteTelefone ? c.memoria?.historico(m.remetenteTelefone, m.quando) : undefined) : c.memoria?.historicoDoGrupo(m.quando);
   const gestor = gestorDe(m, c);
   const contexto = gestor ? await c.mensalistas!.conversa.textoDaPergunta(gestor.indice, m.quando).catch(() => null) : null;
   const r = await c.perguntar(texto, {
@@ -908,7 +909,7 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
       nome: 'mandar_aviso_no_grupo',
       altera: true,
       descricao:
-        'Manda no grupo um aviso escrito por você a pedido do organizador (ex.: "avisa lá no grupo que a nota do Fernando mudou"). Escreva o aviso no jeito do grupo, curto, em até 3 mensagens separadas por linha em branco. Nunca mande sem o organizador pedir para avisar o grupo. Para a lista ou os times, use as ferramentas próprias.',
+        'Manda no grupo um aviso escrito por você a pedido do organizador (ex.: "avisa lá no grupo que a nota do Fernando mudou"). Escreva o aviso no jeito do grupo, curto, só com o que o organizador disse (não acrescente conselho, convite nem "bora"), em até 3 mensagens separadas por linha em branco. Se ele quiser mudar um aviso que ainda espera o "certo", chame de novo com o texto mudado. Nunca mande sem o organizador pedir para avisar o grupo. Para a lista ou os times, use as ferramentas próprias.',
       parametros: comTexto,
       async executar(args) {
         const { texto } = args as { texto?: unknown };
@@ -917,6 +918,9 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
         if (texto.length > TAM_MAX_AVISO) throw new ErroDeFerramenta(`O aviso passou de ${TAM_MAX_AVISO} letras; resuma.`);
         try {
           const partes = texto.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+          // Quem cuida dos mensalistas vê o aviso antes (até o robô aprender).
+          const g = gestorDe(m, c);
+          if (g) return new TextoPronto((await c.mensalistas!.conversa.executar({ tipo: 'aviso', texto }, g, m.quando)).join('\n\n'), 'acao', undefined, [], true);
           if (c.anunciarPartesNoGrupo && partes.length > 1) await c.anunciarPartesNoGrupo(partes);
           else await c.anunciarNoGrupo(texto.trim());
         } catch (err) {
@@ -1093,7 +1097,9 @@ export async function responder(m: MensagemRecebida, c: ContextoDaResposta): Pro
     });
     return responderComando({ tipo: 'pronto', partes: [texto] }, m, c);
   }
-  return responderComando(cmd, m, c);
+  const r = await responderComando(cmd, m, c);
+  if (r) c.memoria?.registrarGrupo(jogadorDoRemetente(m, c) ?? quemPediu(m), m.texto, r.texto, m.quando);
+  return r;
 }
 
 /**
@@ -1207,6 +1213,12 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
     ferramenta('mensalistas_ver', 'Mostra os mensalistas do mês: situacao (quem pagou e quem falta), total (quanto entrou), fila (quem quer ser mensalista) ou preco_para_entrar (quanto paga e quando começa quem entra agora). Use também para saber se uma pessoa pagou a mensalidade.', comEnum('o_que', ['situacao', 'total', 'fila', 'preco_para_entrar'], 'O que mostrar.'), (a) => escolha(a, 'o_que', { situacao: { tipo: 'mensalistas' }, total: { tipo: 'total' }, fila: { tipo: 'interessados' }, preco_para_entrar: { tipo: 'quanto' } }), false),
     ferramenta('mensalistas_organizar', 'Começa a acertar os mensalistas do mês com quem pediu para organizar, montar, fechar ou começar os mensalistas ou a mensalidade: mostra quem são e pergunta se pode abrir.', semParametros, () => ({ tipo: 'organizar' }), false),
     ferramenta('mensalistas_divulgar', 'Manda no grupo os MENSALISTAS do mês com o valor, o prazo e o Pix, pedindo para pagarem. Use quando pedirem para mandar no grupo a lista de mensalistas ou para o pessoal pagar a mensalidade (inclusive "manda a lista atual no grupo e pede pra irem pagando" numa conversa sobre mensalidade). Nunca use mandar_lista_no_grupo nem mandar_aviso_no_grupo para isso.', semParametros, () => ({ tipo: 'divulgar' })),
+    ferramenta('agendar_no_grupo', 'Marca para depois ("lembra o pessoal amanhã", "sexta de tarde manda os mensalistas", "amanhã às 10 avisa que..."). oque: lembrar (quem falta pagar a mensalidade), divulgar (os mensalistas) ou aviso (um texto). Use sempre que falarem de um momento futuro para mandar algo no grupo.', comTextos({ oque: '"lembrar", "divulgar" ou "aviso".', quando: 'Como a pessoa disse: "amanhã", "sexta às 18h", "daqui a 2 horas".', texto: 'Só no aviso: o texto, no jeito do grupo, só com o que a pessoa disse; senão, vazio.' }), (a) => {
+      const oque = campo(a, 'oque');
+      return oque === 'lembrar' || oque === 'divulgar' || oque === 'aviso' ? { tipo: 'agendar', oque, quando: campo(a, 'quando'), ...(campo(a, 'texto') ? { texto: campo(a, 'texto') } : {}) } : null;
+    }),
+    ferramenta('ver_agendados', 'O que está marcado para mandar no grupo.', semParametros, () => ({ tipo: 'agenda' }), false),
+    ferramenta('cancelar_agendados', 'Cancela o que está marcado para mandar no grupo.', semParametros, () => ({ tipo: 'desagendar' })),
     ferramenta('mensalistas_explicar', 'Explica como usar os mensalistas e a mensalidade. Use sempre que a pessoa pedir os comandos, perguntar como funciona ou o que dá para fazer, ou disser que não entendeu isso. Não explique com as suas palavras.', semParametros, () => ({ tipo: 'explica' }), false),
     ferramenta('mensalistas_historico', 'O histórico de mensalidades de uma pessoa.', comNome, (a) => ({ tipo: 'historico', nome: lerNome(a) }), false),
     ferramenta('mensalidade_pagou', 'Marca que uma ou mais pessoas pagaram a MENSALIDADE. Só quando o organizador afirmar que pagaram (não quando ele só conta o que alguém disse).', comTextos({ nomes: 'Os nomes, separados por vírgula.', mes: 'O mês, se ele disse (ex.: "novembro"); senão, vazio.' }), (a) => {

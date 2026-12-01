@@ -1364,7 +1364,7 @@ describe('privado: memória da conversa, troca nos times e desfazer', () => {
   const noPrivado = (texto: string, tel = ADMIN, nome = 'Marco', quando = t('2026-11-10T15:40:00')) =>
     msg(texto, { privado: true, grupoId: `${tel}@s.whatsapp.net`, remetenteTelefone: tel, remetenteNome: nome, mencionaORobo: false, quando });
 
-  it('a IA recebe as falas anteriores do privado (e o grupo nunca recebe histórico)', async () => {
+  it('a IA recebe as falas anteriores do privado; no grupo, só as do grupo', async () => {
     const memoria = new ConversasPrivadas();
     const perguntar = vi.fn(async () => 'Feito!');
     const c = ctx({ memoria, perguntar });
@@ -1377,6 +1377,8 @@ describe('privado: memória da conversa, troca nos times e desfazer', () => {
     ]);
     await responder(msg('e aí?'), c);
     expect((perguntar.mock.calls.at(-1) as unknown as [string, { historico?: unknown }])[1].historico).toBeUndefined();
+    await responder(msg('e ele?'), c);
+    expect((perguntar.mock.calls.at(-1) as unknown as [string, { historico?: { texto: string }[] }])[1].historico!.map((f) => f.texto).join()).toMatch(/e aí\?[\s\S]*Feito!/);
   });
 
   it('desfazer: volta as mudanças da última mensagem que mexeu na lista (da última para a primeira)', async () => {
