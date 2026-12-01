@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ERRO_IA } from '@/robo/ia';
 import { EnvioIncerto, ErroDeLimite } from '@/robo/limite';
 import { textoWhatsApp } from '@/domain/copiarLista';
 import type { EstadoDaSemana } from '@/server/presencas';
