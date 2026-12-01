@@ -6,7 +6,8 @@ Responda e escreva tudo em português do Brasil.
 
 ## O que ler (o dia de hoje; com `DESDE`, tudo o que veio depois dela, em um ou mais arquivos)
 - Conversas do dia (uma linha JSON por conversa: quem falou, o que chegou, o que o robô mandou, erro):
-  `$CONVERSAS` (arquivo do dia; pode não existir se ninguém falou com o robô).
+  `$CONVERSAS` (arquivo do dia; pode não existir se ninguém falou com o robô). Com `erro` e sem `enviado`, a pessoa ficou
+  sem resposta: comece por essas.
 - Log do robô do dia: as linhas de `$ROBO_LOG` que começam com a data de hoje (`$HOJE`).
 - (Só se `$GATE_DB` for um arquivo que existe; com o robô num celular ele não está disponível: pule.)
   Mensagens que saíram pelo ZapGate (só leitura!): `sqlite3 -readonly "$GATE_DB"`, tabela `activity`
