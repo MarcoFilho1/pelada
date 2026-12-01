@@ -170,7 +170,8 @@ describe('comandos', () => {
   it('interessados, preço, total e histórico', async () => {
     await abrir();
     expect((await diz('o Davi quer ser mensalista'))![0]).toContain('Davi é o 1º da fila de mensalista');
-    expect(await m.interessadoPeloNome('Zeca', SEG)).toContain('Zeca é o 2º da fila de mensalista');
+    // O mês já começou: vai para a fila do próximo.
+    expect(await m.interessadoPeloNome('Zeca', em('2026-12-03T10:00:00'))).toContain('Zeca é o 2º da fila de mensalista');
     expect(await m.interessadoPeloNome('Ana', SEG)).toBe('Ana já é mensalista');
     expect((await diz('quem quer ser mensalista'))![0]).toBe('Querem ser mensalista, por ordem: Davi e Zeca');
     expect((await diz('quanto o João paga pra entrar agora', MARCO, em('2026-12-03T10:00:00')))!.join()).toMatch(/R\$ 44.*janeiro/);
@@ -973,8 +974,51 @@ describe('sair dos mensalistas pelo grupo da pelada (01/12)', () => {
     expect(await m.querSairPeloNome('Caio', null, SEG, 'Ana')).toBe('Beleza, perguntei pro pessoal da organização');
     expect(privado[0].partes[0]).toContain('Ana pediu no grupo pra tirar Caio');
     const antes = privado.length;
-    expect(await m.querSairPeloNome('Caio', null, SEG)).toContain('tô esperando');
+    expect(await m.querSairPeloNome('Caio', null, SEG, 'Bia')).toContain('tô esperando');
     expect(privado.length).toBe(antes);
+    // A própria pessoa não precisa esperar.
+    expect(await m.querSairPeloNome('Caio', null, SEG)).toContain('te tirei dos mensalistas');
     expect(await m.querSairPeloNome('Zeca', null, SEG, 'Ana')).toContain('Não achei Zeca');
+  });
+});
+
+describe('entrar e sair dos mensalistas por conta própria (01/12)', () => {
+  it('sai na hora, avisa a organização e dá para desfazer; a presença não muda de lugar sozinha', async () => {
+    await abrir();
+    privado = [];
+    expect(await m.querSairPeloNome('Caio', null, SEG)).toContain('Beleza Caio, te tirei dos mensalistas de dezembro');
+    expect(await membros()).toEqual(['Ana', 'Bia']);
+    expect(privado.map((p) => p.partes.join()).join()).toContain('Caio saiu dos mensalistas de dezembro, pediu lá no grupo');
+    expect(await m.querSairPeloNome('Caio', null, SEG)).toContain('não tá na lista de mensalistas');
+  });
+  it('quem já pagou não sai sozinho: a organização decide', async () => {
+    await abrir();
+    await M.marcarPagas(db, MES, [ids.Caio], { quem: 'x', descricao: 'y', now: SEG, origem: 'manual' });
+    privado = [];
+    expect(await m.querSairPeloNome('Caio', null, SEG)).toContain('vou falar com o pessoal da mensalidade');
+    expect(await membros()).toContain('Caio');
+    expect(privado[0].partes.join()).toContain('Posso tirar?');
+  });
+  it('entra na hora se há vaga, mas só vale quando paga; volta depois de ter saído', async () => {
+    await abrir();
+    privado = [];
+    const r = await m.interessadoPeloNome('Zeca', SEG);
+    expect(r).toContain('Te botei nos mensalistas de dezembro, Zeca');
+    expect(r).toContain('Só vale quando pagar, R$ 44 no Pix chave@pix');
+    expect(await membros()).toContain('Zeca');
+    expect(await sit('Zeca')).toBe('aberta');
+    expect(privado.map((p) => p.partes.join()).join()).toContain('Zeca entrou nos mensalistas');
+    await m.querSairPeloNome('Zeca', null, SEG);
+    expect(await membros()).not.toContain('Zeca');
+    expect(await m.interessadoPeloNome('Zeca', SEG)).toContain('Te botei');
+  });
+  it('a vaga é de quem pediu antes, e nome desconhecido não entra', async () => {
+    await abrir();
+    const extra = await Promise.all(Array.from({ length: 12 }, async (_, i) => (await db.insert(jogadores).values({ nome: `Extra${i}` }).returning())[0].id));
+    await definirMensalistas(db, MES, [ids.Ana, ids.Bia, ids.Caio, ...extra]);
+    await diz('o Davi quer ser mensalista');
+    expect(await m.interessadoPeloNome('Zeca', SEG)).toContain('fila de mensalista');
+    expect(await membros()).not.toContain('Zeca');
+    expect(await m.interessadoPeloNome('Fulano', SEG)).toContain('Não sei quem você é');
   });
 });

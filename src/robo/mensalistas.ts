@@ -373,12 +373,25 @@ export class Mensalistas {
     return l.filter((x): x is M.MesAberto => !!x);
   }
 
-  /** Alguém do grupo quer sair dos mensalistas: quem cuida confirma; a presença na pelada é outra conversa. */
+  /** Alguém do grupo quer sair dos mensalistas: a própria pessoa sai na hora (se não pagou); a presença na pelada é outra conversa. */
   async querSairPeloNome(nome: string, presenca: 'joga' | 'nao_joga' | null, now: Date, pedidoPor: string | null = null): Promise<string> {
     const mes = mesDaVez(now);
     const r = this.resolver([nome], await M.nomesDosMensalistas(this.d.db, mes));
     if (typeof r === 'string') return pedidoPor ? `Não achei ${nome} nos mensalistas desse mês` : 'Tu não tá na lista de mensalistas desse mês';
     const p = r[0];
+    // Por conta própria, e sem dinheiro no meio: sai na hora, e a organização fica sabendo. Quem já pagou, eles decidem.
+    const mesAberto = await M.lerMes(this.d.db, mes);
+    if (!pedidoPor && mesAberto?.itens.find((i) => i.jogadorId === p.jogadorId)?.situacao !== 'paga') {
+      try {
+        await M.tirarMensalistas(this.d.db, mes, [p.jogadorId], { quem: p.nome, descricao: `tirar ${p.nome} dos mensalistas (pedido da própria pessoa)`, now });
+        const extra = await this.presencaDe([p], mes, presenca ?? undefined, now);
+        await this.recado([`${p.nome} saiu dos mensalistas de ${mesCurto(mes)}, pediu lá no grupo`], now);
+        return [`Beleza ${p.nome}, te tirei dos mensalistas de ${mesCurto(mes)}`, ...extra].join('\n\n');
+      } catch (e) {
+        // Não deu para tirar (é a última pessoa do mês): quem cuida decide.
+        if (!(e instanceof M.ErroMensalidade)) throw e;
+      }
+    }
     const joga = presenca === 'joga' ? ' e vai jogar quarta como diarista' : presenca === 'nao_joga' ? ' e também não joga quarta' : '';
     // Já perguntei dessa pessoa e ninguém respondeu ainda: não repete.
     for (let i = 0; i < this.d.gestores; i++) {
@@ -786,7 +799,26 @@ export class Mensalistas {
   async interessadoPeloNome(nome: string, now: Date): Promise<string> {
     const r = this.resolver([nome], await this.todos());
     if (typeof r === 'string') return 'Não sei quem você é no site. Pede pra um organizador me avisar';
-    return this.interessado(r[0], now);
+    const p = r[0];
+    const mes = mesDaVez(now);
+    const ja = await M.nomesDosMensalistas(this.d.db, mes);
+    if (ja.some((j) => j.jogadorId === p.jogadorId)) return this.interessado(p, now);
+    // Dá para entrar já neste mês e a vaga não é de quem pediu antes: entra por conta própria. Só vira mensalista de fato ao pagar.
+    const antes = (await M.listarInteressados(this.d.db)).filter((i) => i.jogadorId !== p.jogadorId).length;
+    if (mesDeEntrada(now) !== mes || ja.length + antes >= MAX_MENSALISTAS) return this.interessado(p, now);
+    try {
+      await M.botarMensalistas(this.d.db, mes, [p.jogadorId], { quem: p.nome, descricao: `colocar ${p.nome} de mensalista (pedido da própria pessoa)`, now });
+    } catch (e) {
+      if (e instanceof M.ErroMensalidade) return e.message;
+      throw e;
+    }
+    await this.recado([`${p.nome} entrou nos mensalistas de ${mesCurto(mes)}, pediu lá no grupo`], now);
+    const m = await M.lerMes(this.d.db, mes);
+    const valor = m?.valorCentavos ?? null;
+    return [
+      `Te botei nos mensalistas de ${mesCurto(mes)}, ${p.nome}`,
+      valor !== null && m ? `Só vale quando pagar, ${reais(valor)}${this.d.pixChave ? ` no Pix ${this.d.pixChave}` : ''}, aí manda o comprovante aqui` : 'Só vale quando pagar, te aviso quando abrir a mensalidade',
+    ].join('\n\n');
   }
 
   // ---- Confirmação ----------------------------------------------------------------
