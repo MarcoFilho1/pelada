@@ -23,6 +23,21 @@ const PERGUNTA =
   'Esta imagem é um comprovante de Pix ou transferência bancária já concluída (não um QR code, nem uma cobrança, nem outra coisa)? ' +
   'Responda só com JSON, sem mais nada: {"comprovante": true ou false, "pagador": "nome de quem pagou (quem enviou o dinheiro) ou null", "valor": valor em reais como número ou null, "recebedor": "nome de quem recebeu ou null", "data": "dia do pagamento como AAAA-MM-DD ou null", "codigo": "ID da transação do Pix, exatamente como aparece, ou null"}';
 
+/** O raciocínio do modelo conta no limite: com 300, a resposta vinha cortada e o comprovante sumia sem aviso (01/12). */
+const MAX_TOKENS_DA_LEITURA = 2000;
+
+/** A imagem não foi lida: pode ser um comprovante. */
+export class LeituraIncompleta extends Error {}
+
+const temJson = (texto: string): boolean => {
+  const m = /\{[\s\S]*\}/.exec(texto);
+  try {
+    return !!m && typeof (JSON.parse(m[0]) as { comprovante?: unknown }).comprovante === 'boolean';
+  } catch {
+    return false;
+  }
+};
+
 /** O JSON da resposta (tolera texto em volta); qualquer coisa estranha vale "não é comprovante". */
 export function lerResposta(texto: string): LeituraDoComprovante {
   const m = /\{[\s\S]*\}/.exec(texto);
@@ -57,13 +72,17 @@ export async function lerComprovante(
   } else {
     return NAO;
   }
-  const r = await cliente.messages.create({
-    model: modelo,
-    max_tokens: 300,
-    messages: [{ role: 'user', content: [anexo, { type: 'text', text: PERGUNTA }] }],
-  });
-  const u = r.usage;
-  if (u) aoUsar?.({ entrada: u.input_tokens ?? 0, cacheLido: u.cache_read_input_tokens ?? 0, cacheGravado: u.cache_creation_input_tokens ?? 0, saida: u.output_tokens ?? 0 });
-  const texto = r.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
-  return lerResposta(texto);
+  // Uma resposta cortada ou sem JSON não quer dizer "não é comprovante": tenta de novo e, sem conseguir, avisa.
+  for (let vez = 0; vez < 2; vez++) {
+    const r = await cliente.messages.create({
+      model: modelo,
+      max_tokens: MAX_TOKENS_DA_LEITURA,
+      messages: [{ role: 'user', content: [anexo, { type: 'text', text: PERGUNTA }] }],
+    });
+    const u = r.usage;
+    if (u) aoUsar?.({ entrada: u.input_tokens ?? 0, cacheLido: u.cache_read_input_tokens ?? 0, cacheGravado: u.cache_creation_input_tokens ?? 0, saida: u.output_tokens ?? 0 });
+    const texto = r.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
+    if (r.stop_reason !== 'max_tokens' && temJson(texto)) return lerResposta(texto);
+  }
+  throw new LeituraIncompleta('a IA não terminou de ler a imagem');
 }
