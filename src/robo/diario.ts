@@ -10,7 +10,7 @@ export const PASTA_DO_DIARIO = join(homedir(), 'Library/Logs/PeladaRobo/conversa
 /** Uma conversa: nome de quem falou (nunca telefone), o texto que chegou e as mensagens que saíram. */
 export type EntradaDoDiario = {
   quando: string;
-  onde: 'grupo' | 'privado';
+  onde: 'grupo' | 'privado' | 'organizacao';
   quem: string | null;
   recebido: string;
   enviado: string[];

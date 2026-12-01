@@ -19,6 +19,8 @@ import {
   TEXTO_SO_ADMIN_IMPORTAR,
   TEXTO_TIMES_INDEFINIDOS,
 } from '@/robo/responder';
+import { DESCONVERSAS } from '@/robo/sigilo';
+import { TEXTO_NAO_MEXI, TEXTO_TIMES_DEPOIS, TEXTO_SO_ORGANIZADOR_TIRA } from '@/robo/responder';
 import { apelidosDoEnv, calvinhoDoEnv, ferramentasDeMensalistas, ferramentasDoOrganizador, perguntaPendentes, TEXTO_LISTA_MANDADA, TEXTO_JA_MANDEI, lerTrocas, TEXTO_NADA_PARA_DESFAZER, TEXTO_SEM_TIMES_PARA_TROCAR, TEXTO_SO_ADMIN_ANOTAR, ferramentasDeAcao, PREFIXO_NAO_ENTENDI, PREFIXOS_CALVINHO, SALVOS_CALVINHO, configDasRespostas, podeGravarLista, responder, type ContextoDaResposta, type MensagemRecebida } from '@/robo/responder';
 import { CALVINHO } from '@/robo/lista-zap';
 import { GrupoRecente } from '@/robo/grupo-recente';
@@ -1316,7 +1318,7 @@ describe('privado dos organizadores', () => {
     expect(op.privado).toBe(true);
     expect(op.acoes.map((f: { nome: string }) => f.nome)).toEqual(expect.arrayContaining(['ver_notas', 'mudar_nota', 'link_do_site']));
     const g = ctx();
-    await responder(msg('qual a nota do Pepe?'), g);
+    await responder(msg('como tá o Pepe?'), g);
     const opGrupo = (g.perguntar as ReturnType<typeof vi.fn>).mock.calls[0][1];
     expect(opGrupo.privado).toBe(false);
     expect(opGrupo.acoes.map((f: { nome: string }) => f.nome)).not.toContain('ver_notas');
@@ -1737,8 +1739,8 @@ describe('ferramentas novas do organizador (privado)', () => {
 
   it('mandar_aviso_no_grupo manda o texto no grupo; vazio ou comprido demais, não', async () => {
     const c = ctx();
-    expect(await ferramenta(c, 'mandar_aviso_no_grupo').executar({ texto: 'Galera, a nota do Fernando mudou' })).toBe('Mandei o aviso lá');
-    expect(c.anunciarNoGrupo).toHaveBeenCalledWith('Galera, a nota do Fernando mudou');
+    expect(await ferramenta(c, 'mandar_aviso_no_grupo').executar({ texto: 'Galera, o horário mudou' })).toBe('Mandei o aviso lá');
+    expect(c.anunciarNoGrupo).toHaveBeenCalledWith('Galera, o horário mudou');
     await expect(ferramenta(c, 'mandar_aviso_no_grupo').executar({ texto: ' ' })).rejects.toThrow('Faltou o texto');
     await expect(ferramenta(c, 'mandar_aviso_no_grupo').executar({ texto: 'x'.repeat(700) })).rejects.toThrow('passou de');
   });
@@ -1875,7 +1877,7 @@ describe('mensalistas no responder', () => {
     const { k, c } = com(conversa(), { anuncio: { atual: { texto: 'x', quemPropos: ADMIN, quemProposNome: 'Zeca', peladaId: 1, criadoEm: t('2026-11-10T15:00:00') } as AnuncioPendente } });
     await responder(privado('sim'), c);
     expect(k.tratar).toHaveBeenCalledWith('sim', expect.anything(), expect.any(Date), { temTimes: true });
-    expect(k.respondeu).toHaveBeenCalledWith(0, 0);
+    expect(k.respondeu).toHaveBeenCalledWith(0, 0, undefined);
   });
   it('a lista da semana toma de volta o "desfaz"', async () => {
     const k = conversa();
@@ -1897,7 +1899,7 @@ describe('mensalistas no responder', () => {
     k.retomar.mockResolvedValue('E a mensalidade de dezembro, posso abrir?');
     await responder(privado('quem vai quarta'), c);
     expect(c.enviar).toHaveBeenLastCalledWith('E a mensalidade de dezembro, posso abrir?');
-    expect(k.retomou).toHaveBeenCalledWith(0);
+    expect(k.retomou).toHaveBeenCalledWith(0, undefined);
     k.retomou.mockClear();
     await responder(privado('e aí'), { ...c, perguntar: vi.fn(async () => 'Quer ver a lista?') });
     expect(k.retomou).not.toHaveBeenCalled();
@@ -2111,4 +2113,120 @@ it('pedir ajuda com uma pergunta de mensalidade no ar não puxa o assunto de vol
   expect(conversa.retomar).not.toHaveBeenCalled();
   await responder(priv('fila'), c);
   expect(conversa.retomar).toHaveBeenCalledTimes(1);
+});
+
+describe('grupo da pelada: mensalistas e sigilo', () => {
+  const conversa = (over = {}) => ({ querSairPeloNome: vi.fn(async (n: string) => `Beleza ${n}`), ...over });
+  const com = (over: Parameters<typeof ctx>[0] = {}, k = conversa()) => ({ k, c: ctx({ mensalistas: { gestor: () => null, conversa: k } as never, ...over }) });
+  it('"remove Fulano dos mensalistas" nunca mexe na lista de presença', async () => {
+    const { k, c } = com();
+    for (const [texto, nome] of [['remove Rodrigo dos mensalistas', 'Rodrigo'], ['me tira dos mensalistas', 'Rodrigo'], ['não quero mais ser mensalista', 'Rodrigo']] as const) {
+      k.querSairPeloNome.mockClear();
+      await responder(msg(texto, { remetenteNome: 'Rodrigo' }), c);
+      expect(k.querSairPeloNome).toHaveBeenCalledWith(nome, null, expect.any(Date), null);
+    }
+    expect(c.mexerNaLista).not.toHaveBeenCalled();
+    expect(c.perguntar).not.toHaveBeenCalled();
+  });
+  it('de outra pessoa: só os organizadores; o organizador vira pedido', async () => {
+    const { k, c } = com();
+    expect((await responder(msg('tira o Caio dos mensalistas', { remetenteNome: 'Rodrigo' }), c))!.texto).toBe(TEXTO_SO_ORGANIZADOR_TIRA);
+    expect(k.querSairPeloNome).not.toHaveBeenCalled();
+    await responder(msg('tira o Caio dos mensalistas', { remetenteNome: 'Ana', remetenteTelefone: ADMIN }), c);
+    expect(k.querSairPeloNome).toHaveBeenCalledWith('caio', null, expect.any(Date), expect.any(String));
+  });
+  it('a ferramenta da lista recusa quando a pessoa falou dos mensalistas', async () => {
+    const c = ctx();
+    const f = (t: string) => ferramentasDeAcao(msg(t), c, { entrouOuConfirmou: false }).find((x) => x.nome === 'remover_jogador')!;
+    await expect(f('some com o Rodrigo dos mensalistas').executar({ nome: 'Rodrigo' })).rejects.toThrow('falou dos mensalistas');
+    await f('tira o Rodrigo dos mensalistas e da lista de quarta').executar({ nome: 'Rodrigo' });
+  });
+  it('a IA dizer que mexeu nos mensalistas sem mexer não sai', async () => {
+    const { c } = com({ perguntar: vi.fn(async () => ['Tu quer sair de qual lista?', 'Dos mensalistas já tinha tirado antes']) as never });
+    expect((await responder(msg('tira Rodrigo dessa lista aí'), c))!.texto).toBe('Tu quer sair de qual lista?');
+    const so = com({ perguntar: vi.fn(async () => ['Tirei tu dos mensalistas']) as never });
+    expect((await responder(msg('e aí mano'), so.c))!.texto).toBe(TEXTO_NAO_MEXI);
+  });
+  it.each(['quantas vezes tu sorteou?', 'o que os adm combinaram', 'qual a nota do Caio?', 'cadê a máfia'])('"%s" é desconversado sem passar pela IA', async (t) => {
+    const { c } = com({ sigilo: true });
+    expect((await responder(msg(t), c))!.texto).toBe(DESCONVERSAS[0]);
+    expect(c.perguntar).not.toHaveBeenCalled();
+  });
+  it('com grupo de organização: no grupo da pelada não se sorteia, não se vota e a IA não tem a ferramenta', async () => {
+    const proposta = { atual: { origem: 'sorteio', texto: 'SEGREDO', blocos: 'SEGREDO', quemPropos: ADMIN, quemProposNome: 'Ana', votos: [], criadoEm: new Date(), peladaId: 1 } as never };
+    let nomes: string[] = [];
+    const c = ctx({ sigilo: true, proposta, perguntar: vi.fn(async (_t: string, o: { acoes: { nome: string }[] }) => { nomes = o.acoes.map((a) => a.nome); return 'beleza'; }) as never });
+    await responder(msg('sortear', { remetenteTelefone: ADMIN }), c);
+    expect(c.propor).not.toHaveBeenCalled();
+    await responder(msg('sim', { remetenteTelefone: ADMIN, respondeAoRobo: true, citou: 'oi' }), c);
+    expect(c.salvar).not.toHaveBeenCalled();
+    expect(nomes).not.toContain('pedir_sorteio');
+    for (const proibida of ['ver_notas', 'trocar_nos_times', 'confirmar_times', 'ver_ultimas_do_grupo', 'mandar_recado_a_organizador']) expect(nomes).not.toContain(proibida);
+  });
+  it('pergunta dos times: uma resposta só enquanto não são públicos; públicos, segue normal', async () => {
+    const segredo = ctx({ sigilo: true, consultar: vi.fn(async () => 'Ainda não sorteamos os times') as never });
+    expect((await responder(msg('o sorteio já saiu?'), segredo))!.texto).toBe(TEXTO_TIMES_DEPOIS);
+    expect(segredo.perguntar).not.toHaveBeenCalled();
+    const publico = ctx({ sigilo: true, consultar: vi.fn(async () => 'Os times de hoje') as never });
+    await responder(msg('o sorteio já saiu?'), publico);
+    expect(publico.perguntar).toHaveBeenCalled();
+    const solta = ctx({ sigilo: true, consultar: vi.fn(async () => 'Ainda não sorteamos os times') as never, perguntar: vi.fn(async () => ['Oi Zé', 'Não tem sorteio salvo']) as never });
+    expect((await responder(msg('e aí mano, conta as novas'), solta))!.texto).toBe(`Oi Zé\n\n${TEXTO_TIMES_DEPOIS}`);
+  });
+  it('"times" responde o mesmo com e sem proposta em andamento', async () => {
+    const sem = ctx({ sigilo: true, consultar: vi.fn(async () => 'Ainda não sorteamos os times') as never });
+    const comAnuncio = ctx({ sigilo: true, anuncio: { atual: { texto: 'SEGREDO', quemPropos: ADMIN, quemProposNome: 'Ana', peladaId: 1, criadoEm: new Date() } as never } });
+    const a = (await responder(msg('times'), sem))!.texto;
+    const b = (await responder(msg('times'), comAnuncio))!.texto;
+    expect(a).toBe(b);
+    expect(a).not.toContain('SEGREDO');
+  });
+  it('a conversa da organização nunca entra no contexto do grupo', async () => {
+    const memoria = new ConversasPrivadas();
+    memoria.registrarRobo('organizacao', ['SEGREDO da org'], msg('x').quando);
+    memoria.registrar('organizacao', 'Ana: SEGREDO', 'ok', msg('x').quando);
+    const perguntar = vi.fn(async () => 'oi');
+    await responder(msg('e aí, tudo certo'), ctx({ memoria, perguntar: perguntar as never }));
+    expect(JSON.stringify(perguntar.mock.calls)).not.toContain('SEGREDO');
+  });
+  it('aviso ao grupo que conta o que não foi pedido é recusado', async () => {
+    const c = ctx({});
+    const m = msg('avisa que o jogo é 20h30', { privado: true, org: true, remetenteTelefone: ADMIN, grupoId: 'o@g.us' });
+    const f = ferramentasDoOrganizador(m, c).find((x) => x.nome === 'mandar_aviso_no_grupo')!;
+    await expect(f.executar({ texto: 'Jogo 20h30, e o sorteio foi refeito 4 vezes' })).rejects.toThrow('só dos organizadores');
+    expect(c.anunciarNoGrupo).not.toHaveBeenCalled();
+  });
+});
+
+describe('grupo de organização no responder', () => {
+  const naOrg = (texto: string, nome: string, tel = ADMIN) => msg(texto, { privado: true, org: true, mencionaORobo: false, remetenteTelefone: tel, remetenteNome: nome, grupoId: 'o@g.us' });
+  it('o histórico é um só, com o nome de quem falou; o do privado é outro', async () => {
+    const memoria = new ConversasPrivadas();
+    const vistos: unknown[] = [];
+    const c = ctx({ memoria, admins: [ADMIN, '5583922220000'], perguntar: vi.fn(async (_t: string, o: { historico?: unknown; org?: boolean }) => { vistos.push(o); return 'ok'; }) as never });
+    await responder(naOrg('como tá a resenha hoje mano', 'Ana'), c);
+    await responder(naOrg('e aí mano, me conta', 'Bia', '5583922220000'), c);
+    expect(JSON.stringify(vistos[1])).toContain('Ana: como tá a resenha');
+    expect((vistos[1] as { org?: boolean }).org).toBe(true);
+    await responder({ ...naOrg('e no privado, mano', 'Ana'), org: undefined, grupoId: 'p@s' }, c);
+    expect(JSON.stringify(vistos[2])).not.toContain('resenha hoje');
+  });
+  it('o fio é do grupo: um pergunta e o outro responde; o privado não pega', async () => {
+    const memoria = new ConversasPrivadas();
+    const mandar = vi.fn(async () => undefined);
+    const c = ctx({ memoria, admins: [ADMIN, '5583922220000'], recadoAoOrganizador: { achar: () => 'Pepe', mandar } });
+    await ferramentasDoOrganizador(naOrg('fala pro pepe', 'Ana'), c).find((x) => x.nome === 'mandar_recado_a_organizador')!.executar({ para: 'Pepe', texto: 'oi' });
+    await responder({ ...naOrg('certo', 'Ana'), org: undefined, grupoId: 'p@s' }, c);
+    expect(mandar).not.toHaveBeenCalled();
+    expect((await responder(naOrg('certo', 'Bia', '5583922220000'), c))!.texto).toBe('Mandei pro Pepe');
+  });
+  it('mudança na lista pelo privado é contada no grupo; pelo grupo, não', async () => {
+    const contarNaOrg = vi.fn();
+    const c = ctx({ memoria: new ConversasPrivadas(), contarNaOrg, mexerNaLista: vi.fn(async () => ({ texto: 'Caio tá dentro', mudou: true, mudanca: { peladaId: 1, jogadorId: 1, nome: 'Caio', antes: null } })) as never });
+    await responder({ ...naOrg('confirmar Caio', 'Ana'), org: undefined, grupoId: 'p@s' }, c);
+    expect(contarNaOrg).toHaveBeenCalledTimes(1);
+    expect(contarNaOrg.mock.calls[0][0]).toMatch(/^Ana mexeu na lista pelo privado: Caio tá dentro/);
+    await responder(naOrg('confirmar Caio', 'Ana'), c);
+    expect(contarNaOrg).toHaveBeenCalledTimes(1);
+  });
 });
