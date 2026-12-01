@@ -21,7 +21,7 @@ import {
   type Comando,
   type Consulta,
 } from './comandos';
-import { pedeAPropriaPresenca } from './chamado';
+import { citacaoPedeResposta, respondeSeVai } from './citacao';
 import { lerAcaoNaPelada, lerNotasQueFaltavam, nomeSugerido, type AcaoNaPelada, type Espera } from './fio';
 import { lerCadastro, MAX_CADASTROS_POR_MENSAGEM, pedirNotas, TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO, type PessoaPedida } from './cadastro-zap';
 import { textoDoSite } from './organizador-zap';
@@ -47,8 +47,10 @@ export type MensagemRecebida = {
   remetenteNome: string | null;
   texto: string;
   mencionaORobo: boolean;
-  /** A mensagem cita (responde a) uma mensagem do robô. Só vale para o "sim" do sorteio. */
+  /** A mensagem cita (responde a) uma mensagem do robô (ver `citacao.ts`). */
   respondeAoRobo: boolean;
+  /** O texto do robô que a pessoa citou, se ele ainda lembra. */
+  citou?: string;
   quando: Date;
   /** Conversa privada (não grupo): `grupoId` é a conversa; só os organizadores são atendidos. */
   privado?: boolean;
@@ -130,7 +132,7 @@ export type ContextoDaResposta = {
   /** A resposta da IA: um texto ou, em mensagens, a fala e os textos prontos (o privado manda uma por uma). */
   perguntar: (
     texto: string,
-    op: { agora: () => Date; acoes: Ferramenta[]; quem: string; ehJonas: boolean; jogador: string | null; privado: boolean; historico?: Fala[]; contexto?: string },
+    op: { agora: () => Date; acoes: Ferramenta[]; quem: string; ehJonas: boolean; jogador: string | null; privado: boolean; historico?: Fala[]; contexto?: string; citou?: string },
   ) => Promise<string | string[]>;
   /** adicionar/confirmar/remover pelo nome, com as regras do jogador no site; `mudanca`: como desfazer. */
   mexerNaLista: (acao: AcaoNaLista, nome: string, now: Date) => Promise<{ texto: string; mudou: boolean; mudanca?: Desfazer }>;
@@ -532,6 +534,7 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
     privado: m.privado === true,
     ...(historico?.length ? { historico } : {}),
     ...(contexto ? { contexto } : {}),
+    ...(m.citou ? { citou: m.citou } : {}),
   });
   c.freio.registrarPergunta();
   const partes = Array.isArray(r) ? r : [r];
@@ -1170,12 +1173,16 @@ export async function responder(m: MensagemRecebida, c: ContextoDaResposta): Pro
   if (m.privado) return responderNoPrivado(m, c);
   const chamou = m.mencionaORobo || m.respondeAoRobo;
   if (!c.estadoGrupoId || m.grupoId !== c.estadoGrupoId) return chamou ? ignorada(m, c, 'outro grupo') : null;
-  const cmd = interpretar(m.texto);
-  // Sem marcação, só respondendo à mensagem do robô: o "sim" com proposta guardada ou o pedido da própria
-  // presença ("pode me confirmar"). O resto que cita o robô não é marcação.
-  if (!m.mencionaORobo && !(m.respondeAoRobo && ((cmd.tipo === 'sim' && c.proposta.atual) || pedeAPropriaPresenca(m.texto)))) {
-    return m.respondeAoRobo ? ignorada(m, c, 'resposta ao robô sem comando reconhecido') : null;
+  // "sim" a "vc vai quarta?" é a presença, não o voto nos times.
+  const daPresenca = m.respondeAoRobo && respondeSeVai(m.texto, m.citou);
+  const cmd: Comando = daPresenca ? { tipo: 'pergunta', texto: m.texto } : interpretar(m.texto);
+  // Sem marcação, só respondendo à mensagem do robô: o "sim" com proposta guardada ou o que for conversa com ele.
+  const soCitou = !m.mencionaORobo;
+  if (soCitou && !(m.respondeAoRobo && ((cmd.tipo === 'sim' && c.proposta.atual) || citacaoPedeResposta(m.texto, m.citou)))) {
+    return m.respondeAoRobo ? ignorada(m, c, 'resposta ao robô que não pede resposta') : null;
   }
+  // Acabaram as perguntas do dia: quem só citou não precisa ouvir isso.
+  if (soCitou && cmd.tipo === 'pergunta' && (!c.ia || !c.freio.podePerguntar())) return ignorada(m, c, 'resposta ao robô sem pergunta livre disponível');
   if (emSilencio(m.quando)) return ignorada(m, c, 'silêncio 23–08');
   if (!simDeOrganizador(cmd, m, c) && !c.freio.podeResponder()) return avisarLimite(m, c);
   if ((cmd.tipo === 'sortear' || cmd.tipo === 'sim' || cmd.tipo === 'importar' || cmd.tipo === 'cadastrar' || cmd.tipo === 'anotar') && m.remetenteTelefone === null) {

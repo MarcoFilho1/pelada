@@ -31,7 +31,9 @@ novo de entender, uma ferramenta, uma pergunta de confirmação ou uma instruç�
 certo é o robô perguntar antes de agir. Um comando novo que muda dados sempre mostra o que vai fazer e espera o "sim".
 No `vi` e no `corrigi`, conte a brecha e o que ele aprendeu, como o resto.
 Ideia grande (tela nova, mudança de regra, gasto, mexer em limite) não vira código: ponha como um problema com
-`corrigi` começando por "isso precisa da tua decisão: ".
+`corrigi` começando por "isso precisa da tua decisão: " (escrito assim, para o aviso não dizer que já foi arrumado).
+Se nas conversas o dono respondeu "decisão: ..." no privado, é a resposta a um pedido desses de uma revisão anterior: se ele
+aprovou, faça como ele disse (sem mexer nos limites anti-ban); se não, não traga o assunto de novo.
 
 ## Como corrigir (para cada problema real)
 1. Ache a causa raiz no código antes de mexer.
