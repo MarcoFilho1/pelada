@@ -13,6 +13,7 @@ export class Calma {
   private quietoAte = 0;
   private avisoDepoisDe = 0;
   private caiuEm: number | null = null;
+  private soReiniciou = false;
 
   constructor(private readonly rng: () => number = Math.random) {}
 
@@ -20,8 +21,27 @@ export class Calma {
     return min + Math.round(this.rng() * (max - min));
   }
 
+  /** O que guardar no disco: o robô esteve no ar até agora, e até quando ele fica quieto. */
+  guardar(now: Date): { ultimaVez: number; quietoAte: number } | null {
+    return this.caiuEm === null ? { ultimaVez: now.getTime(), quietoAte: this.quietoAte } : null;
+  }
+
+  /** Antes de ligar: se o programa só reiniciou (fora por menos de 10 minutos), não recomeça a calma. */
+  voltou(antes: { ultimaVez: number; quietoAte: number } | null, now: Date): void {
+    if (!antes || !Number.isFinite(antes.ultimaVez) || !Number.isFinite(antes.quietoAte)) return;
+    const fora = now.getTime() - antes.ultimaVez;
+    if (fora < 0 || fora >= FORA_MS) return;
+    this.soReiniciou = true;
+    // A calma que estava valendo continua até o fim dela (nunca mais do que uma inteira).
+    this.quietoAte = Math.min(antes.quietoAte, now.getTime() + QUIETO_MAX_MS);
+  }
+
   /** Ao ligar: `conectadoDesde` é quando o WhatsApp conectou (o robô pode só ter reiniciado). */
   ligou(conectadoDesde: Date | null, now: Date): void {
+    if (this.soReiniciou) {
+      this.soReiniciou = false;
+      return;
+    }
     const desde = conectadoDesde?.getTime() ?? now.getTime();
     this.quietoAte = Math.max(this.quietoAte, Math.min(desde, now.getTime()) + this.entre(QUIETO_MIN_MS, QUIETO_MAX_MS));
   }

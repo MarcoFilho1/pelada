@@ -22,6 +22,7 @@ import {
 } from '@/robo/responder';
 import { apelidosDoEnv, calvinhoDoEnv, ferramentasDeMensalistas, ferramentasDoOrganizador, perguntaPendentes, TEXTO_LISTA_MANDADA, lerTrocas, TEXTO_NADA_PARA_DESFAZER, TEXTO_SEM_TIMES_PARA_TROCAR, TEXTO_SO_ADMIN_ANOTAR, ferramentasDeAcao, PREFIXO_NAO_ENTENDI, PREFIXOS_CALVINHO, SALVOS_CALVINHO, configDasRespostas, podeGravarLista, responder, type ContextoDaResposta, type MensagemRecebida } from '@/robo/responder';
 import { CALVINHO } from '@/robo/lista-zap';
+import { GrupoRecente } from '@/robo/grupo-recente';
 import { ConversasPrivadas } from '@/robo/conversa-privada';
 import { ErroDeFerramenta, TextoPronto } from '@/robo/ferramentas';
 import { INSTRUCOES_VOTO, montarProposta, TEXTO_SO_ADMIN, type AnuncioPendente, type Proposta, type TimesPropostos } from '@/robo/sorteio-zap';
@@ -2045,5 +2046,43 @@ describe('o fio da conversa do organizador', () => {
     expect((await responder(pv('sim'), c))!.texto).toContain('Quer que eu sorteie de novo?');
     await responder(pv('bora', 1), c);
     expect(c.propor).toHaveBeenCalled();
+  });
+});
+
+describe('responder o que ficou no grupo', () => {
+  const AGORA = t('2026-11-10T15:40:00');
+  const com = (over: Partial<ContextoDaResposta> = {}) => {
+    const grupoRecente = new GrupoRecente();
+    grupoRecente.ouviu({ id: 'A', quem: 'Gabriel', texto: 'Bald, quem falta?', quando: t('2026-11-10T15:00:00'), comEle: true }, AGORA);
+    const c = ctx({ grupoRecente, anunciarNoGrupo: vi.fn(async () => undefined), ...over });
+    const m = msg('responde quem falou contigo', { privado: true, mencionaORobo: false, remetenteTelefone: ADMIN, grupoId: 'p@s', quando: AGORA });
+    const f = (nome: string) => ferramentasDoOrganizador(m, c).find((x) => x.nome === nome)!;
+    return { c, f, grupoRecente };
+  };
+  it('mostra o que ficou sem resposta e manda a resposta no grupo', async () => {
+    const { c, f, grupoRecente } = com();
+    expect(await f('ver_ultimas_do_grupo').executar({})).toMatchObject({ sem_resposta: [{ n: 1, quem: 'Gabriel', hora: '15:00', texto: 'Bald, quem falta?' }] });
+    expect(await f('responder_no_grupo').executar({ numeros: '1', texto: 'Gabriel, falta só o Caio' })).toBe('Respondi lá no grupo');
+    expect(c.anunciarNoGrupo).toHaveBeenCalledWith('Gabriel, falta só o Caio');
+    expect(grupoRecente.semResposta(AGORA)).toEqual([]);
+  });
+  it('quem cuida dos mensalistas vê antes; a resposta pode falar de mensalista', async () => {
+    const executar = vi.fn(async () => ['Envio no grupo: "Gabriel, os mensalistas são 13", certo?']);
+    const { c, f } = com({ mensalistas: { gestor: () => ({ indice: 0, nome: 'Pepe' }), conversa: { executar } } as never });
+    expect(await f('responder_no_grupo').executar({ numeros: '1', texto: 'Gabriel, os mensalistas são 13' })).toMatchObject({ texto: expect.stringContaining('certo?') });
+    expect(executar).toHaveBeenCalledTimes(1);
+    expect(c.anunciarNoGrupo).not.toHaveBeenCalled();
+  });
+  it('recusa número que não existe, texto demais e, se não sair, a pergunta volta', async () => {
+    const { f } = com();
+    await expect(f('responder_no_grupo').executar({ numeros: '9', texto: 'oi' })).rejects.toThrow('nenhuma dessas falas');
+    await expect(f('responder_no_grupo').executar({ numeros: '1', texto: Array(6).fill('a').join('\n\n') })).rejects.toThrow('no máximo 5');
+    const falha = com({ anunciarNoGrupo: vi.fn(async () => Promise.reject(new Error('fora'))) });
+    await expect(falha.f('responder_no_grupo').executar({ numeros: '1', texto: 'oi' })).rejects.toThrow('Não consegui mandar');
+    expect(falha.grupoRecente.semResposta(AGORA)).toHaveLength(1);
+  });
+  it('no grupo, essas ferramentas não existem', () => {
+    const { c } = com();
+    expect(ferramentasDeAcao(msg('oi'), c, { entrouOuConfirmou: false }).map((x) => x.nome)).not.toContain('responder_no_grupo');
   });
 });
