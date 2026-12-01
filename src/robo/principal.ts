@@ -1084,10 +1084,26 @@ async function laco(): Promise<void> {
   // marcar quem já pagou.
   const ligadoEm = Date.now();
   const ESPERA_DEPOIS_DE_LIGAR_MS = 30 * 60_000;
-  const talvezLembreteDiario = async (now: Date) => {
+  /** Jogou como diarista por não ter pago o mês e pagou depois: não deve mais a diária daquela noite. */
+  const semQuemPagouOMes = async (now: Date) => {
     const c = estado.cobranca;
-    if (!pix || !horaDoLembreteDiario(c, now)) return;
+    if (!c || !quemFalta(c).length) return;
+    const peladaId = await idDaPeladaDaData(db, c.data);
+    if (peladaId === null) return;
+    const lista = await estadoDaPelada(db, peladaId, now);
+    const ids = quemFalta(c).map((d) => d.jogadorId).filter((id) => lista.principal.some((i) => i.jogadorId === id && marcaDe(i) === 'M'));
+    if (!ids.length) return;
+    estado = { ...estado, cobranca: semDiaristas(estado.cobranca, c.data, ids) };
+    gravar(estado);
+    log(`${ids.length} fora da cobrança da diária: pagou a mensalidade`);
+  };
+
+  const talvezLembreteDiario = async (now: Date) => {
+    if (!pix || !horaDoLembreteDiario(estado.cobranca, now)) return;
     if (now.getTime() - ligadoEm < ESPERA_DEPOIS_DE_LIGAR_MS) return;
+    await semQuemPagouOMes(now);
+    const c = estado.cobranca;
+    if (!horaDoLembreteDiario(c, now)) return;
     await enviarSeparado(await conexao!, grupoId, await natural(textoDoLembreteDiario(c, pix), 'grupo', quemFalta(c).map((d) => d.nome)));
     estado = { ...estado, cobranca: aposLembrar(estado.cobranca ?? c, now) };
     gravar(estado);
@@ -1096,8 +1112,9 @@ async function laco(): Promise<void> {
 
   /** Quem pagou e quem falta, no privado do dono; de madrugada, guarda para a manhã. */
   const talvezAvisarDono = async (now: Date) => {
+    if (!telefoneDoDono || !estado.cobranca || !horaDeAvisarDono(estado.cobranca, now)) return;
+    await semQuemPagouOMes(now);
     const c = estado.cobranca;
-    if (!telefoneDoDono || !c || !horaDeAvisarDono(c, now)) return;
     try {
       const destino = await enderecoDoDono();
       if (!destino) throw new Error('o número do dono (ROBO_DONO) não tem WhatsApp');

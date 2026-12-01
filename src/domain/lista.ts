@@ -11,12 +11,17 @@ export type Presenca = {
   entrouEm: Date;
   /** Mensalista do mês desta pelada (mesmo que tenha saído e voltado como D). Só muda a marca. */
   mensalista?: boolean;
+  /** Mensalista que ainda não pagou: entra como D, mas guarda o lugar só até o prazo dos mensalistas. */
+  vagaFixa?: boolean;
 };
+
+/** Quem precisa confirmar até o prazo: o mensalista, pago ou não. */
+export const temPrazo = (p: { tipo: 'M' | 'D'; vagaFixa?: boolean }) => p.tipo === 'M' || p.vagaFixa === true;
 /**
  * `tipo` decide as regras (M tem prioridade e prazo das 14h); `marca` é o que aparece na tela e
  * no texto: M para quem é mensalista do mês, mesmo que tenha saído e voltado pela ordem de chegada.
  */
-export type ItemLista = { jogadorId: number; nome: string; tipo: 'M' | 'D'; confirmado: boolean; marca?: 'M' | 'D' };
+export type ItemLista = { jogadorId: number; nome: string; tipo: 'M' | 'D'; confirmado: boolean; marca?: 'M' | 'D'; vagaFixa?: boolean };
 
 /** A marca que aparece (M/D); sem `marca` calculada, vale o tipo. */
 export function marcaDe(item: Pick<ItemLista, 'tipo' | 'marca'>): 'M' | 'D' {
@@ -41,6 +46,7 @@ function item(p: Presenca): ItemLista {
     tipo: p.tipo,
     confirmado: p.status === 'confirmado',
     marca: p.tipo === 'M' || p.mensalista ? 'M' : 'D',
+    ...(p.vagaFixa ? { vagaFixa: true } : {}),
   };
 }
 
@@ -54,10 +60,8 @@ export function calcularLista(input: {
   const { presencas, dataQuarta, estadoManual, now } = input;
   const vagas = input.vagas ?? VAGAS;
   const prazo = prazoMensalista(dataQuarta).getTime();
-  const vivas = presencas.filter((p) => p.status !== 'removido');
-  const mensalistas = vivas
-    .filter((p) => p.tipo === 'M' && !(p.status === 'pendente' && now.getTime() >= prazo))
-    .sort(porChegada);
+  const vivas = presencas.filter((p) => p.status !== 'removido' && !(temPrazo(p) && p.status === 'pendente' && now.getTime() >= prazo));
+  const mensalistas = vivas.filter((p) => p.tipo === 'M').sort(porChegada);
   const diaristas = vivas.filter((p) => p.tipo === 'D').sort(porChegada);
 
   const principalM = mensalistas.slice(0, vagas);
@@ -115,7 +119,7 @@ export function situacaoDoJogador(
   const i = estado.principal.findIndex((x) => x.jogadorId === jogadorId);
   if (i >= 0) {
     const item = estado.principal[i];
-    return { onde: 'principal', posicao: i + 1, confirmado: item.confirmado, tipo: item.tipo };
+    return { onde: 'principal', posicao: i + 1, confirmado: item.confirmado, tipo: temPrazo(item) ? 'M' : 'D' };
   }
   const f = estado.fila.findIndex((x) => x.jogadorId === jogadorId);
   if (f >= 0) return { onde: 'fila', posicao: f + 1 };

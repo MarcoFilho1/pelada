@@ -1,4 +1,5 @@
 import { textoWhatsApp } from '@/domain/copiarLista';
+import { temPrazo } from '@/domain/lista';
 import { diaMes } from '@/domain/tempo';
 import type { EstadoDaSemana } from '@/server/presencas';
 import type { TipoMensagem } from './agenda';
@@ -30,7 +31,7 @@ export function montarMensagem(
     case 'rodada':
       return juntar(cabecalho(), estadoDaSemana, data);
     case 'lembrete': {
-      const pendentes = estadoDaSemana.principal.filter((i) => i.tipo === 'M' && !i.confirmado).map((i) => i.nome);
+      const pendentes = estadoDaSemana.principal.filter((i) => temPrazo(i) && !i.confirmado).map((i) => i.nome);
       const quem = juntarNomes(pendentes);
       const fixo = variar('lembrete', [
         `Faltam 2 horas pros mensalistas confirmarem, ainda não vi ${quem}`,
