@@ -86,7 +86,7 @@ describe('respostaCadastro', () => {
   const vazio = { criados: [], jaExistiam: [], notaInvalida: [], nomeComprido: [] };
 
   it('uma pessoa cadastrada', () => {
-    expect(respostaCadastro({ ...vazio, criados: [{ id: 1, nome: 'Caio', nota: 2.5 }] })).toEqual({ texto: '✅ Cadastrado: Caio (2,5).', mudou: true });
+    expect(respostaCadastro({ ...vazio, criados: [{ id: 1, nome: 'Caio', nota: 2.5 }] })).toEqual({ texto: 'Cadastrei Caio com 2,5', mudou: true });
   });
 
   it('várias, com já cadastrado, nota inválida e nome comprido', () => {
@@ -102,23 +102,23 @@ describe('respostaCadastro', () => {
     expect(r.mudou).toBe(true);
     expect(r.texto).toBe(
       [
-        '✅ Cadastrados: Caio (2,5) e João (3,0).',
-        '👍 Já estava cadastrado: Pedro.',
-        '⚠️ Nota inválida para Lucas: 2,3. Use de 0 a 5, de 0,5 em 0,5.',
-        '⚠️ Nome muito comprido: 1 pessoa não cadastrada.',
+        'Cadastrei Caio com 2,5 e João com 3,0',
+        'Pedro já tava cadastrado',
+        'A nota vai de 0 a 5, de meio em meio. Qual a de Lucas?',
+        'Um nome ficou de fora porque tá grande demais, manda mais curto',
       ].join('\n'),
     );
   });
 
   it('ninguém cadastrado: não mudou', () => {
-    expect(respostaCadastro({ ...vazio, jaExistiam: ['Pedro', 'Caio'] })).toEqual({ texto: '👍 Já estavam cadastrados: Pedro e Caio.', mudou: false });
+    expect(respostaCadastro({ ...vazio, jaExistiam: ['Pedro', 'Caio'] })).toEqual({ texto: 'Pedro e Caio já tavam cadastrados', mudou: false });
     expect(respostaCadastro(vazio)).toEqual({ texto: TEXTO_COMO_CADASTRAR, mudou: false });
   });
 });
 
 describe('pedirNotas', () => {
   it('um nome e vários (exemplo com até dois)', () => {
-    expect(pedirNotas(['Pedro'])).toBe('✍️ Faltou a nota de Pedro. Mande de novo com a nota, assim: *cadastrar Pedro - 2,5*');
-    expect(pedirNotas(['Pedro', 'João', 'Lucas'])).toBe('✍️ Faltou a nota de Pedro, João e Lucas. Mande de novo com a nota, assim: *cadastrar Pedro - 2,5, João - 3*');
+    expect(pedirNotas(['Pedro'])).toBe('Faltou a nota de Pedro, manda de novo assim: *cadastrar Pedro - 2,5*');
+    expect(pedirNotas(['Pedro', 'João', 'Lucas'])).toBe('Faltou a nota de Pedro, João e Lucas, manda de novo assim: *cadastrar Pedro - 2,5, João - 3*');
   });
 });

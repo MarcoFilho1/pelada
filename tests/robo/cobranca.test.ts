@@ -33,9 +33,9 @@ const t = (iso: string) => new Date(iso);
 describe('cobrança do Pix', () => {
   it('lembrete com nomes, valor e chave', () => {
     expect(textoDoLembrete(DIARISTAS.slice(0, 2), { valor: '15,00', chave: 'pix@exemplo.com' })).toBe(
-      '💸 Diaristas de hoje: Caio e João Pedro\nPix de R$ 15,00 pra chave pix@exemplo.com\nDepois manda o comprovante aqui no grupo',
+      'Caio e João Pedro, hoje foi diária\n\nR$ 15,00 no Pix pix@exemplo.com\n\nManda o comprovante aqui quando pagar',
     );
-    expect(textoDoLembrete(DIARISTAS.slice(0, 1), { valor: '15,00', chave: 'pix@exemplo.com' }, true)).toContain('Diaristas de ontem: ');
+    expect(textoDoLembrete(DIARISTAS.slice(0, 1), { valor: '15,00', chave: 'pix@exemplo.com' }, true)).toContain('ontem foi diária');
   });
 
   it('comprovante vale até as 23:00 do dia seguinte', () => {
@@ -70,14 +70,14 @@ describe('cobrança do Pix', () => {
     expect(horaDeAvisarDono(c, new Date(now.getTime() + ESPERA_AVISO_DONO_MS))).toBe(true);
     c = registrarPagamento(c, { jogadorId: null, nome: 'Zé do Zap', quando: depois.toISOString(), mensagemId: 'C', pagador: 'JOSE SANTOS' }, depois);
     expect(textoParaODono(c)).toBe(
-      '💰 Pix da pelada de 25/11\n✅ Pagaram (2): Caio e João Pedro\n⏳ Faltam (2): João Victor e Renan\n❓ Comprovante que não sei de quem é: Zé do Zap (no comprovante: JOSE SANTOS)',
+      'Do Pix de 25/11, já pagaram Caio e João Pedro\n\nFalta João Victor e Renan\n\nChegou um comprovante de Zé do Zap (no comprovante: JOSE SANTOS) e não sei quem é',
     );
   });
 
   it('todo mundo pagou', () => {
     let c = novaCobranca('2026-11-25', DIARISTAS.slice(0, 1));
     c = registrarPagamento(c, { jogadorId: 1, nome: 'Caio', quando: '', mensagemId: 'A' }, t('2026-11-25T23:00:00Z'));
-    expect(textoParaODono(c)).toContain('⏳ Faltam (0): ninguém, todo mundo pagou');
+    expect(textoParaODono(c)).toBe('Do Pix de 25/11 todo mundo pagou');
   });
 
   it('de madrugada, o aviso fica para as 07:05', () => {
@@ -119,12 +119,12 @@ describe('lembrete diário do Pix', () => {
     expect(todos.pagos.filter((p) => p.mensagemId === 'manual')).toHaveLength(3);
     expect(todos.avisarDonoEm).not.toBeNull();
     expect(horaDoLembreteDiario(todos, t('2026-11-26T12:00:00-03:00'))).toBe(false);
-    expect(textoParaODono(todos)).toContain('ninguém, todo mundo pagou');
+    expect(textoParaODono(todos)).toBe('Do Pix de 25/11 todo mundo pagou');
   });
 
   it('o texto traz só quem falta', () => {
     const c = paga(paga(c0(), 1), 4);
-    expect(textoDoLembreteDiario(c, PIX)).toBe('⏳ Pix da pelada de 25/11: faltam João Pedro e João Victor\nR$ 15,00 pra chave pix@exemplo.com\nManda o comprovante aqui no grupo');
+    expect(textoDoLembreteDiario(c, PIX)).toBe('Da pelada de 25/11 falta João Pedro e João Victor pagar\n\nR$ 15,00 no Pix pix@exemplo.com, manda o comprovante aqui');
     expect(textoDoLembreteDiario(paga(c, 2), PIX)).toContain('falta João Victor');
   });
 

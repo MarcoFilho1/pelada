@@ -81,10 +81,10 @@ export function cobrancaAtiva(c: Cobranca | null | undefined, now: Date): c is C
 
 export function textoDoLembrete(diaristas: Diarista[], pix: Pix, ontem = false): string {
   return [
-    `💸 Diaristas de ${ontem ? 'ontem' : 'hoje'}: ${nomes(diaristas.map((d) => d.nome))}`,
-    `Pix de R$ ${pix.valor} pra chave ${pix.chave}`,
-    'Depois manda o comprovante aqui no grupo',
-  ].join('\n');
+    `${nomes(diaristas.map((d) => d.nome))}, ${ontem ? 'ontem' : 'hoje'} foi diária`,
+    `R$ ${pix.valor} no Pix ${pix.chave}`,
+    'Manda o comprovante aqui quando pagar',
+  ].join('\n\n');
 }
 
 const pedacos = (s: string) => normalizarNome(s).split(' ').filter(Boolean);
@@ -142,15 +142,17 @@ export function textoParaODono(c: Cobranca): string {
   const pagaram = c.diaristas.filter((d) => jaPagou(c, d.jogadorId));
   const faltam = c.diaristas.filter((d) => !jaPagou(c, d.jogadorId));
   const semDono = c.pagos.filter((p) => p.jogadorId === null);
-  const linhas = [
-    `💰 Pix da pelada de ${diaMes(c.data)}`,
-    `✅ Pagaram (${pagaram.length}): ${pagaram.length ? nomes(pagaram.map((d) => d.nome)) : 'ninguém ainda'}`,
-    `⏳ Faltam (${faltam.length}): ${faltam.length ? nomes(faltam.map((d) => d.nome)) : 'ninguém, todo mundo pagou'}`,
-  ];
+  const dia = diaMes(c.data);
+  const linhas = !faltam.length
+    ? [`Do Pix de ${dia} todo mundo pagou`]
+    : [
+        pagaram.length ? `Do Pix de ${dia}, já ${pagaram.length === 1 ? 'pagou' : 'pagaram'} ${nomes(pagaram.map((d) => d.nome))}` : `Do Pix de ${dia} ninguém pagou ainda`,
+        `Falta ${nomes(faltam.map((d) => d.nome))}`,
+      ];
   if (semDono.length) {
-    linhas.push(`❓ Comprovante que não sei de quem é: ${nomes(semDono.map((p) => (p.pagador ? `${p.nome} (no comprovante: ${p.pagador})` : p.nome)))}`);
+    linhas.push(`${semDono.length === 1 ? 'Chegou um comprovante' : 'Chegaram comprovantes'} de ${nomes(semDono.map((p) => (p.pagador ? `${p.nome} (no comprovante: ${p.pagador})` : p.nome)))} e não sei quem ${semDono.length === 1 ? 'é' : 'são'}`);
   }
-  return linhas.join('\n');
+  return linhas.join('\n\n');
 }
 
 /** Os diaristas que ainda não pagaram. */
@@ -177,10 +179,9 @@ export function horaDoLembreteDiario(c: Cobranca | null | undefined, now: Date):
 export function textoDoLembreteDiario(c: Cobranca, pix: Pix): string {
   const faltam = quemFalta(c);
   return [
-    `⏳ Pix da pelada de ${diaMes(c.data)}: ${faltam.length === 1 ? 'falta' : 'faltam'} ${nomes(faltam.map((d) => d.nome))}`,
-    `R$ ${pix.valor} pra chave ${pix.chave}`,
-    'Manda o comprovante aqui no grupo',
-  ].join('\n');
+    `Da pelada de ${diaMes(c.data)} falta ${nomes(faltam.map((d) => d.nome))} pagar`,
+    `R$ ${pix.valor} no Pix ${pix.chave}, manda o comprovante aqui`,
+  ].join('\n\n');
 }
 
 export function aposLembrar(c: Cobranca, now: Date): Cobranca {

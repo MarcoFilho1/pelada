@@ -75,7 +75,7 @@ describe('ehAdmin', () => {
     expect(ehAdmin('5581990000001', ['8190000001'])).toBe(true);
   });
   it('lista vazia não tem admin', () => expect(ehAdmin('5581990000001', [])).toBe(false));
-  it('texto fixo', () => expect(TEXTO_SO_ADMIN).toBe('🔐 Só os organizadores podem sortear pelo WhatsApp.'));
+  it('texto fixo', () => expect(TEXTO_SO_ADMIN).toBe('Sorteio é só com os organizadores'));
 });
 
 const quem = { telefone: ADMIN, nome: 'Marco' };
@@ -95,7 +95,7 @@ describe('sortearTimesDaNoite + montarProposta', () => {
     expect(p.blocos).toContain('- COMPLETE ');
     expect(p.blocos).toMatch(/\n\nDiferença: \d+,\d$/);
     // Com COMPLETE nos times, a linha que explica o que ele é (a IA chegou a dizer que era erro).
-    expect(p.texto).toBe(`🎲 Times sorteados por Marco para quarta, 11/11:\n\n${p.blocos}\n\n${TEXTO_COMPLETE}\n\n${INSTRUCOES_VOTO}`);
+    expect(p.texto).toBe(`Sorteei pra quarta, 11/11, pedido de Marco\n\n${p.blocos}\n\n${TEXTO_COMPLETE}\n\n${INSTRUCOES_VOTO}`);
   });
 
   it('sem COMPLETE (16 jogadores em 4 times), a proposta não traz a linha do COMPLETE', async () => {
@@ -114,8 +114,8 @@ describe('sortearTimesDaNoite + montarProposta', () => {
     const pf = montarProposta('sorteio', quem, QUARTA, fora);
     expect(pf.elencos.flat()).toHaveLength(8);
     expect(pf.texto).toContain(textoDeFora(['Ana', 'Beto']));
-    expect(textoDeFora(['Ana', 'Beto'])).toBe('⏳ Fora do sorteio por não terem confirmado: Ana e Beto.');
-    expect(textoDeFora(['Ana'])).toBe('⏳ Fora do sorteio por não ter confirmado: Ana.');
+    expect(textoDeFora(['Ana', 'Beto'])).toBe('Ana e Beto ficaram fora porque não confirmaram');
+    expect(textoDeFora(['Ana'])).toBe('Ana ficou fora porque não confirmou');
 
     const com = (await sortearTimesDaNoite(db, QUARTA, rng, 4, true)) as TimesPropostos;
     expect(com.deFora).toBeUndefined();
@@ -155,7 +155,7 @@ describe('sortearTimesDaNoite + montarProposta', () => {
     }
     expect(await tudo()).toBe(antes);
     await db.execute(sql`update presencas set status = 'removido' where id > 1`);
-    expect(await sortearTimesDaNoite(db, QUARTA, rng)).toEqual({ erro: '👥 Poucos confirmados para sortear.' });
+    expect(await sortearTimesDaNoite(db, QUARTA, rng)).toEqual({ erro: 'Tem pouca gente confirmada pra sortear' });
   });
 
   it('padrão 4; com 3: Branco, Preto e Verde (10 jogadores: 4, 3, 3 com 2 COMPLETE)', async () => {
@@ -204,7 +204,7 @@ describe('salvarProposta', () => {
     const p = await proposta();
     await db.execute(sql`update presencas set status = 'removido' where id = (select min(id) from presencas)`);
     const antes = await tudo();
-    expect(await salvarProposta(db, mais(1), p)).toEqual({ erro: '🔄 A lista mudou desde o sorteio. Peça *sortear* de novo.' });
+    expect(await salvarProposta(db, mais(1), p)).toEqual({ erro: 'A lista mudou depois do sorteio, pede *sortear* de novo' });
     expect(await tudo()).toBe(antes);
   });
 
@@ -214,7 +214,7 @@ describe('salvarProposta', () => {
     const [a, b] = await db.select().from(times);
     await db.insert(partidas).values({ peladaId, timeAId: a.id, timeBId: b.id });
     const antes = await tudo();
-    expect(await salvarProposta(db, mais(2), p)).toEqual({ erro: '⚠️ Tem partida em andamento; encerre antes de sortear de novo.' });
+    expect(await salvarProposta(db, mais(2), p)).toEqual({ erro: 'Tem partida em andamento; encerre antes de sortear de novo' });
     expect(await tudo()).toBe(antes);
   });
 });
@@ -230,7 +230,7 @@ describe('importarTimesColados', () => {
     expect(r.times.map((t) => t.jogadores.map((j) => j.nome))).toEqual([['Ana', 'Beto', 'Caio', 'Davi'], ['Edu', 'Fabio', 'Gil', 'Hugo']]);
     expect(r.times[0].soma).toBe(2 + 3 + 4 + 5);
     const p = montarProposta('importado', quem, QUARTA, r);
-    expect(p.texto.startsWith('📥 Times importados por Marco para quarta, 11/11:\n\n⚪ Branco (14,0)')).toBe(true);
+    expect(p.texto.startsWith('Peguei os times que Marco mandou, quarta, 11/11\n\n⚪ Branco (14,0)')).toBe(true);
     // Importado salva sem conferir a lista (os times vieram de fora).
     expect(await salvarProposta(db, mais(1), p)).toEqual({ ok: true });
   });
@@ -240,11 +240,12 @@ describe('importarTimesColados', () => {
     const r = await importarTimesColados(db, QUARTA, 'Time 1\nAnaa\nCa\nBeto\nBeto\n\nTime 2\nEdu\nFabio');
     expect(r).toEqual({
       erro: [
-        '🤔 Não deu para importar:',
+        'Não consegui ler esses:',
         '- "Anaa": não achei. Você quis dizer Ana?',
-        '- "Ca": serve para Caio, Caique. Mande o nome inteiro.',
-        '- Beto aparece mais de uma vez.',
-        'Corrija e mande *importar* com os times de novo.',
+        '- "Ca": tem Caio e Caique, manda o nome inteiro',
+        '- Beto aparece mais de uma vez',
+        '',
+        'Arruma e manda *importar* de novo',
       ].join('\n'),
     });
   });
@@ -265,9 +266,9 @@ describe('guardar e ler a proposta (estado.json)', () => {
 });
 
 describe('paraWhatsApp (textos de erro do site)', () => {
-  it('troca o "Recarregue a página." por "Tente de novo."', () => {
-    expect(paraWhatsApp('Essa pelada não existe mais. Recarregue a página.')).toBe('⚠️ Essa pelada não existe mais. Tente de novo.');
-    expect(paraWhatsApp('Não deu certo.')).toBe('⚠️ Não deu certo.');
+  it('troca o "Recarregue a página." por "Tenta de novo"', () => {
+    expect(paraWhatsApp('Essa pelada não existe mais. Recarregue a página.')).toBe('Essa pelada não existe mais. Tenta de novo');
+    expect(paraWhatsApp('Não deu certo.')).toBe('Não deu certo');
   });
 });
 
@@ -288,7 +289,7 @@ describe('duplas separadas no robô', () => {
     const [a, b] = [await idDe('Ana'), await idDe('Beto')];
     await db.insert(duplasSeparadas).values({ jogadorAId: Math.min(a, b), jogadorBId: Math.max(a, b) });
     const r = (await importarTimesColados(db, QUARTA, 'Time 1\nAna\nBeto\n\nTime 2\nCaio\nDavi')) as TimesPropostos;
-    expect(r.aviso).toBe('⚠️ Ana e Beto estão no mesmo time (dupla separada).\nSó vocês, organizadores, veem este aviso.');
+    expect(r.aviso).toBe('Ana e Beto caíram no mesmo time, e essa dupla é separada\nSó vocês, organizadores, veem isso');
     const p = montarProposta('importado', quem, QUARTA, r);
     expect(p.aviso).toBe(r.aviso);
     expect(p.texto).not.toContain('dupla separada');
@@ -300,7 +301,7 @@ describe('duplas separadas no robô', () => {
       { jogadores: [{ id: 1, nome: 'Luiz', nota: 3 }, { id: 2, nome: 'Jonas', nota: 3 }], completes: [], soma: 6 },
       { jogadores: [{ id: 3, nome: 'Ana', nota: 3 }], completes: [], soma: 3 },
     ];
-    expect(avisoDeDuplas(times, [[1, 2]])).toBe('⚠️ Luiz e Jonas estão no mesmo time (dupla separada).\nSó vocês, organizadores, veem este aviso.');
+    expect(avisoDeDuplas(times, [[1, 2]])).toBe('Luiz e Jonas caíram no mesmo time, e essa dupla é separada\nSó vocês, organizadores, veem isso');
     expect(avisoDeDuplas(times, [[1, 3]])).toBeUndefined();
   });
 });
@@ -333,7 +334,7 @@ describe('trocarNaProposta (troca jogadores entre os times de uma proposta)', ()
     expect(r.proposta.votos).toEqual([]);
     expect(r.proposta.criadaEm).toEqual(DEPOIS);
     expect(r.proposta.texto).toContain(INSTRUCOES_VOTO);
-    expect(r.feitas).toEqual(['Ana ↔ Caio']);
+    expect(r.feitas).toEqual(['Ana por Caio']);
   });
 
   it('várias trocas de uma vez, na ordem', async () => {
@@ -344,11 +345,11 @@ describe('trocarNaProposta (troca jogadores entre os times de uma proposta)', ()
 
   it('recusa: mesmo time, quem não está nos times e nome que não existe (nada muda)', async () => {
     const p = await propostaImportada();
-    expect(await trocarNaProposta(db, p, [{ de: 'Ana', por: 'Beto' }], DEPOIS)).toEqual({ erro: '🤔 Ana e Beto já estão no mesmo time.' });
+    expect(await trocarNaProposta(db, p, [{ de: 'Ana', por: 'Beto' }], DEPOIS)).toEqual({ erro: 'Ana e Beto já tão no mesmo time' });
     expect(await trocarNaProposta(db, p, [{ de: 'Ana', por: 'Jonas' }], DEPOIS)).toEqual({
-      erro: '🤔 Jonas não está nos times. Para pôr alguém de fora, mude a lista e sorteie de novo.',
+      erro: 'Jonas não tá nos times, pra pôr alguém de fora muda a lista e sorteia de novo',
     });
-    expect(await trocarNaProposta(db, p, [{ de: 'Zé', por: 'Ana' }], DEPOIS)).toEqual({ erro: '🤔 Zé não está nos times.' });
+    expect(await trocarNaProposta(db, p, [{ de: 'Zé', por: 'Ana' }], DEPOIS)).toEqual({ erro: 'Zé não tá nos times' });
     expect(p.votos).toEqual([ADMIN]);
   });
 
@@ -357,6 +358,6 @@ describe('trocarNaProposta (troca jogadores entre os times de uma proposta)', ()
     await db.insert(duplasSeparadas).values({ jogadorAId: Math.min(a, d), jogadorBId: Math.max(a, d) });
     const r = await trocarNaProposta(db, await propostaImportada(), [{ de: 'Beto', por: 'Davi' }], DEPOIS);
     if ('erro' in r) throw new Error(r.erro);
-    expect(r.proposta.aviso).toBe('⚠️ Ana e Davi estão no mesmo time (dupla separada).\nSó vocês, organizadores, veem este aviso.');
+    expect(r.proposta.aviso).toBe('Ana e Davi caíram no mesmo time, e essa dupla é separada\nSó vocês, organizadores, veem isso');
   });
 });

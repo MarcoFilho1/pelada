@@ -325,7 +325,7 @@ describe('conversa exportada pelo WhatsApp', () => {
     '[24/11/26, 08:24:25] ~ Caio: O bot só trabalha a partir das 9h?',
     '[24/11/26, 08:34:33] Marco Filho: A principio a partir das 8',
     'Mas depende do meu pc',
-    '[24/11/26, 08:40:07] Assistente Marco: ✅ Cadastrado: Luciano (2,0).',
+    '[24/11/26, 08:40:07] Assistente Marco: Cadastrei Luciano com 2,0',
     '[24/11/26, 09:00:00] +55 83 98888-7777: me liga no 83 98888-7777',
     '[24/11/26, 09:01:00] pepe: ‎image omitted',
     '[25/11/26, 10:00:00] pepe: hoje tem',

@@ -85,18 +85,21 @@ function melhores(linhas: LinhaRanking[], campo: 'gols' | 'assistencias' | 'vito
   return { nomes: linhas.filter((l) => l[campo] === max).map((l) => l.nome), valor: max };
 }
 
+/** Empate: o número é de cada um. */
+const cada = (ns: string[]) => (ns.length > 1 ? ' cada' : '');
+
 /** A mensagem dos destaques da noite; `null` se ninguém fez gol, assistência nem venceu. `ontem`: sai na manhã seguinte. */
 export function textoDaNoite(hoje: LinhaRanking[], ontem = false): string | null {
   const art = melhores(hoje, 'gols');
   const gar = melhores(hoje, 'assistencias');
   const vit = melhores(hoje, 'vitorias');
   const linhas = [
-    art && `⚽ Artilheiro: ${nomes(art.nomes)} (${plural(art.valor, 'gol', 'gols')})`,
-    gar && `🎯 Garçom: ${nomes(gar.nomes)} (${plural(gar.valor, 'assistência', 'assistências')})`,
-    vit && `🏆 Mais vitórias: ${nomes(vit.nomes)} (${plural(vit.valor, 'vitória', 'vitórias')})`,
+    art && `${nomes(art.nomes)} ${art.nomes.length === 1 ? 'fez' : 'fizeram'} ${plural(art.valor, 'gol', 'gols')}${cada(art.nomes)}`,
+    gar && `${nomes(gar.nomes)} ${gar.nomes.length === 1 ? 'deu' : 'deram'} ${plural(gar.valor, 'assistência', 'assistências')}${cada(gar.nomes)}`,
+    vit && `${nomes(vit.nomes)} ${vit.nomes.length === 1 ? 'ganhou' : 'ganharam'} ${vit.valor}${cada(vit.nomes)}`,
   ].filter((l): l is string => !!l);
   if (!linhas.length) return null;
-  return `${ontem ? '🏁 Destaques da pelada de ontem:' : '🏁 Fim de pelada! Destaques de hoje:'}\n${linhas.join('\n')}`;
+  return [ontem ? 'Os destaques da pelada de ontem' : 'Acabou, os destaques de hoje', ...linhas].join('\n\n');
 }
 
 function tabela(titulo: string, linhas: { nome: string; valor: number }[]): string | null {
@@ -116,9 +119,9 @@ export function tabelasGerais(geral: LinhaRanking[]): string[] {
     .sort((a, b) => b.vitorias - a.vitorias || b.pontos - a.pontos || a.nome.localeCompare(b.nome, 'pt-BR'))
     .slice(0, TOPO_GERAL);
   return [
-    tabela('⚽ Artilharia geral', artilharia.map((l) => ({ nome: l.nome, valor: l.gols }))),
-    tabela('🎯 Garçons geral', garcons.map((l) => ({ nome: l.nome, valor: l.assistencias }))),
-    tabela('🏆 Vitórias geral', vitorias.map((l) => ({ nome: l.nome, valor: l.vitorias }))),
+    tabela('Artilharia geral', artilharia.map((l) => ({ nome: l.nome, valor: l.gols }))),
+    tabela('Passes geral', garcons.map((l) => ({ nome: l.nome, valor: l.assistencias }))),
+    tabela('Vitórias geral', vitorias.map((l) => ({ nome: l.nome, valor: l.vitorias }))),
   ].filter((t): t is string => !!t);
 }
 

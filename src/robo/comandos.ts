@@ -6,7 +6,7 @@ import type { EstadoDaSemana } from '@/server/presencas';
 
 export type AcaoNaLista = 'adicionar' | 'confirmar' | 'remover';
 export type Consulta = 'artilheiro' | 'garcom' | 'ranking' | 'times';
-type Simples = 'lista' | 'falta' | 'fila' | 'ajuda' | 'sim' | 'anotar' | 'mandar' | Consulta;
+type Simples = 'lista' | 'falta' | 'fila' | 'ajuda' | 'ajuda_completa' | 'sim' | 'anotar' | 'mandar' | Consulta;
 
 export type Comando =
   | { tipo: Simples }
@@ -32,7 +32,7 @@ export type Comando =
 /** Nome maior que isto nem é procurado (e nunca é repetido no grupo). */
 export const TAM_MAX_NOME_PEDIDO = 40;
 export const MAX_NOMES_POR_MENSAGEM = 3;
-export const TEXTO_NOME_COMPRIDO = '🤔 Nome muito comprido.';
+export const TEXTO_NOME_COMPRIDO = 'Esse nome tá grande demais, manda mais curto';
 
 export const CONSULTAS: readonly Consulta[] = ['artilheiro', 'garcom', 'ranking', 'times'];
 
@@ -44,6 +44,7 @@ const PALAVRAS: Record<string, Simples> = {
   'quem falta confirmar': 'falta',
   fila: 'fila',
   ajuda: 'ajuda',
+  'ajuda completa': 'ajuda_completa',
   sim: 'sim',
   artilheiro: 'artilheiro',
   artilheiros: 'artilheiro',
@@ -67,7 +68,7 @@ const PALAVRAS: Record<string, Simples> = {
   'mandar os times': 'mandar',
 };
 
-export const TEXTO_SO_3_OU_4 = '🤔 Só sorteio em 3 ou 4 times.';
+export const TEXTO_SO_3_OU_4 = 'Só sorteio em 3 ou 4 times';
 
 const NUMEROS: Record<string, number> = { um: 1, dois: 2, tres: 3, quatro: 4, cinco: 5, seis: 6 };
 
@@ -198,57 +199,65 @@ export function interpretarPrivado(texto: string): Comando {
 
 export function respostaFalta(estado: EstadoDaSemana): string {
   const pendentes = estado.principal.filter((i) => !i.confirmado).map((i) => i.nome);
-  if (!pendentes.length) return '🙌 Todo mundo da lista já confirmou!';
-  return `⏳ Ainda não confirmaram: ${juntarNomes(pendentes)}.`;
+  if (!pendentes.length) return 'Todo mundo confirmou';
+  return `Falta ${juntarNomes(pendentes)} confirmar`;
 }
 
 export function respostaFila(estado: EstadoDaSemana): string {
-  if (!estado.fila.length) return '📝 Ninguém na fila.';
-  return `📝 Fila:\n${estado.fila.map((i, n) => `${n + 1}. ${i.nome}`).join('\n')}`;
+  if (!estado.fila.length) return 'Não tem ninguém na fila';
+  return `Na fila tá assim:\n${estado.fila.map((i, n) => `${n + 1}. ${i.nome}`).join('\n')}`;
 }
 
+/** A ajuda curta, como conversa: uma mensagem por parágrafo. Vale com as perguntas livres ligadas. */
 export const TEXTO_AJUDA = [
-  '🤖 Oi! Comece a mensagem com Bald ou Baldinho (ou me marque), por exemplo: Bald, lista',
-  '📋 lista — a lista completa da semana',
-  '⏳ falta confirmar — quem ainda não confirmou',
-  '📝 fila — quem está na fila',
-  '➕ adicionar Nome — põe na lista (ou na fila, se estiver cheia) — até 3 nomes: A, B e C',
-  '✅ confirmar Nome — confirma quem está na lista — até 3 nomes: A, B e C',
-  '👋 remover Nome — tira da lista ou da fila — até 3 nomes: A, B e C',
-  '🙋 confirmar eu, remover eu — vale para você mesmo',
-  '🎟️ quero ser mensalista — entra na fila de vaga de mensalista',
-  '⚽ artilheiro · 🎯 garçom · 🏆 ranking — os primeiros do mês',
-  '👕 times — os times de hoje, depois de confirmados',
-  '',
-  '🔐 Só os organizadores:',
-  '🎲 sortear (ou sortear 3 times) — os times valem quando 2 dos 3 organizadores responderem sim',
-  '🆕 cadastrar Nome - nota — jogador novo (ex.: Caio - 2,5, João - 3)',
-  '📝 anotar — link para anotar as partidas de hoje, sem senha',
-].join('\n');
+  'Começa com Bald ou Baldinho e fala normal',
+  'Tipo: Bald, me confirma, quem falta confirmar? ou quantos gols eu tenho?',
+  'Vejo lista, fila, times, ranking, artilheiro e Pix',
+  'Se quiser ver tudo, manda *ajuda completa*',
+].join('\n\n');
 
-/** O `ajuda` do privado (só organizadores chegam aqui): sem marcar, com tudo e por linguagem natural. */
+/** A ajuda curta do privado (só organizadores chegam aqui). */
 export const TEXTO_AJUDA_PRIVADO = [
-  '🤖 Fala! Aqui no privado não precisa me marcar. Comandos:',
-  '',
-  '🎲 sortear (ou sortear 3 times) — proposta de times',
-  '📥 importar e os times colados embaixo — times feitos fora',
-  '✅ sim — quem sorteou aprova primeiro; aí os outros recebem e mais um confirma com sim',
-  '📣 mandar — quem propôs manda os times confirmados no grupo',
-  '👕 times — a proposta esperando confirmação, ou os times confirmados',
-  '📝 anotar — link para anotar as partidas de hoje, sem senha',
-  '',
-  '📋 notas — todos os jogadores com a nota',
-  '✏️ nota Fulano 3,5 — muda a nota',
-  '🆕 cadastrar Nome - nota — jogador novo (ex.: Caio - 2,5, João - 3)',
-  '🌐 site — o link do site',
-  '',
-  '💰 ajuda mensalistas — pagamento e lista do mês (só quem cuida)',
-  '',
-  '📋 lista · ⏳ falta confirmar · 📝 fila · ➕ adicionar · ✅ confirmar · 👋 remover · ⚽ artilheiro · 🎯 garçom · 🏆 ranking — como no grupo',
-].join('\n');
+  'Aqui é só falar normal, não precisa me marcar',
+  'Sorteio, troco jogador, cadastro, mudo nota, mando lista e aviso no grupo, marco Pix e cuido dos mensalistas',
+  'Tipo: sorteia em 3 times, muda a nota do Caio pra 3',
+  'Se quiser ver tudo, manda *ajuda completa*',
+].join('\n\n');
 
-/** Com a IA ligada, o `ajuda` do privado lembra que dá para falar normal. */
-export const TEXTO_AJUDA_PRIVADO_IA = '💬 Ou fale normal, por exemplo: "muda a nota do Caio pra 3", "sorteia em 3 times", "pode confirmar os times".';
+/** A lista de comandos inteira: no pedido de *ajuda completa*, ou sem as perguntas livres. Uma mensagem por bloco. */
+export const TEXTO_AJUDA_COMPLETA = [
+  [
+    'Começa com Bald ou Baldinho (ou me marca), tipo: Bald, lista',
+    '*lista*: a lista completa da semana',
+    '*falta confirmar*: quem ainda não confirmou',
+    '*fila*: quem tá na fila',
+    '*adicionar Nome*: põe na lista (ou na fila, se tiver cheia), até 3 nomes',
+    '*confirmar Nome*: confirma quem tá na lista, até 3 nomes',
+    '*remover Nome*: tira da lista ou da fila, até 3 nomes',
+    '*confirmar eu* e *remover eu*: vale pra você',
+    '*quero ser mensalista*: entra na fila de vaga',
+    '*artilheiro*, *garçom* e *ranking*: os primeiros do mês',
+    '*times*: os times de hoje, depois de confirmados',
+  ].join('\n'),
+  [
+    'Só pros organizadores:',
+    '*sortear* (ou *sortear 3 times*): vale quando 2 dos 3 organizadores responderem sim',
+    '*cadastrar Nome - nota*: jogador novo (tipo: Caio - 2,5, João - 3)',
+    '*anotar*: link pra anotar as partidas de hoje, sem senha',
+  ].join('\n'),
+].join('\n\n');
 
-/** Com as perguntas livres ligadas, o `ajuda` lembra delas. */
-export const TEXTO_AJUDA_PERGUNTA = '💬 Ou fale normal, por exemplo: Bald, o João está na lista? (resenha também vale 😄)';
+export const TEXTO_AJUDA_PRIVADO_COMPLETA = [
+  [
+    'Aqui no privado não precisa me marcar',
+    '*sortear* (ou *sortear 3 times*): proposta de times',
+    '*importar* e os times colados embaixo: times feitos fora',
+    '*sim*: quem sorteou aprova primeiro, aí os outros recebem e mais um confirma com sim',
+    '*mandar*: quem propôs manda os times confirmados no grupo',
+    '*times*: a proposta esperando confirmação, ou os times confirmados',
+    '*anotar*: link pra anotar as partidas de hoje, sem senha',
+  ].join('\n'),
+  ['*notas*: todo mundo com a nota', '*nota Fulano 3,5*: muda a nota', '*cadastrar Nome - nota*: jogador novo (tipo: Caio - 2,5, João - 3)', '*site*: o link do site'].join('\n'),
+  '*ajuda mensalistas*: pagamento e lista do mês (só quem cuida)',
+  'E como no grupo: *lista*, *falta confirmar*, *fila*, *adicionar*, *confirmar*, *remover*, *artilheiro*, *garçom* e *ranking*',
+].join('\n\n');

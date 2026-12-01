@@ -57,7 +57,7 @@ export function inicioDaSemana(dataQuarta: string): Date {
 }
 
 const BONS_DIAS = [
-  ['Bom dia, galera ⚽', 'Semana de pelada começando', 'Daqui a pouco mando a lista aqui pra gente organizar a de quarta'],
+  ['Bom dia, galera', 'Semana de pelada começando', 'Daqui a pouco mando a lista aqui pra gente organizar a de quarta'],
   ['Bom dia, pessoal', 'Quarta tem pelada, hein', 'Jajá a lista sai aqui no grupo, fiquem de olho'],
   ['Fala, galera, bom dia', 'Bora que quarta tem jogo', 'Mais tarde mando a lista pra organizar a pelada da semana'],
   ['Bom dia, boleiros', 'Já tão com a chuteira separada pra quarta?', 'Daqui a pouco a lista sai aqui no grupo'],
