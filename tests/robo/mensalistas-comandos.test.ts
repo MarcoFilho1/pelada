@@ -61,7 +61,7 @@ describe('respostas', () => {
     ['sim, mas cobra só o João', ['João']],
     ['pode mas tira só a Ana e o Caio', ['Ana', 'Caio']],
   ])('só: %s', (t, nomes) => expect(lerResposta(t)).toEqual({ tipo: 'sim_so', nomes }));
-  it.each(['pode mandar', 'manda', 'show', 'isso', 'pode, mas tira o João', 'sim?', 'não sei', 'pode ser que sim', 'sim e não', 'quem?', 'não, tira o João'])('incerto: %s', (t) => expect(lerResposta(t)).toBeNull());
+  it.each(['manda', 'show', 'pode, mas tira o João', 'sim?', 'não sei', 'pode ser que sim', 'sim e não', 'quem?', 'não, tira o João'])('incerto: %s', (t) => expect(lerResposta(t)).toBeNull());
   it('de quem é', () => {
     expect(lerDeQuem('é do João')).toEqual({ nome: 'João' });
     expect(lerDeQuem('João Pedro')).toEqual({ nome: 'João Pedro' });

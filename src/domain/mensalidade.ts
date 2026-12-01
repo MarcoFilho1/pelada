@@ -18,6 +18,9 @@ export const primeiraQuarta = (mes: string): string => quartasDoMes(mes)[0];
 /** O mês de que se trata agora: o da próxima quarta (depois da última quarta, já é o mês seguinte). */
 export const mesDaVez = (now: Date): string => mesDaQuarta(proximaQuarta(now));
 
+/** Mensalidade sem data limite: uma data que nunca chega. */
+export const SEM_DATA = '9999-12-31';
+
 /** Quem está devendo paga até o fim do dia do vencimento; abrindo depois da primeira quarta, vence no dia. */
 export function vencimentoDe(mes: string, now: Date): string {
   const primeira = primeiraQuarta(mes);

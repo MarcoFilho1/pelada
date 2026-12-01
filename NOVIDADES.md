@@ -8,6 +8,17 @@ começando com `- `. Diga o que a pessoa passa a ver ou a poder fazer,
 na voz do robô ("agora eu…"): ele manda as primeiras linhas no privado de quem cuida dele. Mudança que ninguém percebe
 (arrumação interna, teste) não entra.
 
+## 2026-12-01
+
+- Pode me chamar no fim da frase também: Pode me confirmar, baldinho.
+- Antes de abrir a mensalidade no grupo, combino a data limite com quem manda na pelada (pode ser sem data).
+- Dá pra sair dos mensalistas e jogar a mesma pelada como diarista: as duas listas andam separadas.
+- Agora eu lembro da conversa do privado por 24 horas, e levo cada assunto até o fim.
+- Dá pra marcar pra depois: lembra o pessoal amanhã às 10.
+- Antes de mandar algo no grupo eu mostro pra quem manda na pelada, e com o tempo aprendo a mandar direto.
+- Quando cai um comprovante no grupo, além do certinho eu confirmo com uma frase.
+- Quando eu não tiver certeza do que tu quer, eu pergunto antes de fazer.
+
 ## 2026-11-30
 
 - No grupo, dá pra me chamar de Bald ou Baldinho no começo da mensagem, sem marcar: Bald, me confirma na pelada.

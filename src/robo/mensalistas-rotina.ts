@@ -2,7 +2,7 @@
 // quem não pagou. Roda de tempos em tempos; o que já saiu fica anotado no banco, então
 // reiniciar ou trocar de aparelho não repete nada. Nunca fala no silêncio.
 import type { DB } from '@/db/client';
-import { mesDaVez, primeiraQuarta, reais } from '@/domain/mensalidade';
+import { mesDaVez, primeiraQuarta, reais, SEM_DATA } from '@/domain/mensalidade';
 import { dataDe, diaMes, inicioJogo, nomeDoMes, proximaQuarta } from '@/domain/tempo';
 import * as M from '@/server/mensalidades';
 import { emSilencio } from './agenda';
@@ -32,6 +32,7 @@ async function daLista(now: Date, c: ContextoDaRotina): Promise<void> {
 
 export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Promise<void> {
   if (!emSilencio(now) && horaDe(now) >= 9 && horaDe(now) < 21) {
+    await c.m.fazerAgendados(now);
     await c.m.apresentar(now);
     await c.m.contarNovidades(c.novidades ?? null, now);
   }
@@ -60,7 +61,7 @@ export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Prom
     const valor = reais(config.valorCentavos);
     const partes = [`Tá chegando a mensalidade de ${curto(mes)}`, `Os mensalistas são ${mensalistas.length}: ${juntarNomes(mensalistas.map((x) => x.nome))}`];
     if (novos.length) partes.push(`E ${novos.length === 1 ? 'entra' : 'entram'} ${juntarNomes(novos.map((x) => x.nome))}, que ${novos.length === 1 ? 'pediu' : 'pediram'} vaga`);
-    partes.push(`Posso abrir a cobrança de ${valor} e avisar no grupo? Se alguém for sair, me diz quem`);
+    partes.push(`Posso abrir a cobrança de ${valor}? Se alguém for sair, me diz quem`);
     if (!(await c.m.listaLiberada(now))) partes.splice(-1, 0, 'A lista de quarta eu só solto depois disso, se quiser antes manda *solta a lista*');
     const ok = await c.m.perguntarATodos({ acao: 'abrir', mes, fora: [] }, partes, `abrir a mensalidade de ${curto(mes)} (${valor}) para ${lista}`, now, 20);
     if (ok) await fez(`perguntou-abrir:${hoje}`);
@@ -107,14 +108,16 @@ export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Prom
   }
 
   // 5. Segunda e terça antes do vencimento, e o próprio dia: situação, e o lembrete no grupo mais tarde.
-  if (!aberto.semLembrete && hoje <= primeira && hoje >= maisDias(primeira, -2)) {
-    const horaDoGrupo = hoje === primeira ? 13 : 18;
+  const semData = aberto.vencimento === SEM_DATA;
+  const limite = semData ? primeira : aberto.vencimento;
+  if (!aberto.semLembrete && hoje <= limite && hoje >= maisDias(limite, -2)) {
+    const horaDoGrupo = hoje === limite ? 13 : 18;
     const perguntou = avisos.get(`perguntou-lembrete:${hoje}`);
     const abriuHoje = dataDe(aberto.abertaEm) === hoje;
-    if (faltam.length && !perguntou && hora >= 10 && hora < horaDoGrupo && !(abriuHoje && hoje !== primeira)) {
+    if (faltam.length && !perguntou && hora >= 10 && hora < horaDoGrupo && !(abriuHoje && hoje !== limite)) {
       const ok = await c.m.perguntarATodos(
         { acao: 'lembrete_marcado', mes, dia: hoje, hora: horaDoGrupo },
-        [...partesDaSituacao(aberto), `${hoje === primeira ? 'Hoje é o último dia. ' : ''}Pensei em lembrar ${juntarNomes(faltam.map((f) => f.nome))} no grupo às ${horaDoGrupo}h. Concorda?`],
+        [...partesDaSituacao(aberto), `${hoje === limite && !semData ? 'Hoje é o último dia. ' : ''}Pensei em lembrar ${juntarNomes(faltam.map((f) => f.nome))} no grupo às ${horaDoGrupo}h. Concorda?`],
         `lembrar no grupo às ${horaDoGrupo}h: ${juntarNomes(faltam.map((f) => f.nome))}`,
         now,
         Math.max(1, horaDoGrupo - hora),

@@ -4,7 +4,7 @@ Você é o revisor do robô de WhatsApp da Pelada (este repositório, pasta `src
 do robô. Sua tarefa: ver o que o robô fez hoje, achar o que deu errado e corrigir no código, com testes.
 Responda e escreva tudo em português do Brasil.
 
-## O que ler (só o dia de hoje)
+## O que ler (o dia de hoje; com `DESDE`, tudo o que veio depois dela, em um ou mais arquivos)
 - Conversas do dia (uma linha JSON por conversa: quem falou, o que chegou, o que o robô mandou, erro):
   `$CONVERSAS` (arquivo do dia; pode não existir se ninguém falou com o robô).
 - Log do robô do dia: as linhas de `$ROBO_LOG` que começam com a data de hoje (`$HOJE`).
@@ -17,6 +17,22 @@ Respostas erradas ou que não entenderam o pedido, pedidos ignorados, erros, men
 quando deviam sair em partes, textos repetidos ou estranhos, ferramentas da IA que falharam.
 Quedas de internet do aparelho onde o robô roda (ENOTFOUND, ETIMEDOUT, EHOSTUNREACH) não são defeito do código: só mencione.
 
+## As brechas de conversa (o robô tem de melhorar sozinho)
+Além dos erros, procure onde a conversa não fluiu. Para cada pedido do dia, pergunte: a pessoa conseguiu o que queria, na
+primeira vez? Sinais de brecha:
+- a pessoa repetiu, corrigiu, reclamou ou perguntou "como assim", "não entendi", "foi tu?", "apaga isso";
+- o robô pediu para ela decorar uma frase, ou devolveu uma lista de comandos em vez de fazer;
+- o robô fez outra coisa (a lista errada, a pessoa errada), disse que fez algo que não fez, ou inventou um estado;
+- a marcação foi ignorada e a pessoa falava com ele (apelido no meio da frase, resposta a uma mensagem dele);
+- um pedido que ninguém previu e que faz sentido para a pelada (comando ou jeito de falar novo);
+- um passo que faltou depois do pedido ("abre" sem valor, "manda no grupo" sem o Pix).
+Para cada brecha real, escreva um teste com a frase da pessoa (troque os nomes por inventados) e ensine o robô: um jeito
+novo de entender, uma ferramenta, uma pergunta de confirmação ou uma instrução da IA. Na dúvida sobre o que ela queria, o
+certo é o robô perguntar antes de agir. Um comando novo que muda dados sempre mostra o que vai fazer e espera o "sim".
+No `vi` e no `corrigi`, conte a brecha e o que ele aprendeu, como o resto.
+Ideia grande (tela nova, mudança de regra, gasto, mexer em limite) não vira código: ponha como um problema com
+`corrigi` começando por "isso precisa da tua decisão: ".
+
 ## Como corrigir (para cada problema real)
 1. Ache a causa raiz no código antes de mexer.
 2. Escreva um teste que falha mostrando o problema (vitest, em `tests/robo/`).
@@ -24,7 +40,7 @@ Quedas de internet do aparelho onde o robô roda (ENOTFOUND, ETIMEDOUT, EHOSTUNR
 4. `pnpm vitest run` e `pnpm tsc --noEmit -p .` precisam passar inteiros. Rode sempre em primeiro plano e espere:
    nada em segundo plano, e nunca termine a sua vez antes de escrever o arquivo de resultado.
 5. Um commit por problema, numa branch `revisao/$HOJE`; no fim, `git push -u origin revisao/$HOJE` e um
-   único PR para a `develop` (`gh pr create --base develop`), explicando cada problema.
+   único PR para a `develop` (`gh pr create --base develop`), explicando cada problema (sem nome de pessoa: o repositório é público).
 No máximo um PR por noite. Se não tiver certeza de que algo é defeito, não corrija: não invente problema.
 
 ## Regras que nunca podem ser quebradas

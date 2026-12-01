@@ -16,9 +16,14 @@ describe('chamar pelo apelido', () => {
     ['ei baldinho lista', 'lista'],
     ['Baldinho', 'Baldinho'],
     ['Bald?', 'Bald?'],
+    ['Pode me confirmar baldinho', 'Pode me confirmar'],
+    ['me confirma, Bald', 'me confirma'],
+    ['quem falta confirmar, baldinho?', 'quem falta confirmar?'],
+    ['Tira o Caio aí Baldinho!!', 'Tira o Caio aí'],
+    ['lista bald por favor', 'lista'],
   ])('"%s"', (t, esperado) => expect(chamouPeloApelido(t, APELIDOS_PADRAO)).toBe(esperado));
 
-  it.each(['o gol do Bald foi lindo', 'balde de água', 'cadê o Baldinho', 'Baldinhos, lista', 'baldear', 'calvinho, confirma', 'acho que o Bald sabe', 'pede pro Bald', '', 'Balde, lista'])('"%s" não chama', (t) => expect(chamouPeloApelido(t, APELIDOS_PADRAO)).toBeNull());
+  it.each(['o gol do Bald foi lindo', 'balde de água', 'cadê o Baldinho', 'Baldinhos, lista', 'baldear', 'calvinho, confirma', 'acho que o Bald sabe', 'pede pro Bald', 'quem é esse baldinho', 'boa noite pro Bald e baldinho', 'kkkk culpa do baldinho', 'eu e o Bald', 'tô com o Bald', '', 'Balde, lista'])('"%s" não chama', (t) => expect(chamouPeloApelido(t, APELIDOS_PADRAO)).toBeNull());
 
   it('só o apelido não manda a lista; o comando depois dele vale', () => {
     expect(interpretar(chamouPeloApelido('Bald', APELIDOS_PADRAO)!).tipo).toBe('pergunta');
