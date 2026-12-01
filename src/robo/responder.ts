@@ -34,7 +34,7 @@ import { dentroDaJanela } from './janela';
 import { INICIO_CANCELADA, montarMensagem } from './mensagem';
 import { emMensagensCurtas } from './persona';
 import { TEXTO_SO_GESTOR, type Gestor, type Mensalistas } from './mensalistas';
-import { interpretarMensalistas, lerNomes, lerResposta, numeroDoMes, querSerMensalista, type Pedido } from './mensalistas-comandos';
+import { interpretarMensalistas, lerNomes, lerResposta, simNatural, numeroDoMes, querSerMensalista, type Pedido } from './mensalistas-comandos';
 import { MODELO_PADRAO, TEXTO_MAX_MUDANCAS } from './ia';
 import { EnvioIncerto, ErroDeLimite } from './limite';
 import { notaValida } from '@/server/jogadores';
@@ -596,9 +596,21 @@ function pedirPelada(acao: AcaoNaPelada, m: MensagemRecebida, c: ContextoDaRespo
   return PELADA[acao].pergunta;
 }
 
+/** O recado que a pessoa aprovou. */
+async function mandarRecado(e: Extract<Espera, { tipo: 'recado' }>, m: MensagemRecebida, c: ContextoDaResposta): Promise<string> {
+  c.memoria?.largarRecado(m.remetenteTelefone!);
+  try {
+    await c.recadoAoOrganizador!.mandar(e.para, m.remetenteTelefone!, e.partes);
+    return `Mandei pro ${e.para}`;
+  } catch (err) {
+    c.log(`recado a um organizador não saiu: ${(err as Error).message}`);
+    return `Não consegui mandar pro ${e.para} agora, tenta daqui a pouco`;
+  }
+}
+
 /** A resposta à pergunta que estava no ar; `null`: a mensagem é outro assunto. */
 async function responderEspera(e: Espera, m: MensagemRecebida, c: ContextoDaResposta): Promise<string | null> {
-  const r = lerResposta(m.texto)?.tipo;
+  const r = lerResposta(m.texto)?.tipo ?? simNatural(m.texto, e.tipo === 'recado' ? [e.para] : []);
   if (e.tipo === 'importar') return /\n/u.test(m.texto.trim()) && interpretarPrivado(m.texto).tipo === 'pergunta' ? respostaImportar(m.texto, m, c) : null;
   if (e.tipo === 'notas_do_cadastro') {
     const notas = lerNotasQueFaltavam(m.texto, e.nomes);
@@ -624,16 +636,8 @@ async function responderEspera(e: Espera, m: MensagemRecebida, c: ContextoDaResp
       return respostaNaLista('adicionar', e.nomes.slice(0, 3), e.nomes.length > 3, m, c);
     case 'sortear':
       return respostaSortear(m, c, 4, e.incluirPendentes);
-    case 'recado': {
-      if (!c.recadoAoOrganizador || !m.remetenteTelefone) return null;
-      try {
-        await c.recadoAoOrganizador.mandar(e.para, m.remetenteTelefone, e.partes);
-        return `Mandei pro ${e.para}`;
-      } catch (err) {
-        c.log(`recado a um organizador não saiu: ${(err as Error).message}`);
-        return `Não consegui mandar pro ${e.para} agora, tenta daqui a pouco`;
-      }
-    }
+    case 'recado':
+      return c.recadoAoOrganizador && m.remetenteTelefone ? mandarRecado(e, m, c) : null;
   }
 }
 
@@ -919,6 +923,24 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
     ...(c.recadoAoOrganizador
       ? [
           {
+            nome: 'confirmar_recado',
+            altera: true,
+            descricao:
+              'Manda o recado que você mostrou nesta conversa e espera o "certo", mesmo que vocês tenham falado de outra coisa depois. Use SÓ quando a mensagem de agora concorda em mandar, do jeito que for dito. Se a pessoa quer mudar o texto, use mandar_recado_a_organizador com o texto novo; na dúvida, pergunte.',
+            parametros: semParametros,
+            async executar() {
+              const g = m.remetenteTelefone ? c.memoria?.recado(m.remetenteTelefone, m.quando) : null;
+              // O recado pedido nesta mesma mensagem ainda não foi visto: nunca sai sem o "certo".
+              if (!g || g.de === m) throw new ErroDeFerramenta('Nada foi mandado: não tem recado já mostrado esperando resposta. Para um recado novo, use mandar_recado_a_organizador.');
+              if (/(?:^| )(?:nao|n|nn|ainda|depois|espera)(?= |$)/u.test(normalizarNome(m.texto).replace(/[^\p{L}\s]/gu, ' '))) throw new ErroDeFerramenta('Nada foi mandado: a pessoa não disse para mandar agora. Responda, e pergunte se manda.');
+              // Um "certo" solto depois de outro assunto pode ser para a outra pergunta.
+              const ultima = c.memoria!.historico(m.remetenteTelefone!, m.quando).filter((f) => f.papel === 'assistant').at(-1)?.texto ?? '';
+              const falaDoRecado = /recado|mand|envi|solta/iu.test(m.texto) || normalizarNome(m.texto).split(/[^\p{L}]+/u).includes(normalizarNome(g.recado.para));
+              if (!falaDoRecado && ultima && !/recado|Mando isso pro/iu.test(ultima)) throw new ErroDeFerramenta(`Nada foi mandado: vocês já falaram de outra coisa. Pergunte se é para mandar o recado pro ${g.recado.para}.`);
+              return prontoEmPartes([await mandarRecado(g.recado, m, c)], 'acao');
+            },
+          } satisfies Ferramenta,
+          {
             nome: 'mandar_recado_a_organizador',
             altera: true,
             descricao:
@@ -932,7 +954,12 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
               if (partes.length > MAX_PARTES_DO_RECADO) throw new ErroDeFerramenta(`O recado tem de caber em ${MAX_PARTES_DO_RECADO} mensagens.`);
               const nome = m.remetenteTelefone ? c.recadoAoOrganizador!.achar(para, m.remetenteTelefone) : null;
               if (!nome) throw new ErroDeFerramenta('Nada foi mandado: só mando recado no privado dos outros organizadores, e essa pessoa não é um deles.');
+              const g = m.remetenteTelefone ? c.memoria?.recado(m.remetenteTelefone, m.quando) : null;
+              if (g?.de === m && g.recado.para === nome) throw new ErroDeFerramenta('O recado já foi mostrado nesta resposta: espere o "certo".');
+              // O mesmo texto de novo o WhatsApp recusa, e a pessoa ficaria sem resposta.
+              if (g && g.de !== m && g.recado.para === nome && g.recado.partes.join('\n') === partes.join('\n')) throw new ErroDeFerramenta('Este recado já foi mostrado e espera resposta. Se a pessoa concordou em mandar, use confirmar_recado; se não, pergunte o que mudar.');
               esperarDe(m, c, { tipo: 'recado', para: nome, partes });
+              if (m.remetenteTelefone) c.memoria?.guardarRecado(m.remetenteTelefone, { tipo: 'recado', para: nome, partes }, m, m.quando);
               return prontoEmPartes([`Mando isso pro ${nome}: "${partes.join(' / ')}", certo?`], 'acao');
             },
           } satisfies Ferramenta,
@@ -1467,6 +1494,8 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
   // O que o robô tinha perguntado (nome, nota, cancelar…): a resposta curta segue dali.
   const esperado = c.memoria?.tirarEspera(m.remetenteTelefone, m.quando) ?? null;
   const doFio = esperado && !simTimes ? await responderEspera(esperado, m, c) : null;
+  // O recado respondido sai da espera; sem resposta clara, ele fica para a IA (`confirmar_recado`).
+  if (doFio !== null && esperado?.tipo === 'recado') c.memoria?.largarRecado(m.remetenteTelefone);
   const naPelada = doFio === null && c.mudarPelada ? lerAcaoNaPelada(m.texto) : null;
   const doOrganizador = doFio ?? (naPelada ? pedirPelada(naPelada, m, c) : null);
   const deMensalista = doOrganizador !== null
@@ -1508,6 +1537,9 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
 
 /** Comandos que não mudam nada: podem ser descartados e refeitos (a pergunta, só se a IA não agiu). */
 const SO_LEITURA = new Set<Comando['tipo']>(['lista', 'notas', 'site', 'falta', 'fila', 'ajuda', 'ajuda_completa', 'artilheiro', 'garcom', 'ranking', 'times', 'pergunta', 'recusa']);
+
+/** O ZapGate não manda o mesmo texto duas vezes em 2 minutos. */
+export const TEXTO_JA_MANDEI = 'Já te mandei isso, olha ali em cima';
 
 /** Quanto, no total, uma resposta espera o limite de envio liberar antes de desistir. */
 export const ESPERA_MAXIMA_LIMITE_MS = 10 * 60_000;
@@ -1675,6 +1707,16 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
       return terminar();
     }
     c.log(`resposta não saiu (não tenta de novo): ${(err as Error).message}`);
+    // O mesmo texto acabou de ir: calado, parece que travou.
+    if (m.privado && /duplicate_content/.test((err as Error).message)) {
+      try {
+        await c.enviar(TEXTO_JA_MANDEI);
+        c.freio.registrarResposta();
+        return { texto: TEXTO_JA_MANDEI, ehListaCompleta: false };
+      } catch (outro) {
+        c.log(`nem o aviso de repetido saiu: ${(outro as Error).message}`);
+      }
+    }
     return null;
   }
   return terminar();

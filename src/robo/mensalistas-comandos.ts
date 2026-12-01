@@ -95,6 +95,37 @@ const NAO = new Set(['nao', 'n', 'nn', 'nao concordo', 'nao pode', 'nao precisa'
 /** "Não por enquanto": não faz agora, e o robô pode perguntar de novo. */
 const DEPOIS = new Set(['agora nao', 'ainda nao', 'espera', 'espera um pouco', 'depois', 'mais tarde', 'amanha']);
 
+const comPalavras = (s: string) => new Set(s.split(' '));
+/** Como uma resposta começa quando concorda. */
+const CONCORDA = comPalavras('sim ss s pode certo isso exato beleza blz ok okay fechado fechou manda mande envia envie claro bora perfeito confirmo confirma confirmado aham uhum dale positivo tranquilo');
+/** Só para recado: de quem se fala. */
+const DE_QUEM = ['pra', 'pro', 'para', 'ele', 'ela'];
+/**
+ * O que pode vir junto sem mudar o sentido ("sim, pode enviar", "manda aí mano"). Outra ação ("pode tirar
+ * ele") não: a pergunta pode ser sobre outra coisa.
+ */
+const JUNTO = comPalavras('sim ss pode certo certinho isso exato beleza blz ok manda mande mandar envia envie enviar faz fazer abre abrir confirma confirmar ai la agora ja assim mesmo msm mermo entao por favor pf pfv pfvr mano vei boy po irmao cara tranquilo ta bom claro que dale sem problema problemas com certeza vai bora');
+const RECUSA = comPalavras('nao n nn');
+const JUNTO_DA_RECUSA = comPalavras('nao n nn precisa manda mande mandar envia envie enviar faz fazer abre abrir deixa quieto isso ai la agora ainda assim mano vei boy po obrigado valeu quero pra pro ele ela o a');
+
+/**
+ * O "sim" e o "não" ditos do jeito da pessoa ("sim, pode enviar", "não manda não"). Só vale a frase inteira:
+ * uma palavra de fora ("mas", "muda", um nome, um número) ou um "?" e já não é resposta clara.
+ * `nomes`: os que a pergunta citou e podem aparecer ("manda pro Pepe").
+ */
+export function simNatural(texto: string, nomes: string[] = []): 'sim' | 'nao' | null {
+  if (texto.includes('?')) return null;
+  const citados = new Set(nomes.length ? [...DE_QUEM, 'o', 'a', ...nomes.flatMap((n) => normalizarNome(n).split(' '))] : []);
+  const p = normalizarNome(texto).replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+  // "Agora sim, pode mandar" / "pronto, manda".
+  if (p.length > 2 && ['agora', 'entao', 'pronto'].includes(p[0])) p.shift();
+  // Uma palavra só: as que bastam já estão na lista fechada; "manda" sozinho só responde a um recado.
+  if (p.length === 1) return nomes.length && /^(?:manda|mande|envia|envie)$/.test(p[0]) ? 'sim' : null;
+  if (!p.length || p.length > 9) return null;
+  if (RECUSA.has(p[0])) return p.every((x) => JUNTO_DA_RECUSA.has(x) || citados.has(x)) ? 'nao' : null;
+  return CONCORDA.has(p[0]) && p.every((x) => CONCORDA.has(x) || JUNTO.has(x) || citados.has(x)) ? 'sim' : null;
+}
+
 export type RespostaLida = { tipo: 'sim' | 'nao' | 'depois' } | { tipo: 'sim_menos' | 'sim_so'; nomes: string[] };
 
 /** A resposta a uma pergunta do robô: sim, não, "agora não", sim com exceções ("menos o João") ou só alguns ("só o João"); `null`: não é clara. */
@@ -103,6 +134,8 @@ export function lerResposta(texto: string): RespostaLida | null {
   if (SIM.has(t)) return { tipo: 'sim' };
   if (NAO.has(t)) return { tipo: 'nao' };
   if (DEPOIS.has(t)) return { tipo: 'depois' };
+  const natural = simNatural(texto);
+  if (natural) return { tipo: natural };
   const m = /^(.+?)[,\s]+(?:mas|menos|exceto|porem)\s+(.+)$/iu.exec(texto.trim().replace(/[.!]+$/u, ''));
   if (!m || !SIM.has(normalizarNome(m[1]).replace(/,/g, ' ').trim())) return null;
   // "mas só tira o João" / "mas tira só o João" / "mas só o João": só essas pessoas.
@@ -163,7 +196,7 @@ function lerPedido(texto: string): Pedido | null {
 
   if (/^(?:pode )?(?:soltar?|solte|libera|liberar) (?:ja )?a lista(?: d[ea] quarta| da semana)?(?: agora| ja)?$/u.test(n)) return { tipo: 'solta_lista' };
   if (/^(?:pode )?(?:segurar?|segure) a lista(?: d[ea] quarta| da semana)?(?: ai| por enquanto)?$/u.test(n)) return { tipo: 'segura_lista' };
-  if (!texto.includes('?') && /(?:^| )(?:organizar|organiza|acertar|acerta|fechar|montar|definir|comecar|arrumar)(?: |$)/u.test(n) && /(?:^| )mensalistas(?: |$)/u.test(n) && !/(?:^| )nao(?: |$)/u.test(n) && n.split(' ').length <= 40) return { tipo: 'organizar', ...valorEPrazoNaFrase(texto) };
+  if (!texto.includes('?') && /(?:^| )(?:organizar|organiza|acertar|acerta|fechar|montar|definir|comecar|arrumar)(?: |$)/u.test(n) && /(?:^| )mensalistas(?:[ .,;:!]|$)/u.test(n) && !/(?:^| )nao(?:[ ,.]|$)/u.test(n) && n.split(' ').length <= 40) return { tipo: 'organizar', ...valorEPrazoNaFrase(texto) };
   if (!texto.includes('?') && /(?:^| )(?:manda|mande|mandar|posta|poste|avisa|avise|divulga|divulgue)(?: |$)/u.test(n) && /(?:^| )grupo(?: |$)/u.test(n) && (/(?:^| )(?:mensalistas?|mensalidade)(?: |$)/u.test(n) || (/(?:^| )lista(?: |$)/u.test(n) && /(?:^| )(?:pagar|pagando|pagarem|paguem)(?: |$)/u.test(n) && !/(?:^| )(?:diari\p{L}*|presenca|quarta)(?: |$)/u.test(n))) && !/(?:^| )nao(?: |$)/u.test(n) && n.split(' ').length <= 25) return { tipo: 'divulgar' };
   if (/^(?:me )?explica(?:r)? (?:melhor )?(?:ai )?(?:isso )?(?:d[aeo]s? |os |as )?(?:mensalistas?|mensalidades?|comandos)(?: ai)?$/u.test(n) || /^como (?:e que )?funcionam? (?:isso )?(?:d[aeo]s? |os |as |a )?(?:mensalistas?|mensalidades?)$/u.test(n)) return { tipo: 'explica' };
   if (/^ajuda (?:com |d[aeo]s? |n[ao]s? )?(?:os |as |a )?(?:mensalistas?|mensalidades?)$/u.test(n)) return { tipo: 'ajuda' };

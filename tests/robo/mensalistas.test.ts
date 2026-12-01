@@ -481,6 +481,12 @@ describe('rotina do mês', () => {
     if (!grupo.length) await diz('certo', PEPE);
     expect(grupo.join()).toContain('Mensalistas de dezembro - R$ 44 até quarta, 02/12');
   });
+  it('"pode, menos o Caio": a prévia diz quem fica de fora', async () => {
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    await diz('Agora vamos organizar os mensalistas. O valor é 44 e vai até quarta', PEPE);
+    expect((await diz('pode, menos o Caio', PEPE))!.join()).toContain('sem Caio, certo?');
+    expect(grupo.join()).toBe('');
+  });
   it('o "sim" a quem pede o valor muda de frase e dá o exemplo', async () => {
     await diz('Agora vamos organizar os mensalistas', PEPE);
     expect((await diz('sim', PEPE))![0]).toContain('Só falta o valor');
