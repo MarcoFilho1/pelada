@@ -353,7 +353,19 @@ export function lerPrazo(texto: string, now: Date): string | null {
   if (/(?:^| )(?:sem (?:data|limite|prazo)|nao (?:tem|precisa(?: de)?|coloca|bota|poe) (?:data|limite|prazo)|quando (?:puder|der)|livre)(?: |$)/u.test(t) || /^(?:sem|nenhuma|nao precisa)$/u.test(t)) return SEM_DATA;
   // "pode ser até sexta", "bota pro dia 10", "no dia 5 msm": o pedaço que é uma data.
   const limpo = t.replace(/^(?:(?:pode ser|bota|coloca|poe|deixa|marca|ate|acho que|entao|vamos|a data|data|e|limite|no|na|o|a|pro|pra|para|com)\s+)+/u, '').replace(/\s+(?:msm|mesmo|ta bom|pfv?|por favor|ok|blz|entao)$/u, '').trim();
-  return lerData(limpo, now);
+  return lerData(limpo, now) ?? dataNoMeio(t, now);
+}
+
+/** A data dita no meio da frase ("o pagamento é até quarta dia 02/12"); duas diferentes, ou uma pergunta, não valem. */
+function dataNoMeio(t: string, now: Date): string | null {
+  if (t.includes('?') || /(?:^| )nao(?: |$)/u.test(t) || t.split(/\s+/).length > 20) return null;
+  const achar = (re: RegExp) => [...new Set([...t.matchAll(re)].map((x) => lerData(x[1], now)))];
+  // O dia escrito vale mais que o nome dele: "quarta dia 02/12" é 02/12.
+  for (const re of [/(?:^|[^\d/])(\d{1,2}\/\d{1,2})(?![\d/])/gu, /(?:^| )(dia \d{1,2})(?![\d/])/gu, /(?:^| )(domingo|segunda|terca|quarta|quinta|sexta|sabado|hoje|amanha)(?=[ ,.-]|$)/gu]) {
+    const datas = achar(re);
+    if (datas.length) return datas.length === 1 ? datas[0] : null;
+  }
+  return null;
 }
 
 /** O valor e a data ditos no meio de um pedido: "o valor é 44 e vai até quarta". */
