@@ -22,6 +22,7 @@ import {
   type Consulta,
 } from './comandos';
 import { pedeAPropriaPresenca } from './chamado';
+import { lerAcaoNaPelada, lerNotasQueFaltavam, nomeSugerido, type AcaoNaPelada, type Espera } from './fio';
 import { lerCadastro, MAX_CADASTROS_POR_MENSAGEM, pedirNotas, TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO, type PessoaPedida } from './cadastro-zap';
 import { textoDoSite } from './organizador-zap';
 import type { ConversasPrivadas, Desfazer, Fala } from './conversa-privada';
@@ -31,7 +32,7 @@ import { LIMITE_RESPOSTAS, TEXTO_LIMITE, TEXTO_MUITA_GENTE, type Freio } from '.
 import { dentroDaJanela } from './janela';
 import { montarMensagem } from './mensagem';
 import { TEXTO_SO_GESTOR, type Gestor, type Mensalistas } from './mensalistas';
-import { interpretarMensalistas, lerNomes, numeroDoMes, querSerMensalista, type Pedido } from './mensalistas-comandos';
+import { interpretarMensalistas, lerNomes, lerResposta, numeroDoMes, querSerMensalista, type Pedido } from './mensalistas-comandos';
 import { ERRO_IA, MODELO_PADRAO, TEXTO_IA_FORA, TEXTO_MAX_MUDANCAS } from './ia';
 import { EnvioIncerto, ErroDeLimite } from './limite';
 import { daQuarta, ehAdmin, MAX_TROCAS, montarProposta, type AnuncioPendente, propostaVencida, TEXTO_SO_ADMIN, votar, type Proposta, type TimesPropostos, type TrocaNosTimes } from './sorteio-zap';
@@ -136,6 +137,8 @@ export type ContextoDaResposta = {
   /** Volta as presenças para como estavam (o "desfazer" do privado). */
   desfazer?: (mudancas: Desfazer[], now: Date) => Promise<void>;
   /** Troca jogadores de time numa proposta, sem gravar nada. */
+  /** Cancela, volta, fecha ou reabre a pelada da semana (a do site); devolve a data, ou o erro. */
+  mudarPelada?: (acao: AcaoNaPelada, now: Date) => Promise<{ data: string } | { erro: string }>;
   trocarNosTimes?: (p: Proposta, trocas: TrocaNosTimes[], now: Date) => Promise<{ proposta: Proposta; feitas: string[] } | { erro: string }>;
   consultar: (tipo: Consulta, now: Date) => Promise<string>;
   /** Link temporário de anotar da pelada da semana (quem confere se é organizador é o `responder`). */
@@ -398,7 +401,7 @@ async function respostaImportar(texto: string, m: MensagemRecebida, c: ContextoD
  */
 async function respostaSim(m: MensagemRecebida, c: ContextoDaResposta, jonas: boolean): Promise<string> {
   const p = c.proposta.atual;
-  if (!p) return TEXTO_SEM_PROPOSTA;
+  if (!p) return m.privado ? 'Não tem nada esperando um sim teu. Tá falando de quê?' : TEXTO_SEM_PROPOSTA;
   const tel = m.remetenteTelefone;
   if (!tel || !ehAdmin(tel, c.admins)) return TEXTO_SO_ADMIN_CONFIRMA;
   const propos = ehAdmin(tel, [p.quemPropos]);
@@ -410,7 +413,8 @@ async function respostaSim(m: MensagemRecebida, c: ContextoDaResposta, jonas: bo
   switch (resultado.tipo) {
     case 'vencida':
       c.proposta.atual = null;
-      return TEXTO_PROPOSTA_VENCIDA;
+      esperarDe(m, c, { tipo: 'sortear', incluirPendentes: p.comPendentes === true });
+      return m.privado && p.origem === 'sorteio' ? 'Esses times venceram (valiam 60 minutos). Quer que eu sorteie de novo?' : TEXTO_PROPOSTA_VENCIDA;
     case 'ja_votou':
       return `👍 Você já confirmou. Falta ${resultado.faltam} organizador confirmar.`;
     case 'contou':
@@ -418,7 +422,7 @@ async function respostaSim(m: MensagemRecebida, c: ContextoDaResposta, jonas: bo
       // Quem propôs aprovou: agora sim os outros recebem os times para confirmar.
       if (propos) {
         await avisarOutros(c, textoParaConfirmar(proposta), [tel]);
-        return `✅ Aprovado! Mandei para os outros organizadores; falta ${resultado.faltam} confirmar.`;
+        return `✅ Aprovado! Mandei para os outros organizadores; falta ${resultado.faltam} confirmar. Quando confirmarem eu te pergunto se mando no grupo`;
       }
       await avisarOutros(c, `✅ ${nome} confirmou os times. Falta ${resultado.faltam}: responda *sim* para confirmar.`, [tel], [nome]);
       return `✅ Confirmado! Falta ${resultado.faltam} organizador confirmar.`;
@@ -559,10 +563,65 @@ async function listaAtual(m: MensagemRecebida, c: ContextoDaResposta): Promise<s
 async function mudarNaLista(acao: AcaoNaLista, nome: string, m: MensagemRecebida, c: ContextoDaResposta): Promise<{ texto: string; mudou: boolean; nome?: string }> {
   const pedido = nomeDoPedido(nome, m, c);
   const feito = await c.mexerNaLista(acao, pedido, m.quando);
+  const sugerido = feito.mudou ? null : nomeSugerido(feito.texto);
+  if (sugerido) esperarDe(m, c, { tipo: 'lista', acao, nome: sugerido });
   if (!feito.mudou) return { texto: feito.texto, mudou: false };
   // No privado, a mudança fica guardada para o "desfazer" (todas as desta mensagem juntas).
   if (m.privado && feito.mudanca) mudancasDaMensagem.set(m, [...(mudancasDaMensagem.get(m) ?? []), feito.mudanca]);
   return { texto: `${feito.texto} (pedido por ${quemPediu(m)})`, mudou: true, nome: feito.mudanca?.nome ?? pedido };
+}
+
+/** Uma pergunta ao organizador, no privado: a próxima mensagem dele pode ser a resposta. */
+function esperarDe(m: MensagemRecebida, c: ContextoDaResposta, espera: Espera): void {
+  if (m.privado && m.remetenteTelefone && ehAdmin(m.remetenteTelefone, c.admins)) c.memoria?.esperar(m.remetenteTelefone, espera, m.quando);
+}
+
+/** Muda a nota; se o robô sugeriu um nome, o "sim" completa. */
+async function mudarNotaDe(nome: string, nota: number, m: MensagemRecebida, c: ContextoDaResposta): Promise<{ texto: string; mudou: boolean }> {
+  const feito = await c.mudarNota(nome, nota, m.quando);
+  const sugerido = feito.mudou ? null : nomeSugerido(feito.texto);
+  if (sugerido) esperarDe(m, c, { tipo: 'nota', nome: sugerido, nota });
+  return feito;
+}
+
+const PELADA: Record<AcaoNaPelada, { pergunta: string; feito: (dia: string) => string }> = {
+  cancelar: { pergunta: 'Cancelo a pelada de quarta e aviso no grupo, certo?', feito: (d) => `Cancelei a pelada de quarta, ${d}. O aviso sai no grupo já já, e se mudar de ideia é só falar *a pelada voltou*` },
+  voltar: { pergunta: 'A pelada de quarta volta e eu aviso no grupo, certo?', feito: (d) => `Pronto, a pelada de quarta, ${d} tá de pé. O aviso sai no grupo já já` },
+  fechar_lista: { pergunta: 'Fecho a lista de quarta, aí ninguém entra nem sai. Certo?', feito: (d) => `Fechei a lista de quarta, ${d}. Pra abrir de novo é só falar *reabre a lista*` },
+  reabrir_lista: { pergunta: 'Reabro a lista de quarta, certo?', feito: (d) => `Reabri a lista de quarta, ${d}` },
+};
+
+/** Pergunta antes de mexer na pelada inteira. */
+function pedirPelada(acao: AcaoNaPelada, m: MensagemRecebida, c: ContextoDaResposta): string {
+  esperarDe(m, c, { tipo: 'pelada', acao });
+  return PELADA[acao].pergunta;
+}
+
+/** A resposta à pergunta que estava no ar; `null`: a mensagem é outro assunto. */
+async function responderEspera(e: Espera, m: MensagemRecebida, c: ContextoDaResposta): Promise<string | null> {
+  const r = lerResposta(m.texto)?.tipo;
+  if (e.tipo === 'importar') return /\n/u.test(m.texto.trim()) && interpretarPrivado(m.texto).tipo === 'pergunta' ? respostaImportar(m.texto, m, c) : null;
+  if (e.tipo === 'notas_do_cadastro') {
+    const notas = lerNotasQueFaltavam(m.texto, e.nomes);
+    return notas ? (await respostaCadastrar(notas, false, m, c)).texto : null;
+  }
+  if (r === 'nao' || r === 'depois') return 'Beleza, deixei como tá';
+  if (r !== 'sim') return null;
+  switch (e.tipo) {
+    case 'pelada': {
+      if (!c.mudarPelada) return null;
+      const feito = await c.mudarPelada(e.acao, m.quando);
+      return 'erro' in feito ? feito.erro : PELADA[e.acao].feito(diaMes(feito.data));
+    }
+    case 'nota':
+      return (await c.mudarNota(e.nome, e.nota, m.quando)).texto;
+    case 'lista':
+      return respostaNaLista(e.acao, [e.nome], false, m, c);
+    case 'por_na_lista':
+      return respostaNaLista('adicionar', e.nomes.slice(0, 3), e.nomes.length > 3, m, c);
+    case 'sortear':
+      return respostaSortear(m, c, 4, e.incluirPendentes);
+  }
 }
 
 /** As mudanças na lista feitas por cada mensagem do privado, até a resposta sair. */
@@ -595,7 +654,14 @@ async function respostaCadastrar(pessoas: PessoaPedida[], excedeu: boolean, m: M
   const feito = comNota.length ? await c.cadastrar(comNota, m.quando) : { texto: '', mudou: false };
   const linhas = feito.texto ? feito.texto.split('\n') : [];
   if (feito.mudou) linhas[0] = `${linhas[0]} (pedido por ${quemPediu(m)})`;
-  if (semNota.length) linhas.push(pedirNotas(semNota));
+  if (semNota.length) {
+    linhas.push(m.privado ? (semNota.length === 1 ? `Qual a nota de ${semNota[0]}? Pode mandar só o número` : `Qual a nota de ${juntarNomes(semNota)}? Pode mandar só os números, nessa ordem`) : pedirNotas(semNota));
+    esperarDe(m, c, { tipo: 'notas_do_cadastro', nomes: semNota });
+  } else if (feito.mudou && m.privado) {
+    const novos = comNota.map((p) => p.nome);
+    linhas.push(`Quer que eu ponha ${juntarNomes(novos)} na lista de quarta?`);
+    esperarDe(m, c, { tipo: 'por_na_lista', nomes: novos });
+  }
   if (excedeu) linhas.push(TEXTO_MAX_CADASTROS);
   return { texto: linhas.join('\n'), mudou: feito.mudou };
 }
@@ -816,7 +882,8 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
         const bruta = (args as { nota?: unknown }).nota;
         const nota = typeof bruta === 'string' ? Number(bruta.replace(',', '.')) : NaN;
         if (nome.length > TAM_MAX_NOME_PEDIDO) throw new ErroDeFerramenta(TEXTO_NOME_COMPRIDO);
-        const feito = await c.mudarNota(nome, nota, m.quando);
+        const feito = await mudarNotaDe(nome, nota, m, c);
+        if (!feito.mudou && nomeSugerido(feito.texto)) return new TextoPronto(feito.texto, 'acao');
         if (!feito.mudou) throw new ErroDeFerramenta(feito.texto);
         return new TextoPronto(feito.texto, 'acao');
       },
@@ -827,6 +894,17 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
       parametros: semParametros,
       executar: async () => new TextoPronto(textoDoSite(c.urlSite), 'lista'),
     },
+    ...(c.mudarPelada
+      ? [
+          {
+            nome: 'pelada_da_semana',
+            descricao: 'Cancela a pelada da semana, volta atrás no cancelamento, fecha ou reabre a lista. Só quando o organizador pedir. O robô pergunta antes; não pergunte você.',
+            parametros: comEnum('acao', ['cancelar', 'voltar', 'fechar_lista', 'reabrir_lista'], 'O que fazer.'),
+            altera: true,
+            executar: async (args: unknown) => new TextoPronto(pedirPelada((args as { acao: AcaoNaPelada }).acao, m, c), 'acao'),
+          },
+        ]
+      : []),
     {
       nome: 'mandar_lista_no_grupo',
       altera: true,
@@ -1278,12 +1356,20 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
   // "Quem falta?" no meio da conversa sobre a mensalidade é quem falta pagar.
   const falas = quemCuida ? (c.memoria?.historico(m.remetenteTelefone, m.quando) ?? []) : [];
   const faltaPagar = quemCuida && /^(?:e )?quem falta$/u.test(normalizarNome(m.texto).replace(/[?.!\s]+$/u, '')) && falas.slice(-4).some((f) => /mensalidade|mensalista/iu.test(f.texto));
-  const deMensalista = simTimes
+  // O que o robô tinha perguntado (nome, nota, cancelar…): a resposta curta segue dali.
+  const esperado = c.memoria?.tirarEspera(m.remetenteTelefone, m.quando) ?? null;
+  const doFio = esperado && !simTimes ? await responderEspera(esperado, m, c) : null;
+  const naPelada = doFio === null && c.mudarPelada ? lerAcaoNaPelada(m.texto) : null;
+  const doOrganizador = doFio ?? (naPelada ? pedirPelada(naPelada, m, c) : null);
+  const deMensalista = doOrganizador !== null
+    ? null
+    : simTimes
     ? null
     : faltaPagar
       ? await c.mensalistas!.conversa.executar({ tipo: 'quem_falta' }, quemCuida, m.quando).then((p) => ['Da mensalidade:', ...p], () => null)
       : await respostaDeMensalista(m, c);
-  if (deMensalista) cmd = { tipo: 'pronto', partes: deMensalista };
+  if (doOrganizador !== null) cmd = { tipo: 'pronto', partes: [doOrganizador] };
+  else if (deMensalista) cmd = { tipo: 'pronto', partes: deMensalista };
   const r = await responderComando(cmd, m, c);
   const tel = m.remetenteTelefone;
   const mudancasNaLista = mudancasDaMensagem.get(m) ?? [];
@@ -1365,7 +1451,7 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
       r = { texto: (await respostaAnotar(m, c)).texto };
       break;
     case 'nota':
-      r = { texto: (await c.mudarNota(cmd.nome, cmd.nota, m.quando)).texto };
+      r = { texto: (await mudarNotaDe(cmd.nome, cmd.nota, m, c)).texto };
       break;
     case 'site':
       r = { texto: textoDoSite(c.urlSite) };

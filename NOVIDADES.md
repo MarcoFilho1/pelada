@@ -18,6 +18,7 @@ na voz do robô ("agora eu…"): ele manda as primeiras linhas no privado de que
 - Dá pra marcar pra depois: lembra o pessoal amanhã às 10.
 - Antes de mandar algo no grupo eu mostro pra quem manda na pelada, e com o tempo aprendo a mandar direto.
 - Quando cai um comprovante no grupo, além do certinho eu confirmo com uma frase.
+- Organizador pode cancelar a pelada, voltar atrás e fechar ou reabrir a lista por aqui; eu pergunto antes.
 - Quando eu não tiver certeza do que tu quer, eu pergunto antes de fazer.
 
 ## 2026-11-30

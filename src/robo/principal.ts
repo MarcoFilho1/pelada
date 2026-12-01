@@ -11,7 +11,7 @@ import { createInterface } from 'node:readline/promises';
 import { getDb } from '@/db/client';
 import { dataDe, proximaQuarta } from '@/domain/tempo';
 import { estadoDaPelada, estadoDaSemana, estadoDaSemanaSemCriar, restaurarPresenca } from '@/server/presencas';
-import { idDaPeladaDaData } from '@/server/pelada';
+import { definirEstadoManual, ErroLista, idDaPeladaDaData, peladaExistenteDaSemana } from '@/server/pelada';
 import { partidaEmAndamento } from '@/server/partidas';
 import { rankingsDaNoite } from '@/server/ranking';
 import { decidir, emSilencio } from './agenda';
@@ -754,6 +754,21 @@ async function laco(): Promise<void> {
         memoria,
         desfazer: async (mudancas, n) => {
           for (const x of mudancas) await restaurarPresenca(db, x.peladaId, x.jogadorId, x.antes, n);
+        },
+        mudarPelada: async (acao, n) => {
+          const p = await peladaExistenteDaSemana(db, n);
+          if (!p) return { erro: 'A lista dessa semana ainda não abriu, então não tem o que mudar' };
+          const cancelada = p.estadoManual === 'cancelada';
+          if (cancelada && acao === 'cancelar') return { erro: 'A pelada dessa semana já tava cancelada' };
+          if (cancelada && acao !== 'voltar') return { erro: 'A pelada tá cancelada. Se ela voltou, é só falar *a pelada voltou*' };
+          if (!cancelada && acao === 'voltar') return { erro: 'A pelada dessa semana não tava cancelada, tá tudo de pé' };
+          try {
+            await definirEstadoManual(db, p.id, acao === 'cancelar' ? 'cancelada' : acao === 'fechar_lista' ? 'fechada' : null);
+            return { data: p.data };
+          } catch (err) {
+            if (!(err instanceof ErroLista)) throw err;
+            return { erro: err.message };
+          }
         },
         trocarNosTimes: (p, trocas, n) => trocarNaProposta(db, p, trocas, n),
         consultar: (tipo, n) => consultar(db, tipo, n),
