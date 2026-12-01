@@ -908,7 +908,7 @@ export class Mensalistas {
       if (p.acao.acao === 'lembrete_marcado') await M.anotarAviso(db, p.acao.mes, `sem-lembrete:${p.acao.dia}`, now);
       if (p.acao.acao === 'tirar' && p.grupo) await M.anotarAviso(db, p.acao.mes, 'nao-tirar', now);
       if (p.acao.acao === 'abrir' && p.grupo) await M.anotarAviso(db, p.acao.mes, 'nao-abrir', now);
-      if (p.grupo) await this.contarAoOutro(g, [`${g.nome} respondeu que não: ${p.texto}`]);
+      if (p.grupo || (this.org && p.local !== undefined)) await this.contarAoOutro(g, [`${g.nome} respondeu que não: ${p.texto}`]);
       if (VAO_AO_GRUPO.has(acao.acao)) await this.esquecerPrevia(this.tipoDaPrevia(acao), now);
       const depois = VAO_AO_GRUPO.has(acao.acao) && acao.acao !== 'abrir' ? ['O que eu mudo? Pode falar *acrescenta que…* ou me dizer o texto'] : acao.acao === 'abrir' ? ['Quando quiser abrir é só falar *abre a mensalidade*'] : acao.acao === 'tirar' ? ['Se mudar de ideia é só falar quem tira'] : [];
       return [this.variante(['Beleza, não faço nada', 'Tranquilo, deixei como está', 'Ok, deixa como está']), ...depois];

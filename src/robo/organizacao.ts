@@ -88,7 +88,7 @@ export class ConversaDaOrg {
 
   disse(partes: string[], now: Date): void {
     const texto = partes.join('\n');
-    this.pergunta = /\?/u.test(partes.at(-1) ?? '') || /\?\s*$/mu.test(texto) ? { texto, quando: now.getTime() } : null;
+    this.pergunta = /\?/u.test(partes.at(-1) ?? '') || /\?\s*$/mu.test(texto) || /responde \*sim\*|falta \d+ confirmar/iu.test(texto) ? { texto, quando: now.getTime() } : null;
     this.falaramDepois = false;
   }
 

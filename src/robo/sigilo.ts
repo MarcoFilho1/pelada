@@ -16,7 +16,8 @@ const SEGREDOS: RegExp[] = [
   new RegExp(`\\b${ORGANIZADORES}\\b.*\\b${COMBINAM}`, 'u'),
   new RegExp(`\\b${COMBINAM}\\b.*\\b${ORGANIZADORES}\\b`, 'u'),
   /\b(?:minha|tua|sua|qual|que|quais|quanto)(?: \S+){0,3} notas?\b|\bas notas\b|\bnotas? d[aeo]s? \S+/u,
-  /quem (?:votou|aprovou|escolheu os times|montou os times|fez os times)|quantos votos|votacao d[aeo]s? times?/u,
+  /\brefaz\w*|\brefei\w*|ate (?:ficar bom|dar certo|sair bom)|(?:mandou|pediu|pra) (?:fazer|sortear) (?:outro|outra|de novo)/u,
+  /quem (?:foi que )?(?:votou|aprovou|escolheu os times|montou os times|fez os times)|quantos votos|votacao d[aeo]s? times?/u,
   /(?:o que|oq|que) (?:foi que )?(?:rolou|aconteceu|teve|falaram|conversaram|combinaram|decidiram)\b.*(?:\bla com\b|\bvoces\b|\bvcs\b|(?:com|entre) (?:[oa] )?\S+ e (?:[oa] )?\S+)/u,
   /\bgrupo\b.*(?:com eles|com os cara|deles|separado|secreto|escondido|fechado|so (?:de )?(?:voces|vcs))/u,
   /(?:proposta|times?|formacao)(?: \S+){0,4} (?:descartad|rejeitad|recusad|que nao sa)/u,
@@ -39,7 +40,7 @@ export function perguntaDosTimes(texto: string): boolean {
 }
 
 /** A IA afirmando ou negando algo do sorteio. */
-export const falaDoSorteio = (texto: string): boolean => /\bsorte(?:io|ei|ou|amos|aram|ad[oa]s?)\b|\btimes?\b[^.!?]*(?:confirmad|salv|mexid|definid|pront|equilibrad|formad)|(?:confirmad|salv|mexid|definid|equilibrad)[^.!?]*\btimes?\b/iu.test(texto);
+export const falaDoSorteio = (texto: string): boolean => /\bsorte(?:io|ei|ou|amos|aram|ad[oa]s?)\b|\brefa(?:z|ç)\w*|\btimes?\b[^.!?]*(?:confirmad|salv|mexid|definid|pront|equilibrad|formad)|(?:confirmad|salv|mexid|definid|equilibrad)[^.!?]*\btimes?\b/iu.test(texto);
 
 export const DESCONVERSAS = ['Isso aí é com os organizadores, eu só cuido da resenha', 'O que é de organizador fica com os organizadores', 'Nem me mete nessa, bora falar do jogo de quarta'];
 

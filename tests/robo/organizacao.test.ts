@@ -88,6 +88,8 @@ describe('a mensagem é com o robô?', () => {
     expect(c.aberta(mais(VALIDADE_DA_PERGUNTA_MS))).toBeNull();
     c.ouviu('tu vai quarta?');
     expect(c.aberta(mais(1000))).toBeNull();
+    c.disse(['Beleza, falta 1 confirmar aqui'], T);
+    expect(c.aberta(mais(1000))).not.toBeNull();
     c.disse(['Mandei lá'], T);
     expect(c.aberta(mais(1000))).toBeNull();
   });

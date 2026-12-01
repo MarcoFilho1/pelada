@@ -939,6 +939,14 @@ describe('grupo de organização: uma pergunta só, e vale onde foi feita', () =
     await k.tratar('sim', ana, SEG);
     expect(avisos).toEqual([]);
   });
+  it('um "não" no privado que encerra a pergunta do grupo é contado lá', async () => {
+    const k = comOrg();
+    await k.tratar('Agora vamos organizar os mensalistas. O valor é 44 e vai até quarta', ana, SEG);
+    await k.tratar('sim', biaPriv, SEG);
+    avisos.length = 0;
+    await k.tratar('não', biaPriv, SEG);
+    expect(avisos.map((a) => a.partes[0])[0]).toMatch(/^Bia respondeu que não/);
+  });
   it('"sim" no privado com o valor esperando no grupo: diz qual é a pergunta', async () => {
     const k = comOrg();
     await k.tratar('Agora vamos organizar os mensalistas', ana, SEG);
