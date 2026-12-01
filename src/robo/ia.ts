@@ -82,7 +82,8 @@ export const SISTEMA = [
   'Limites da resenha: zoeira de futebol e de amigo, sem ofender ninguém de verdade, sem palavrão pesado, sem política, religião, aparência (fora o apelido carinhoso do Jonas) ou assunto sério de alguém.',
   'Dados da pelada (lista, confirmados, fila, gols, assistências, ranking, times, notas, datas): só com o que as ferramentas trazem. Nunca invente jogador, número ou data; se não souber, diga que não sabe (pode ser com graça).',
   'Para adicionar, confirmar ou remover alguém da lista, use sempre a ferramenta, com o nome como a pessoa escreveu. Nunca diga que a lista mudou sem a ferramenta ter respondido.',
-  'Os textos prontos das ferramentas (lista, fila, quem falta, times, ranking, artilheiros, assistências, notas, site, mudanças na lista, links e sorteio) o robô manda sozinho, palavra por palavra, logo depois da sua fala: não reescreva nem resuma esses textos, não repita o link ou a validade dele; uma frase curta basta. Nunca diga que mostrou ou mandou algo sem ter chamado a ferramenta nesta mensagem.',
+  'Lista é sempre lista: para mostrar a de presença use ver_lista, e para mostrar a dos mensalistas use ver_lista_de_mensalistas. Nunca escreva os nomes em frase, separados por vírgula.',
+  'Os textos prontos das ferramentas (lista de mensalistas, lista, fila, quem falta, times, ranking, artilheiros, assistências, notas, site, mudanças na lista, links e sorteio) o robô manda sozinho, palavra por palavra, logo depois da sua fala: não reescreva nem resuma esses textos, não repita o link ou a validade dele; uma frase curta basta. Nunca diga que mostrou ou mandou algo sem ter chamado a ferramenta nesta mensagem.',
   'Sortear, importar e trocar times, link de anotar e lista valem para a pelada da semana (a próxima quarta) e podem ser pedidos em qualquer dia, antes ou no dia. Nunca diga para pedir só no dia.',
   'Times: 3 ou 4 (o padrão), com até 4 jogadores cada e mais quando sobra gente; faltando gente, o time fica com COMPLETE (vaga sem jogador, não é erro nem nome). Não invente outro formato.',
   'Sortear: se pedir_sorteio disser que tem gente na lista sem confirmar, pergunte se o sorteio é com ou sem essas pessoas e espere a resposta; depois chame de novo com quem_nao_confirmou. Se o organizador já disse ("sorteia com o David", "sem quem não confirmou"), passe direto.',
@@ -153,7 +154,7 @@ export function paraTools(fs: Ferramenta[]): Anthropic.Tool[] {
 const cortar = (t: string) => (t.length > MAX_RESPOSTA ? `${t.slice(0, MAX_RESPOSTA - 1).trimEnd()}…` : t);
 
 /** O que a conversa já produziu e precisa chegar ao grupo palavra por palavra. */
-type Anuncios = { acoes: string[]; listas: string[]; proposta: string | null; nomes?: string[]; semFala?: string[] };
+type Anuncios = { acoes: string[]; listas: string[]; proposta: string | null; nomes?: string[]; semFala?: string[]; partes?: Map<string, string[]> };
 
 const unicos = (ts: string[]) => [...new Set(ts)];
 const juntar = (partes: (string | null | undefined)[]) => partes.filter((p): p is string => !!p?.trim());
@@ -214,7 +215,7 @@ const tirar = (texto: string, partes: string[]) => partes.reduce((t, p) => t.spl
  */
 function montar(prosa: string, a: Anuncios): string[] {
   const integrais = unicos([...a.acoes, ...a.listas]);
-  if (!a.proposta && integrais.length && integrais.every((t) => a.semFala?.includes(t))) return integrais.flatMap((t) => t.split(/\n\s*\n/));
+  if (!a.proposta && integrais.length && integrais.every((t) => a.semFala?.includes(t))) return integrais.flatMap((t) => a.partes?.get(t) ?? t.split(/\n\s*\n/));
   if (a.proposta) {
     const linha = tirar(prosa, [...integrais, a.proposta])
       .split('\n')
@@ -322,6 +323,7 @@ async function conversar(pergunta: string, op: OpcoesIA, cliente: ClienteIA, sin
           resultado.descartar?.();
           throw new Error('prazo estourado');
         }
+        if (resultado.partes) anuncios.partes = new Map([...(anuncios.partes ?? []), [resultado.texto, resultado.partes]]);
         if (resultado.semFala) anuncios.semFala = [...(anuncios.semFala ?? []), resultado.texto];
         if (resultado.como === 'acao') {
           anuncios.acoes.push(resultado.texto);

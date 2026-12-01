@@ -28,7 +28,7 @@ beforeEach(async () => {
 describe('ferramentasDeLeitura', () => {
   it('expõe as ferramentas com schema', () => {
     const fs = ferramentas();
-    expect(fs.map((f) => f.nome)).toEqual(['lista_da_semana', 'mensalistas_do_mes', 'ficha_do_jogador', 'situacao_de_pagamento', 'partidas_de_uma_data', 'ranking_detalhado', 'artilharia_detalhada', 'partidas_da_noite', 'times_da_noite']);
+    expect(fs.map((f) => f.nome)).toEqual(['lista_da_semana', 'ver_lista_de_mensalistas', 'mensalistas_do_mes', 'ficha_do_jogador', 'situacao_de_pagamento', 'partidas_de_uma_data', 'ranking_detalhado', 'artilharia_detalhada', 'partidas_da_noite', 'times_da_noite']);
     for (const f of fs) expect(f.parametros).toMatchObject({ type: 'object' });
   });
 
@@ -51,6 +51,9 @@ describe('ferramentasDeLeitura', () => {
 
   it('ficha, situação de pagamento e partidas de uma data', async () => {
     expect(await achar('ficha_do_jogador').executar({ nome: 'Ana', periodo: '' })).toMatchObject({ aviso: expect.stringContaining('Ana') });
+    const lista = (await achar('ver_lista_de_mensalistas').executar({})) as { texto: string; semFala: boolean; partes: string[] };
+    expect(lista.texto).toMatch(/^Mensalistas de novembro\n\n1\. Ana\n2\. Beto\n3\.\n/);
+    expect(lista).toMatchObject({ semFala: true, partes: [lista.texto] });
     expect(await achar('situacao_de_pagamento').executar({ nome: 'Ana' })).toMatchObject({ aberta: false, mensalista: true, pessoa: 'Ana' });
     expect(await achar('situacao_de_pagamento').executar({ nome: 'Ninguém' })).toMatchObject({ mensalista: false });
     expect(await achar('partidas_de_uma_data').executar({ data: '2020-01-01' })).toMatchObject({ aviso: expect.any(String) });

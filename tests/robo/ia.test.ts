@@ -328,6 +328,13 @@ describe('perguntar (Claude)', () => {
     );
   });
 
+  it('texto pronto em partes: a lista com linha em branco sai numa mensagem só, sem a fala do modelo', async () => {
+    const partes = ['Mensalistas de dezembro\n\n1. Ana\n\nInteressados pra mensalista\n1.', 'Entrou R$ 44 de R$ 132'];
+    const ver = ferramenta('mensalistas_ver', async () => new TextoPronto(partes.join('\n\n'), 'lista', undefined, [], true, partes));
+    const r = await perguntarEmPartes('como tão os mensalistas?', base(falso(chamada('mensalistas_ver', {}), texto('Hoje é o último dia!')).cliente, [ver]));
+    expect(r).toEqual(partes);
+  });
+
   it('a lista (ver_lista) nunca é cortada: o teto de 1000 vale só para o texto do modelo', async () => {
     const nomes = Array.from({ length: 16 }, (_, i) => `${i + 1}. Jogador Número ${i + 1} (M) ✅`);
     const fila = Array.from({ length: 6 }, (_, i) => `${i + 1}. Diarista Número ${i + 1}`);

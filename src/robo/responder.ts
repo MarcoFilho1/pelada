@@ -690,6 +690,9 @@ const comNome: Parametros = {
   additionalProperties: false,
 };
 
+/** A resposta dos mensalistas: cada parte é uma mensagem (a lista sai inteira, mesmo com linha em branco dentro). */
+const prontoEmPartes = (partes: string[], como: 'acao' | 'lista') => new TextoPronto(partes.join('\n\n'), como, undefined, [], true, partes);
+
 /** Opcionais, como o `periodo` do ranking: omitido, 4 times. Qualquer outro valor também vira 4. */
 const comTimesEPendentes: Parametros = {
   type: 'object',
@@ -1354,7 +1357,7 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
         throw new ErroDeFerramenta('A pessoa não pediu isso agora. Só responda o que ela perguntou.');
       }
       // Pela IA, nada muda sem a pessoa ver o que vai acontecer e confirmar.
-      return new TextoPronto((await conversa.executar(p, gestor, m.quando, { confirmar: altera })).join('\n\n'), altera ? 'acao' : 'lista', undefined, [], true);
+      return prontoEmPartes(await conversa.executar(p, gestor, m.quando, { confirmar: altera }), altera ? 'acao' : 'lista');
     },
   });
   const escolha = (args: unknown, nome: string, mapa: Record<string, Pedido>) => mapa[campo(args, nome)] ?? null;
@@ -1401,7 +1404,7 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
         const r = normalizarNome(campo(args, 'resposta'));
         if (conversa.perguntouAgora(gestor.indice, m.quando)) throw new ErroDeFerramenta('A pergunta acabou de sair nesta resposta: a pessoa ainda não respondeu. Pare aqui e espere.');
         if (r !== 'sim' && r !== 'nao') throw new ErroDeFerramenta('A resposta é "sim" ou "nao". Na dúvida, pergunte.');
-        return new TextoPronto((await conversa.responderPelaIA(r, { exceto: lerNomes(campo(args, 'exceto')), somente: lerNomes(campo(args, 'somente')) }, gestor, m.quando)).join('\n\n'), 'acao', undefined, [], true);
+        return prontoEmPartes(await conversa.responderPelaIA(r, { exceto: lerNomes(campo(args, 'exceto')), somente: lerNomes(campo(args, 'somente')) }, gestor, m.quando), 'acao');
       },
     },
   ];

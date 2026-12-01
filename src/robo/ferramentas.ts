@@ -6,6 +6,7 @@ import { nomeDoPeriodo, periodoDaUrl } from '@/domain/periodo';
 import type { LinhaRankingComNota, Periodo } from '@/domain/ranking';
 import { mesDaVez, reais, SEM_DATA } from '@/domain/mensalidade';
 import { dataDe } from '@/domain/tempo';
+import { listaDosMensalistas } from './lista-mensalistas';
 import { lerConfig, lerMes, nomesDosMensalistas } from '@/server/mensalidades';
 import { previaMensalistasDoMes } from '@/server/mensalistas';
 import { historicoDaPelada } from '@/server/partidas';
@@ -36,6 +37,8 @@ export class TextoPronto {
     readonly nomes: string[] = [],
     /** O texto já é a resposta inteira: a fala do modelo, que só o repetiria, não sai. */
     readonly semFala = false,
+    /** As mensagens em que o texto sai, quando uma delas tem linha em branco dentro (uma lista). */
+    readonly partes?: string[],
   ) {}
 }
 
@@ -128,14 +131,24 @@ export function ferramentasDeLeitura(db: DB, agora: () => Date, op: { timesPende
       },
     },
     {
+      nome: 'ver_lista_de_mensalistas',
+      descricao: 'Mostra a lista dos mensalistas do mês (no fim do mês, já é o mês que vem), no mesmo formato da lista de presença, com quem pagou e quem falta. O robô manda o texto sozinho. Use sempre que pedirem para ver ou mandar aqui a lista de mensalistas, ou quem são os mensalistas. No privado com quem cuida dos mensalistas, use mensalistas_ver.',
+      parametros: semParametros,
+      async executar() {
+        // A lista já é a resposta inteira: a fala do modelo só a repetiria (e já inventou prazo).
+        const lista = await listaDosMensalistas(db, mesDaVez(agora()), agora());
+        return new TextoPronto(lista, 'lista', undefined, [], true, [lista]);
+      },
+    },
+    {
       nome: 'mensalistas_do_mes',
-      descricao: 'Os mensalistas do mês da próxima pelada (no fim do mês, já é o mês que vem).',
+      descricao: 'Dados dos mensalistas do mês, só para perguntas sobre alguém ou quantos são (responda só o que perguntaram, sem listar os nomes). Para mostrar a lista, use ver_lista_de_mensalistas.',
       parametros: semParametros,
       async executar() {
         const mes = mesDaVez(agora());
         const { ids, copiado } = await previaMensalistasDoMes(db, mes);
         const linhas = ids.length ? await db.select({ nome: jogadores.nome }).from(jogadores).where(inArray(jogadores.id, ids)) : [];
-        return { mes, aindaNaoDefinidos: copiado, mensalistas: linhas.map((l) => l.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')) };
+        return { mes, aindaNaoDefinidos: copiado, total: linhas.length, mensalistas: linhas.map((l) => l.nome).sort((a, b) => a.localeCompare(b, 'pt-BR')) };
       },
     },
     {
