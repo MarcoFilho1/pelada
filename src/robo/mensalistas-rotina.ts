@@ -12,6 +12,8 @@ import { cobraveis, partesDaSituacao, type Mensalistas, type Novidades } from '.
 
 const HORA_MS = 3_600_000;
 const DIA_MS = 24 * HORA_MS;
+/** Quem pagou é contado aos organizadores no máximo de tanto em tanto. */
+export const ENTRE_AVISOS_DE_PAGAMENTO_MS = 30 * 60_000;
 /** Por quantos dias o robô insiste em perguntar se pode tirar quem não pagou. */
 export const DIAS_PERGUNTANDO = 3;
 /** Sem rodar por mais que isto, ele diz que ficou fora do ar. */
@@ -92,16 +94,19 @@ export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Prom
 
   const faltam = cobraveis(aberto, now);
 
-  // Comprovantes aceitos: conta a quem cuida, juntando os que chegarem em 3 minutos.
+  // Comprovantes aceitos: conta a quem cuida, juntando os que chegarem (um aviso a cada meia hora, no máximo).
   const novidade = avisos.get('novidade');
   const contada = avisos.get('novidade-contada');
-  if (novidade && (!contada || novidade > contada) && now.getTime() - novidade.getTime() >= 3 * 60_000) {
-    const novos = aberto.itens.filter((i) => i.situacao === 'paga' && i.origem === 'comprovante' && i.pagaEm && (!contada || i.pagaEm > contada));
+  const novos = aberto.itens.filter((i) => i.situacao === 'paga' && i.origem === 'comprovante' && i.pagaEm && (!contada || i.pagaEm > contada));
+  // Meia hora depois do primeiro ainda não contado, e meia hora depois do aviso anterior.
+  const primeiro = Math.min(...novos.map((i) => i.pagaEm!.getTime()), novidade?.getTime() ?? now.getTime());
+  if (novidade && (!contada || novidade > contada) && now.getTime() - Math.max(primeiro, contada?.getTime() ?? 0) >= ENTRE_AVISOS_DE_PAGAMENTO_MS) {
     if (novos.length) {
       const partes = [`Caiu a mensalidade de ${juntarNomes(novos.map((x) => x.nome))}`, ...partesDaSituacao(aberto).slice(1)];
-      const podeLembrar = faltam.length > 0 && !aberto.semLembrete && !avisos.has(`lembrete:${hoje}`) && !avisos.has(`sem-lembrete:${hoje}`) && hora < 20;
+      const podeLembrar = faltam.length > 0 && !aberto.semLembrete && !avisos.has(`lembrete:${hoje}`) && !avisos.has(`sem-lembrete:${hoje}`) && !avisos.has(`ofereceu-lembrete:${hoje}`) && hora < 20;
       const perguntou = podeLembrar && (await c.m.perguntarATodos({ acao: 'lembrar', mes }, [...partes, 'Quer que eu lembre no grupo quem falta?'], 'lembrar no grupo quem falta', now, 2));
-      if (!perguntou) await c.m.recado(partes, now);
+      if (perguntou) await fez(`ofereceu-lembrete:${hoje}`);
+      else await c.m.recado(partes, now);
     }
     await fez('novidade-contada');
     return;
