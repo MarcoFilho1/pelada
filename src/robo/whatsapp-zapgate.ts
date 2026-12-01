@@ -171,6 +171,15 @@ async function esperarConectado(wa: ZapGate, prazoMs: number | undefined, log: (
   }
 }
 
+const INCERTO = 'O servidor do WhatsApp não confirmou a mensagem a tempo; ela pode ter saído.';
+/** O pedido foi, a confirmação não veio: a mensagem pode ter saído. (Sem conseguir falar com o ZapGate, não saiu.) */
+const semResposta = (err: unknown) => err instanceof ZapGateError && (err.code === 'no_ack' || err.code === 'timeout');
+
+/** Quantos avisos do ZapGate já tratados ficam na lembrança, para um repetido não valer duas vezes. */
+const LEMBRAR_EVENTOS = 500;
+/** O ZapGate espera 15 s pela confirmação: a pergunta sobre o estado não pode passar disso. */
+const ESPERA_DO_ESTADO_MS = 5_000;
+
 /** Um aviso de estado com mais que isto já pode não valer. */
 const AVISO_VELHO_MS = 2 * 60_000;
 /** Tempo para a confirmação do aviso sair antes de o robô parar. */
@@ -190,16 +199,31 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
     op.aoFalhar?.(e);
   };
 
+  const estadoAgora = (): Promise<SessionStatus | null> =>
+    Promise.race([wa.status().catch(() => null), new Promise<null>((ok) => setTimeout(() => ok(null), ESPERA_DO_ESTADO_MS).unref())]);
+  // O ZapGate entrega pelo menos uma vez: o mesmo aviso de novo (a confirmação se perdeu, ou demorou) não
+  // pode rodar o comando duas vezes. Um que falhou não conta: ele tem de poder voltar.
+  const tratados = new Map<string, Promise<void>>();
+  const umaVezSo = (id: string, tratar: () => Promise<void>): Promise<void> => {
+    const antes = tratados.get(id);
+    if (antes) return antes;
+    const agora = tratar();
+    tratados.set(id, agora);
+    agora.catch(() => tratados.delete(id));
+    while (tratados.size > LEMBRAR_EVENTOS) tratados.delete(tratados.keys().next().value!);
+    return agora;
+  };
+
   const servidor: Server = createServer(
     createWebhookHandler({
       secret: op.segredoWebhook,
-      async onEvent(evento) {
+      onEvent: (evento) => umaVezSo(evento.id, async () => {
         if (evento.session !== op.sessao) return;
         switch (evento.type) {
           case 'message.received': {
             // Sem o LID do robô (início, ou o motor ainda não sabia), a marcação dele ficaria no texto.
             if (!eu.some((e) => e.endsWith('@lid'))) {
-              const st = await wa.status().catch(() => null);
+              const st = await estadoAgora();
               if (st) eu = [st.own_address, st.own_lid].filter((e): e is string => !!e);
             }
             const m = lerEventoDoZapGate(evento.data, eu, Date.now() / 1000, ditas);
@@ -216,7 +240,7 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
               // O ZapGate entrega em ordem e repete até confirmar: este aviso pode ser de horas atrás, de
               // antes de conectarem de novo. Vale o estado de agora; e a confirmação sai antes de parar,
               // senão o mesmo aviso volta para sempre e as mensagens ficam presas atrás dele.
-              const agora = await wa.status().catch(() => null);
+              const agora = await estadoAgora();
               const parado = agora ? PARADOS.has(agora.state) : !avisoVelho(evento.at);
               if (!parado) {
                 op.log(`ZapGate: aviso velho ignorado (${evento.data.state})`);
@@ -238,7 +262,7 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
           default:
             break;
         }
-      },
+      }),
       onError: (e) => op.log(`webhook do ZapGate: ${(e as Error).message}`),
     }),
   );
@@ -267,7 +291,7 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
       const opcoes = { wait: 'queued' as const };
       ref = (Array.isArray(envio) ? await wa.sendParts(conversa, envio, opcoes) : await wa.sendText(conversa, envio, opcoes)).ref;
     } catch (err) {
-      throw erroDeLimite(err) ?? new Error(explicarErro(err));
+      throw erroDeLimite(err) ?? (semResposta(err) ? new EnvioIncerto(INCERTO) : new Error(explicarErro(err)));
     }
     // Acompanha até sair; se a pessoa escrever de novo antes, cancela no ZapGate.
     const fim = Date.now() + 180_000;
@@ -287,7 +311,7 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
       if (st?.status === 'failed') throw new Error(`zapgate: a mensagem falhou (${(st as { error?: { code?: string } }).error?.code ?? '?'})`);
       await new Promise((ok) => setTimeout(ok, 300));
     }
-    throw new EnvioIncerto('O servidor do WhatsApp não confirmou a mensagem a tempo; ela pode ter saído.');
+    throw new EnvioIncerto(INCERTO);
   };
 
   return {
@@ -315,11 +339,13 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
         // Só quando nada saiu (não conectado); sem confirmação, a mensagem pode ter saído.
         const limite = erroDeLimite(err);
         if (limite) throw limite;
+        if (semResposta(err)) throw new EnvioIncerto(INCERTO);
         if (!(err instanceof ZapGateError && err.code === 'not_connected')) throw new Error(explicarErro(err));
         try {
           await esperarConectado(wa, ESPERA_RECONEXAO_MS, op.log);
           await tentar();
         } catch (err2) {
+          if (semResposta(err2)) throw new EnvioIncerto(INCERTO);
           throw new Error(explicarErro(err2));
         }
       }

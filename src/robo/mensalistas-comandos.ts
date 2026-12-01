@@ -6,7 +6,9 @@ import { SEM_DATA } from '@/domain/mensalidade';
 import { dataDe } from '@/domain/tempo';
 
 export type Pedido =
-  | { tipo: 'mensalistas' | 'quem_falta' | 'total' | 'lembrar' | 'parar' | 'voltar_lembretes' | 'tirar_devedores' | 'interessados' | 'quanto' | 'desfazer' | 'ajuda' | 'explica' | 'solta_lista' | 'segura_lista' | 'organizar' | 'divulgar' }
+  | { tipo: 'mensalistas' | 'quem_falta' | 'total' | 'lembrar' | 'parar' | 'voltar_lembretes' | 'tirar_devedores' | 'interessados' | 'quanto' | 'desfazer' | 'ajuda' | 'explica' | 'solta_lista' | 'segura_lista' | 'divulgar' }
+  /** Acertar o mês; o valor e a data podem vir na mesma frase. */
+  | { tipo: 'organizar'; valor?: string; ate?: string }
   /** Para depois: lembrar quem falta, mandar os mensalistas ou um aviso no grupo. */
   | { tipo: 'agendar'; oque: 'lembrar' | 'divulgar' | 'aviso'; quando: string; texto?: string }
   | { tipo: 'agenda' | 'desagendar' }
@@ -161,7 +163,7 @@ function lerPedido(texto: string): Pedido | null {
 
   if (/^(?:pode )?(?:soltar?|solte|libera|liberar) (?:ja )?a lista(?: d[ea] quarta| da semana)?(?: agora| ja)?$/u.test(n)) return { tipo: 'solta_lista' };
   if (/^(?:pode )?(?:segurar?|segure) a lista(?: d[ea] quarta| da semana)?(?: ai| por enquanto)?$/u.test(n)) return { tipo: 'segura_lista' };
-  if (!texto.includes('?') && /(?:^| )(?:organizar|organiza|acertar|acerta|fechar|montar|definir|comecar|arrumar)(?: |$)/u.test(n) && /(?:^| )mensalistas(?: |$)/u.test(n) && !/(?:^| )nao(?: |$)/u.test(n) && n.split(' ').length <= 25) return { tipo: 'organizar' };
+  if (!texto.includes('?') && /(?:^| )(?:organizar|organiza|acertar|acerta|fechar|montar|definir|comecar|arrumar)(?: |$)/u.test(n) && /(?:^| )mensalistas(?: |$)/u.test(n) && !/(?:^| )nao(?: |$)/u.test(n) && n.split(' ').length <= 40) return { tipo: 'organizar', ...valorEPrazoNaFrase(texto) };
   if (!texto.includes('?') && /(?:^| )(?:manda|mande|mandar|posta|poste|avisa|avise|divulga|divulgue)(?: |$)/u.test(n) && /(?:^| )grupo(?: |$)/u.test(n) && (/(?:^| )(?:mensalistas?|mensalidade)(?: |$)/u.test(n) || (/(?:^| )lista(?: |$)/u.test(n) && /(?:^| )(?:pagar|pagando|pagarem|paguem)(?: |$)/u.test(n) && !/(?:^| )(?:diari\p{L}*|presenca|quarta)(?: |$)/u.test(n))) && !/(?:^| )nao(?: |$)/u.test(n) && n.split(' ').length <= 25) return { tipo: 'divulgar' };
   if (/^(?:me )?explica(?:r)? (?:melhor )?(?:ai )?(?:isso )?(?:d[aeo]s? |os |as )?(?:mensalistas?|mensalidades?|comandos)(?: ai)?$/u.test(n) || /^como (?:e que )?funcionam? (?:isso )?(?:d[aeo]s? |os |as |a )?(?:mensalistas?|mensalidades?)$/u.test(n)) return { tipo: 'explica' };
   if (/^ajuda (?:com |d[aeo]s? |n[ao]s? )?(?:os |as |a )?(?:mensalistas?|mensalidades?)$/u.test(n)) return { tipo: 'ajuda' };
@@ -319,6 +321,14 @@ export function lerPrazo(texto: string, now: Date): string | null {
   // "pode ser até sexta", "bota pro dia 10", "no dia 5 msm": o pedaço que é uma data.
   const limpo = t.replace(/^(?:(?:pode ser|bota|coloca|poe|deixa|marca|ate|acho que|entao|vamos|a data|data|e|limite|no|na|o|a|pro|pra|para|com)\s+)+/u, '').replace(/\s+(?:msm|mesmo|ta bom|pfv?|por favor|ok|blz|entao)$/u, '').trim();
   return lerData(limpo, now);
+}
+
+/** O valor e a data ditos no meio de um pedido: "o valor é 44 e vai até quarta". */
+export function valorEPrazoNaFrase(texto: string): { valor?: string; ate?: string } {
+  const t = normalizarNome(texto).replace(/\s+/gu, ' ');
+  const valor = /(?:valor|mensalidade|custa|custando|por|r\$)(?: (?:e|eh|de|da|do|dos|mensalistas|fica|vai|ser|dezembro|janeiro|r\$))* ?(?:r\$ ?)?(\d{2,3}(?:[.,]\d{1,2})?)(?![\d/]| de \p{L})/u.exec(t)?.[1];
+  const ate = /(?:^| )(?:ate|vence(?: n[oa]| em)?|limite(?: e| eh)?)(?: (?:o|a|no|na))? ((?:proxim[ao] )?(?:domingo|segunda|terca|quarta|quinta|sexta|sabado|amanha|hoje|dia \d{1,2}|\d{1,2}\/\d{1,2}))(?= |$|[.,!])/u.exec(t)?.[1] ?? (/(?:^| )sem (?:data|limite|prazo)/u.test(t) ? 'sem data' : undefined);
+  return { ...(valor ? { valor } : {}), ...(ate ? { ate } : {}) };
 }
 
 /** A resposta a "solto a lista agora ou espero?". `null`: não diz qual das duas. */

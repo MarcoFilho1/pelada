@@ -4,7 +4,7 @@ import { jogadores, peladas, presencas } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { APRESENTACAO, partesDasNovidades, Mensalistas, type Gestor } from '@/robo/mensalistas';
 import { SEM_DATA } from '@/domain/mensalidade';
-import { COMO_FUNCIONA, interpretarMensalistas, lerPrazo, lerRespostaDaLista, querOsComandos, UM_EXEMPLO, valorSolto } from '@/robo/mensalistas-comandos';
+import { COMO_FUNCIONA, interpretarMensalistas, lerPrazo, lerRespostaDaLista, querOsComandos, UM_EXEMPLO, valorSolto, valorEPrazoNaFrase } from '@/robo/mensalistas-comandos';
 import { rotinaDosMensalistas } from '@/robo/mensalistas-rotina';
 import * as M from '@/server/mensalidades';
 import { definirMensalistas } from '@/server/mensalistas';
@@ -469,6 +469,29 @@ describe('rotina do mês', () => {
     expect(interpretarMensalistas('como organizar os mensalistas?')).toBeNull();
     expect(interpretarMensalistas('manda a lista no grupo')).toBeNull();
     expect(interpretarMensalistas('manda a lista de quarta no grupo e fala pra pagarem a diaria')).toBeNull();
+  });
+  it('organizar com o valor e a data na mesma frase não pergunta de novo (01/12)', async () => {
+    const r = (await diz('Agora vamos organizar os mensalistas de dezembro. O valor é 44 e vai até quarta', PEPE))!;
+    expect(r.join()).toContain('Anotei, R$ 44 por mês, até quarta, 02/12');
+    expect(r.join()).not.toContain('quanto é a mensalidade');
+    expect(r.at(-1)).toContain('posso abrir');
+    expect((await M.lerConfig(db))!.valorCentavos).toBe(4400);
+    const seguir = (await diz('sim', PEPE))!.join();
+    expect(seguir).not.toContain('até quando');
+    if (!grupo.length) await diz('certo', PEPE);
+    expect(grupo.join()).toContain('Mensalistas de dezembro - R$ 44 até quarta, 02/12');
+  });
+  it('o "sim" a quem pede o valor muda de frase e dá o exemplo', async () => {
+    await diz('Agora vamos organizar os mensalistas', PEPE);
+    expect((await diz('sim', PEPE))![0]).toContain('Só falta o valor');
+    expect((await diz('sim', PEPE))![0]).toBe('Me manda só o número, tipo 44');
+    expect((await diz('44', PEPE))![0]).toContain('R$ 44');
+  });
+  it('lê o valor e a data no meio da frase, sem inventar', () => {
+    expect(valorEPrazoNaFrase('o valor é 44 e vai até quarta')).toEqual({ valor: '44', ate: 'quarta' });
+    expect(valorEPrazoNaFrase('a mensalidade de dezembro fica 50,00, limite dia 10')).toEqual({ valor: '50,00', ate: 'dia 10' });
+    expect(valorEPrazoNaFrase('por R$ 44 sem data')).toEqual({ valor: '44', ate: 'sem data' });
+    for (const t of ['vamos organizar os mensalistas', 'organizar os 16 mensalistas', 'mensalistas do dia 10/12']) expect(valorEPrazoNaFrase(t)).toEqual({});
   });
   it('organizar com o valor já definido pergunta se abre; divulgar antes de abrir vira abrir', async () => {
     await M.definirValor(db, 4400, SEG);

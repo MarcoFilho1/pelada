@@ -2008,3 +2008,41 @@ describe('responder o que ficou no grupo', () => {
     expect(ferramentasDeAcao(msg('oi'), c, { entrouOuConfirmou: false }).map((x) => x.nome)).not.toContain('responder_no_grupo');
   });
 });
+
+describe('recado a outro organizador', () => {
+  const recado = () => ({ achar: vi.fn((n: string) => (/pepe/i.test(n) ? 'Pepe' : null)), mandar: vi.fn(async () => undefined) });
+  const priv = (texto: string) => msg(texto, { privado: true, mencionaORobo: false, remetenteTelefone: ADMIN, grupoId: 'p@s' });
+  it('mostra o texto, e só manda com o "certo"', async () => {
+    const r = recado();
+    const c = ctx({ memoria: new ConversasPrivadas(), recadoAoOrganizador: r });
+    const f = ferramentasDoOrganizador(priv('fala pro pepe'), c).find((x) => x.nome === 'mandar_recado_a_organizador')!;
+    expect(await f.executar({ para: 'pepe', texto: 'Pepe, agora eu cuido dos mensalistas\n\nPode me usar' })).toMatchObject({ texto: 'Mando isso pro Pepe: "Pepe, agora eu cuido dos mensalistas / Pode me usar", certo?' });
+    expect(r.mandar).not.toHaveBeenCalled();
+    expect((await responder(priv('certo'), c))!.texto).toBe('Mandei pro Pepe');
+    expect(r.mandar).toHaveBeenCalledWith('Pepe', ADMIN, ['Pepe, agora eu cuido dos mensalistas', 'Pode me usar']);
+  });
+  it('"não" larga; quem não é organizador não recebe; recado comprido não vai', async () => {
+    const r = recado();
+    const c = ctx({ memoria: new ConversasPrivadas(), recadoAoOrganizador: r });
+    const f = ferramentasDoOrganizador(priv('x'), c).find((x) => x.nome === 'mandar_recado_a_organizador')!;
+    await expect(f.executar({ para: 'Gabriel', texto: 'oi' })).rejects.toThrow('não é um deles');
+    await expect(f.executar({ para: 'Pepe', texto: 'a'.repeat(401) })).rejects.toThrow('resuma');
+    await expect(f.executar({ para: 'Pepe', texto: 'a\n\nb\n\nc\n\nd' })).rejects.toThrow('3 mensagens');
+    await f.executar({ para: 'Pepe', texto: 'oi' });
+    expect((await responder(priv('não'), c))!.texto).toBe('Beleza, deixei como tá');
+    expect(r.mandar).not.toHaveBeenCalled();
+  });
+  it('no grupo não existe', () => {
+    expect(ferramentasDeAcao(msg('oi'), ctx({ recadoAoOrganizador: recado() }), { entrouOuConfirmou: false }).map((x) => x.nome)).not.toContain('mandar_recado_a_organizador');
+  });
+});
+
+it('pedir ajuda com uma pergunta de mensalidade no ar não puxa o assunto de volta', async () => {
+  const conversa = { tratar: vi.fn(async () => null), quantasPerguntas: () => 0, respondeu: vi.fn(), retomar: vi.fn(async () => 'E a mensalidade de dezembro, posso abrir?'), retomou: vi.fn(), textoDaPergunta: vi.fn(async () => null), mexeuNaLista: vi.fn() };
+  const c = ctx({ memoria: new ConversasPrivadas(), mensalistas: { gestor: () => ({ indice: 0, nome: 'Pepe' }), conversa } as never });
+  const priv = (texto: string) => msg(texto, { privado: true, mencionaORobo: false, remetenteTelefone: ADMIN, grupoId: 'p@s' });
+  await responder(priv('ajuda'), c);
+  expect(conversa.retomar).not.toHaveBeenCalled();
+  await responder(priv('fila'), c);
+  expect(conversa.retomar).toHaveBeenCalledTimes(1);
+});

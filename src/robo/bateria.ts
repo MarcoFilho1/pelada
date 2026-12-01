@@ -49,6 +49,17 @@ export function avisoDaBateria(l: Leitura, avisado: number | null): { avisado: n
   return { avisado: degrau, texto: textoDaBateria(l.nivel) };
 }
 
+/** O mesmo degrau não se repete antes disto, mesmo se o robô reiniciar ou o carregador entrar e sair. */
+export const ENTRE_AVISOS_DO_DEGRAU_MS = 12 * 3_600_000;
+
+/** Quando cada degrau foi avisado pela última vez. */
+export type AvisosDaBateria = Record<string, number>;
+
+/** Este degrau (ou um mais baixo, já mais urgente) foi avisado há pouco? */
+export function jaAvisouDaBateria(avisos: AvisosDaBateria | undefined, degrau: number, agora: number): boolean {
+  return Object.entries(avisos ?? {}).some(([d, quando]) => Number(d) <= degrau && agora - quando >= 0 && agora - quando < ENTRE_AVISOS_DO_DEGRAU_MS);
+}
+
 export function textoDaBateria(nivel: number): string {
   if (nivel <= 5) return `Tô com ${nivel}% de bateria, põe pra carregar agora`;
   return `Meu celular tá com ${nivel}%, põe pra carregar senão eu apago`;

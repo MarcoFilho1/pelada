@@ -57,4 +57,14 @@ describe('Freio', () => {
     expect(LIMITE_RESPOSTAS).toBe(10);
     expect(TEXTO_LIMITE).toBe('Por hoje já conversei o que dava, mas os comandos funcionam. Manda *ajuda*');
   });
+  it('o teto do dia sobrevive a um reinício e zera na virada', () => {
+    const r = relogio('2026-11-11T15:00:00Z');
+    let guardado: { dia: string; perguntas: number } | undefined;
+    const novo = () => new Freio(r.agora, { ler: () => guardado, gravar: (v) => void (guardado = v) });
+    const f = novo();
+    for (let i = 0; i < LIMITE_PERGUNTAS; i++) f.registrarPergunta();
+    expect(novo().podePerguntar()).toBe(false);
+    r.avancar(24 * 3_600_000);
+    expect(novo().podePerguntar()).toBe(true);
+  });
 });
