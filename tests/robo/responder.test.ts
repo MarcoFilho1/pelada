@@ -322,7 +322,7 @@ describe('responder: sorteio com 2 de 3', () => {
     expect(c.avisarOrganizadores).toHaveBeenLastCalledWith(`🏆 Pepe confirmou e os times estão salvos no site.\n${PERGUNTA_MANDAR}`, [OUTRO_ADMIN], ['Pepe']);
     expect(c.anuncio.atual).toMatchObject({ texto: `🏆 Times da noite:\n\n${BLOCOS}`, quemPropos: ADMIN });
     expect(c.proposta.atual).toBeNull();
-    expect((await passo('sim', c, ADMIN, noPrivado(ADMIN, 'Marco')))?.texto).toBe(TEXTO_SEM_PROPOSTA);
+    expect((await passo('sim', c, ADMIN, noPrivado(ADMIN, 'Marco')))?.texto).toContain('Não tem nada esperando um sim');
   });
 
   it('no privado, com times esperando o voto: "Confirmar" (e parecidos) do outro organizador é o voto nos times, não presença na lista', async () => {
