@@ -147,6 +147,8 @@ export type ContextoDaResposta = {
   sigilo?: boolean;
   /** Conta no grupo de organização (em segundo plano). Ausente: não tem grupo. */
   contarNaOrg?: (texto: string) => void;
+  /** Esta mensagem ficou sem resposta (a auto-revisão precisa ver). */
+  ficouSem?: (motivo: string) => void;
   /** Recado no privado de outro organizador; `null`: não achei essa pessoa entre eles. */
   recadoAoOrganizador?: { achar(nome: string, quemPede: string): string | null; mandar(nome: string, quemPede: string, partes: string[]): Promise<void> };
   /** O que se falou no grupo e o que ficou sem resposta (para o organizador pedir). */
@@ -1344,7 +1346,9 @@ export async function responder(m: MensagemRecebida, c: ContextoDaResposta): Pro
   // Sem marcação, só respondendo à mensagem do robô: o "sim" com proposta guardada ou o que for conversa com ele.
   const soCitou = !m.mencionaORobo;
   if (soCitou && !(m.respondeAoRobo && ((cmd.tipo === 'sim' && c.proposta.atual) || citacaoPedeResposta(m.texto, m.citou)))) {
-    return m.respondeAoRobo ? ignorada(m, c, 'resposta ao robô que não pede resposta') : null;
+    if (!m.respondeAoRobo) return null;
+    c.ficouSem?.('ignorada: resposta ao robô que não pede resposta');
+    return ignorada(m, c, 'resposta ao robô que não pede resposta');
   }
   // Acabaram as perguntas do dia: quem só citou não precisa ouvir isso.
   if (soCitou && cmd.tipo === 'pergunta' && (!c.ia || !c.freio.podePerguntar())) return ignorada(m, c, 'resposta ao robô sem pergunta livre disponível');
@@ -1789,6 +1793,7 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
       return terminar();
     }
     c.log(`resposta não saiu (não tenta de novo): ${(err as Error).message}`);
+    c.ficouSem?.(`a resposta não saiu: ${(err as Error).message}`);
     // O mesmo texto acabou de ir: calado, parece que travou.
     if (m.privado && /duplicate_content/.test((err as Error).message)) {
       try {
