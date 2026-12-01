@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { avisoDaBateria, degrauDe, lerBateria, quemAvisarDaBateria, VALIDADE_MS } from '@/robo/bateria';
+import { avisoDaBateria, degrauDe, lerBateria, quemAvisarDaBateria, VALIDADE_MS, jaAvisouDaBateria } from '@/robo/bateria';
 
 const agora = 1_795_650_000_000;
 const arquivo = (nivel: unknown, carregando: unknown = false, quando: unknown = agora) => JSON.stringify({ nivel, carregando, quando });
@@ -70,5 +70,15 @@ describe('quemAvisarDaBateria', () => {
   it('lê os números extras', () => {
     expect(quemAvisarDaBateria({ ROBO_BATERIA_AVISAR: ' +55 (83) 90000-0001, 5583900000002 ,x' })).toEqual(['5583900000001', '5583900000002']);
     expect(quemAvisarDaBateria({})).toEqual([]);
+  });
+  it('6 reinícios seguidos são um aviso só: o degrau vale por 12 horas (01/12)', () => {
+    const agora = Date.parse('2026-12-01T11:48:00-03:00');
+    const avisos = { '15': agora };
+    for (const min of [3, 8, 13, 18, 23]) expect(jaAvisouDaBateria(avisos, 15, agora + min * 60_000)).toBe(true);
+    // Um degrau mais baixo é notícia nova; um mais alto, não.
+    expect(jaAvisouDaBateria(avisos, 10, agora + 60_000)).toBe(false);
+    expect(jaAvisouDaBateria(avisos, 20, agora + 60_000)).toBe(true);
+    expect(jaAvisouDaBateria(avisos, 15, agora + 12 * 3_600_000)).toBe(false);
+    expect(jaAvisouDaBateria(undefined, 15, agora)).toBe(false);
   });
 });

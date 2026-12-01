@@ -4,6 +4,7 @@
 import { createHmac } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { EnvioIncerto } from '@/robo/limite';
 import type { MensagemRecebida } from '@/robo/responder';
 import type { WhatsApp } from '@/robo/whatsapp';
 import { conectarMotor } from '@/robo/whatsapp-zapgate';
@@ -46,8 +47,9 @@ describe('aviso velho de desconexão', () => {
     await new Promise((ok) => gateway.close(ok));
   });
 
-  const entregar = async (type: string, data: unknown, at = new Date()) => {
-    const corpo = JSON.stringify({ id: 'e1', type, session: 'pelada', at: at.toISOString(), data });
+  let n = 0;
+  const entregar = async (type: string, data: unknown, at = new Date(), id = `e${++n}`) => {
+    const corpo = JSON.stringify({ id, type, session: 'pelada', at: at.toISOString(), data });
     const t = Math.floor(Date.now() / 1000);
     const v1 = createHmac('sha256', SEGREDO).update(`${t}.${corpo}`).digest('hex');
     const r = await fetch(`http://127.0.0.1:${hook}/`, { method: 'POST', headers: { 'x-zapgate-signature': `t=${t},v1=${v1}` }, body: corpo });
@@ -86,5 +88,19 @@ describe('aviso velho de desconexão', () => {
     expect(mudou).toEqual([]);
     await entregar('session.state', { state: 'disconnected' });
     expect(mudou).toEqual([false]);
+  });
+  it('o mesmo aviso entregue duas vezes vale uma só', async () => {
+    const oi = { id: 'M9', chat: '5583911110000@s.whatsapp.net', sender: '5583911110000@s.whatsapp.net', is_group: false, timestamp: Math.floor(Date.now() / 1000), text: 'sorteia', mentions: [], mentions_me: false, offline: false };
+    expect(await entregar('message.received', oi, new Date(), 'igual')).toBe(200);
+    expect(await entregar('message.received', oi, new Date(), 'igual')).toBe(200);
+    expect(await entregar('message.received', { ...oi, text: 'outra' }, new Date(), 'outro')).toBe(200);
+    expect(recebidas.map((m) => m.texto)).toEqual(['sorteia', 'outra']);
+  });
+
+  it('sem a confirmação do WhatsApp, o envio é incerto (quem começou não repete)', async () => {
+    gateway.removeAllListeners('request');
+    gateway.on('request', (_q, res) => res.writeHead(503, { 'Content-Type': 'application/json' }).end('{"error":{"code":"no_ack","detail":"x"}}'));
+    await expect(wa.enviar('g@g.us', 'oi')).rejects.toBeInstanceOf(EnvioIncerto);
+    await expect(wa.enviarCancelavel!('g@g.us', ['oi', 'tudo'])).rejects.toBeInstanceOf(EnvioIncerto);
   });
 });

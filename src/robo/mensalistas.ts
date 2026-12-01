@@ -181,6 +181,8 @@ export class Mensalistas {
   /** Perguntas já retomadas depois de outro assunto (uma vez cada). */
   private retomadas = new Map<number, string>();
 
+  /** Quantas vezes disseram "sim" a quem pediu um valor (a frase muda). */
+  private semValor = new Map<number, number>();
   /** Quando expliquei os comandos a cada um (para quem responde que não entendeu). */
   private explicou = new Map<number, number>();
 
@@ -256,7 +258,10 @@ export class Mensalistas {
     // Um "sim" para uma pergunta que pede um dado: repete o que falta, em vez de virar outro assunto.
     if (p && (p.acao.acao === 'valor' || p.acao.acao === 'completar') && this.ultimaFoiPergunta.has(g.indice) && !op.temTimes && lerResposta(texto)?.tipo === 'sim' && !(p.acao.acao === 'completar' && p.acao.sugestao)) {
       this.marcarPergunta(g.indice);
-      return [p.acao.acao === 'valor' ? `Só falta o valor: quanto fica a mensalidade de ${mesCurto(p.acao.mes)}?` : p.texto];
+      const vezes = (this.semValor.get(g.indice) ?? 0) + 1;
+      this.semValor.set(g.indice, vezes);
+      if (p.acao.acao !== 'valor') return [p.texto];
+      return [vezes % 2 ? `Só falta o valor: quanto fica a mensalidade de ${mesCurto(p.acao.mes)}?` : 'Me manda só o número, tipo 44'];
     }
     if (p?.acao.acao === 'completar' && this.ultimaFoiPergunta.has(g.indice)) {
       const novo = await this.completar(p.acao, texto, now);
@@ -520,9 +525,14 @@ export class Mensalistas {
         if (aberto) return [`A mensalidade de ${mesCurto(mes)} já tá aberta`, ...(await this.listaComTotal(aberto, now))];
         const l = await M.nomesDosMensalistas(db, mes);
         if (!l.length) return [`${mesCurto(mes)} ainda não tem mensalista`, 'Me diz quem entra, tipo *bota o Caio e o João de mensalista*'];
-        const partes = ['Bora, com a lista de agora fica assim', await listaDoMesFechado(db, mes, l), 'Se alguém sai ou entra, me fala: *tira o Caio dos mensalistas* ou *bota o João de mensalista*'];
-        if (!(await M.lerConfig(db))) return [...partes, ...(await this.confirmar({ acao: 'valor', mes, fora: [], abrir: true }, g, now, 'E quanto é a mensalidade? Me diz só o valor'))];
-        await this.confirmar({ acao: 'abrir', mes, fora: [] }, g, now);
+        // O valor e a data que vieram na frase já valem: perguntar de novo é não ter escutado.
+        const valor = pedido.valor ? lerValor(pedido.valor) : null;
+        const vence = pedido.ate ? lerPrazo(pedido.ate, now) : null;
+        if (valor !== null) await M.definirValor(db, valor, now);
+        const dito = [valor !== null ? `${reais(valor)} por mês` : '', vence ? (vence === SEM_DATA ? 'sem data limite' : `até ${diaCurto(vence, mes)}`) : ''].filter(Boolean).join(', ');
+        const partes = ['Bora, com a lista de agora fica assim', await listaDoMesFechado(db, mes, l), ...(dito ? [`Anotei, ${dito}`] : []), 'Se alguém sai ou entra, me fala: *tira o Caio dos mensalistas* ou *bota o João de mensalista*'];
+        if (!(await M.lerConfig(db))) return [...partes, ...(await this.confirmar({ acao: 'valor', mes, fora: [], abrir: true, ...(vence ? { vence } : {}) }, g, now, 'E quanto é a mensalidade? Me diz só o valor'))];
+        await this.confirmar({ acao: 'abrir', mes, fora: [], ...(vence ? { vence } : {}) }, g, now);
         return [...partes, 'Se tá certo assim, posso abrir a cobrança e avisar no grupo com o Pix?'];
       }
       case 'divulgar':

@@ -133,6 +133,8 @@ export type ContextoDaResposta = {
   mexerNaLista: (acao: AcaoNaLista, nome: string, now: Date) => Promise<{ texto: string; mudou: boolean; mudanca?: Desfazer }>;
   /** Memória curta do privado (falas e o que dá para desfazer); sem ela, cada mensagem vale sozinha. */
   memoria?: ConversasPrivadas;
+  /** Recado no privado de outro organizador; `null`: não achei essa pessoa entre eles. */
+  recadoAoOrganizador?: { achar(nome: string, quemPede: string): string | null; mandar(nome: string, quemPede: string, partes: string[]): Promise<void> };
   /** O que se falou no grupo e o que ficou sem resposta (para o organizador pedir). */
   grupoRecente?: GrupoRecente;
   /** Volta as presenças para como estavam (o "desfazer" do privado). */
@@ -622,6 +624,16 @@ async function responderEspera(e: Espera, m: MensagemRecebida, c: ContextoDaResp
       return respostaNaLista('adicionar', e.nomes.slice(0, 3), e.nomes.length > 3, m, c);
     case 'sortear':
       return respostaSortear(m, c, 4, e.incluirPendentes);
+    case 'recado': {
+      if (!c.recadoAoOrganizador || !m.remetenteTelefone) return null;
+      try {
+        await c.recadoAoOrganizador.mandar(e.para, m.remetenteTelefone, e.partes);
+        return `Mandei pro ${e.para}`;
+      } catch (err) {
+        c.log(`recado a um organizador não saiu: ${(err as Error).message}`);
+        return `Não consegui mandar pro ${e.para} agora, tenta daqui a pouco`;
+      }
+    }
   }
 }
 
@@ -851,6 +863,10 @@ export function ferramentasDeAcao(m: MensagemRecebida, c: ContextoDaResposta, ma
   ];
 }
 
+/** Um recado a outro organizador é curto. */
+export const TAM_MAX_RECADO = 400;
+export const MAX_PARTES_DO_RECADO = 3;
+
 /** Respostas atrasadas no grupo: poucas mensagens, para não virar enxurrada. */
 export const MAX_RESPOSTAS_NO_GRUPO = 5;
 export const TAM_MAX_RESPOSTAS = 900;
@@ -900,6 +916,28 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
       parametros: semParametros,
       executar: async () => new TextoPronto(await c.notas(m.quando), 'lista'),
     },
+    ...(c.recadoAoOrganizador
+      ? [
+          {
+            nome: 'mandar_recado_a_organizador',
+            altera: true,
+            descricao:
+              'Manda um recado no privado de OUTRO organizador, a pedido de quem está falando ("fala pro Pepe que…", "pergunta ao Pepe se…"). Escreva o recado como você falando com ele, curto, dizendo de quem é o pedido, em até 3 mensagens separadas por linha em branco, só com o que a pessoa pediu. O robô mostra o texto e espera o "certo": nunca diga que já mandou. Só organizadores; para o grupo use mandar_aviso_no_grupo.',
+            parametros: comTextos({ para: 'O nome do organizador.', texto: 'O recado.' }),
+            async executar(args) {
+              const { para, texto } = args as { para?: unknown; texto?: unknown };
+              if (typeof texto !== 'string' || !texto.trim() || typeof para !== 'string') throw new ErroDeFerramenta('Faltou o recado ou para quem é.');
+              if (texto.length > TAM_MAX_RECADO) throw new ErroDeFerramenta(`O recado passou de ${TAM_MAX_RECADO} letras; resuma.`);
+              const partes = texto.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+              if (partes.length > MAX_PARTES_DO_RECADO) throw new ErroDeFerramenta(`O recado tem de caber em ${MAX_PARTES_DO_RECADO} mensagens.`);
+              const nome = m.remetenteTelefone ? c.recadoAoOrganizador!.achar(para, m.remetenteTelefone) : null;
+              if (!nome) throw new ErroDeFerramenta('Nada foi mandado: só mando recado no privado dos outros organizadores, e essa pessoa não é um deles.');
+              esperarDe(m, c, { tipo: 'recado', para: nome, partes });
+              return prontoEmPartes([`Mando isso pro ${nome}: "${partes.join(' / ')}", certo?`], 'acao');
+            },
+          } satisfies Ferramenta,
+        ]
+      : []),
     {
       nome: 'mudar_nota',
       descricao: 'Muda a nota de um jogador cadastrado. Só no privado dos organizadores. Devolve o texto para a conversa.',
@@ -1363,7 +1401,7 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
   const escolha = (args: unknown, nome: string, mapa: Record<string, Pedido>) => mapa[campo(args, nome)] ?? null;
   return [
     ferramenta('mensalistas_ver', 'Mostra os mensalistas do mês: situacao (quem pagou e quem falta), total (quanto entrou), fila (quem quer ser mensalista) ou preco_para_entrar (quanto paga e quando começa quem entra agora). Use também para saber se uma pessoa pagou a mensalidade.', comEnum('o_que', ['situacao', 'total', 'fila', 'preco_para_entrar'], 'O que mostrar.'), (a) => escolha(a, 'o_que', { situacao: { tipo: 'mensalistas' }, total: { tipo: 'total' }, fila: { tipo: 'interessados' }, preco_para_entrar: { tipo: 'quanto' } }), false),
-    ferramenta('mensalistas_organizar', 'Começa a acertar os mensalistas do mês com quem pediu para organizar, montar, fechar ou começar os mensalistas ou a mensalidade: mostra quem são e pergunta se pode abrir.', semParametros, () => ({ tipo: 'organizar' }), false),
+    ferramenta('mensalistas_organizar', 'Começa a acertar os mensalistas do mês com quem pediu para organizar, montar, fechar ou começar os mensalistas ou a mensalidade: mostra quem são e pergunta se pode abrir. Se a pessoa já disse o valor ou até quando pagar, passe também.', comTextos({ valor: 'O valor em reais, só o número, ou vazio se não disse.', ate: 'Até quando pagar, como a pessoa disse ("quarta", "dia 10", "sem data"), ou vazio.' }), (a) => ({ tipo: 'organizar', ...(campo(a, 'valor') ? { valor: campo(a, 'valor') } : {}), ...(campo(a, 'ate') ? { ate: campo(a, 'ate') } : {}) }), false),
     ferramenta('mensalistas_divulgar', 'Manda no grupo os MENSALISTAS do mês com o valor, o prazo e o Pix, pedindo para pagarem. Use quando pedirem para mandar no grupo a lista de mensalistas ou para o pessoal pagar a mensalidade (inclusive "manda a lista atual no grupo e pede pra irem pagando" numa conversa sobre mensalidade). Nunca use mandar_lista_no_grupo nem mandar_aviso_no_grupo para isso.', semParametros, () => ({ tipo: 'divulgar' })),
     ferramenta('agendar_no_grupo', 'Marca para depois ("lembra o pessoal amanhã", "sexta de tarde manda os mensalistas", "amanhã às 10 avisa que..."). oque: lembrar (quem falta pagar a mensalidade), divulgar (os mensalistas) ou aviso (um texto). Use sempre que falarem de um momento futuro para mandar algo no grupo.', comTextos({ oque: '"lembrar", "divulgar" ou "aviso".', quando: 'Como a pessoa disse: "amanhã", "sexta às 18h", "daqui a 2 horas".', texto: 'Só no aviso: o texto, no jeito do grupo, só com o que a pessoa disse; senão, vazio.' }), (a) => {
       const oque = campo(a, 'oque');
@@ -1450,7 +1488,8 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
     const perguntou = conversa.quantasPerguntas(quemCuida.indice) !== perguntasAntes;
     conversa.respondeu(quemCuida.indice, perguntasAntes);
     // Respondeu outro assunto com uma pergunta de mensalidade no ar: ela volta no fim, para o assunto não se perder.
-    if (!deMensalista && !perguntou && !/\?\s*$/u.test(r.texto)) {
+    const pediuAjuda = cmd.tipo === 'ajuda' || cmd.tipo === 'ajuda_completa';
+    if (!deMensalista && !perguntou && !pediuAjuda && !/\?\s*$/u.test(r.texto)) {
       const volta = await conversa.retomar(quemCuida.indice, m.quando).catch(() => null);
       if (volta) {
         try {

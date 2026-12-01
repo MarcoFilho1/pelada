@@ -19,7 +19,17 @@ export class Freio {
   private dia = '';
   private perguntas = 0;
 
-  constructor(private readonly agora: () => Date) {}
+  /** `guardado`: o teto do dia sobrevive a um reinício. */
+  constructor(
+    private readonly agora: () => Date,
+    private readonly guardado?: { ler(): { dia: string; perguntas: number } | undefined; gravar(v: { dia: string; perguntas: number }): void },
+  ) {
+    const antes = guardado?.ler();
+    if (antes && typeof antes.dia === 'string' && Number.isInteger(antes.perguntas)) {
+      this.dia = antes.dia;
+      this.perguntas = antes.perguntas;
+    }
+  }
 
   podeResponder(): boolean {
     const agora = this.agora().getTime();
@@ -48,6 +58,7 @@ export class Freio {
   registrarPergunta(): void {
     this.virarDia();
     this.perguntas += 1;
+    this.guardado?.gravar({ dia: this.dia, perguntas: this.perguntas });
   }
 
   private virarDia(): void {
