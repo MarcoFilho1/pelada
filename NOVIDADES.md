@@ -13,6 +13,7 @@ na voz do robô ("agora eu…"): ele manda as primeiras linhas no privado de que
 - Pode me chamar no fim da frase também: Pode me confirmar, baldinho.
 - Antes de abrir a mensalidade no grupo, combino a data limite com quem manda na pelada (pode ser sem data).
 - Dá pra sair dos mensalistas e jogar a mesma pelada como diarista: as duas listas andam separadas.
+- Agora eu lembro da conversa do privado por 24 horas, e levo cada assunto até o fim.
 - Quando eu não tiver certeza do que tu quer, eu pergunto antes de fazer.
 
 ## 2026-11-30

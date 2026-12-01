@@ -116,7 +116,7 @@ export type ContextoDaResposta = {
   /** Mensalistas e mensalidade: quem cuida (pelo telefone) e a conversa. Ausente: desligado. */
   mensalistas?: {
     gestor: (telefone: string, nome: string | null) => Gestor | null;
-    conversa: Pick<Mensalistas, 'tratar' | 'executar' | 'responderPelaIA' | 'textoDaPergunta' | 'mexeuNaLista' | 'interessadoPeloNome' | 'querSairPeloNome' | 'listaLiberada' | 'quantasPerguntas' | 'respondeu'>;
+    conversa: Pick<Mensalistas, 'tratar' | 'executar' | 'responderPelaIA' | 'textoDaPergunta' | 'mexeuNaLista' | 'interessadoPeloNome' | 'querSairPeloNome' | 'retomar' | 'retomou' | 'perguntouAgora' | 'listaLiberada' | 'quantasPerguntas' | 'respondeu'>;
   };
   /** Privado: descartar a resposta se chegar mais mensagem da pessoa antes dela sair. */
   cancelar?: Cancelamento;
@@ -1215,7 +1215,7 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
     }),
     ferramenta('mensalidade_mudar', 'nao_pagou: desfaz um pagamento marcado. dispensar: não cobra a pessoa neste mês e mantém a vaga.', comEnum('acao', ['nao_pagou', 'dispensar'], 'O que fazer.', true), (a) => (campo(a, 'acao') === 'nao_pagou' ? { tipo: 'nao_pagou', nomes: nomesDe(a), certo: true } : campo(a, 'acao') === 'dispensar' ? { tipo: 'dispensa', nomes: nomesDe(a) } : null)),
     ferramenta('mensalidade_cobranca', 'abrir: abre a cobrança do mês e avisa no grupo. lembrar: lembra no grupo quem falta. parar / voltar: os lembretes do mês. Só quando o organizador pedir.', comEnum('acao', ['abrir', 'lembrar', 'parar', 'voltar'], 'O que fazer.'), (a) => escolha(a, 'acao', { abrir: { tipo: 'abrir' }, lembrar: { tipo: 'lembrar' }, parar: { tipo: 'parar' }, voltar: { tipo: 'voltar_lembretes' } })),
-    ferramenta('mensalidade_pausar', 'Não cobra uma pessoa até um dia.', comTextos({ nomes: 'Os nomes, separados por vírgula.', ate: 'Até quando: "sexta", "dia 10" ou "10/12".' }), (a) => ({ tipo: 'pausar', nomes: nomesDe(a), ate: campo(a, 'ate') })),
+    ferramenta('mensalidade_pausar', 'Não cobra uma pessoa até um dia. Também quando contarem que alguém paga em tal dia ("o Luiz disse que paga dia 10").', comTextos({ nomes: 'Os nomes, separados por vírgula.', ate: 'Até quando: "sexta", "dia 10" ou "10/12".' }), (a) => ({ tipo: 'pausar', nomes: nomesDe(a), ate: campo(a, 'ate') })),
     ferramenta('mensalistas_mudar', 'Muda a lista de mensalistas do mês (não é a lista de presença da semana): tirar, botar (novo entra no mês seguinte se este já começou), ou tirar_quem_nao_pagou (nomes vazio).', comTextos({ acao: '"tirar", "botar" ou "tirar_quem_nao_pagou".', nomes: 'Os nomes, separados por vírgula (vazio se não precisa).', presenca: 'Só ao tirar, e só se a pessoa disse: "joga" (sai dos mensalistas e joga a pelada da semana como diarista) ou "nao_joga" (sai das duas listas). Se ela não disse, vazio.' }), (a) => {
       const acao = campo(a, 'acao');
       if (acao === 'tirar_quem_nao_pagou') return { tipo: 'tirar_devedores' };
@@ -1224,7 +1224,10 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
       return acao === 'tirar' ? { tipo: 'tirar', nomes: nomesDe(a), ...(presenca === 'joga' || presenca === 'nao_joga' ? { presenca } : {}) } : null;
     }),
     ferramenta('mensalidade_data_limite', 'Define ou muda até quando o pessoal pode pagar a mensalidade. Também responde quando você perguntou a data limite.', comTextos({ ate: 'Como a pessoa disse: "sexta", "dia 10", "10/12" ou "sem data".' }), (a) => ({ tipo: 'prazo', ate: campo(a, 'ate') })),
-    ferramenta('mensalistas_trocar', 'Troca um mensalista por outra pessoa na lista do mês.', comTextos({ sai: 'Quem sai.', entra: 'Quem entra.' }), (a) => (campo(a, 'sai') && campo(a, 'entra') ? { tipo: 'trocar', sai: campo(a, 'sai'), entra: campo(a, 'entra') } : null)),
+    ferramenta('mensalistas_trocar', 'Troca um mensalista por outra pessoa na lista do mês ("o Zeca no lugar do Renan").', comTextos({ sai: 'Quem sai.', entra: 'Quem entra.', presenca: 'Só se a pessoa disse o que quem sai faz na quarta: "joga" (fica como diarista) ou "nao_joga"; senão, vazio.' }), (a) => {
+      const presenca = campo(a, 'presenca');
+      return campo(a, 'sai') && campo(a, 'entra') ? { tipo: 'trocar', sai: campo(a, 'sai'), entra: campo(a, 'entra'), ...(presenca === 'joga' || presenca === 'nao_joga' ? { presenca } : {}) } : null;
+    }),
     ferramenta('mensalistas_fila', 'A fila de quem quer ser mensalista: por ou tirar uma pessoa.', comTextos({ acao: '"por" ou "tirar".', nome: 'O nome da pessoa.' }), (a) => ({ tipo: campo(a, 'acao') === 'tirar' ? 'nao_quer' : 'quer', nome: lerNome(a) })),
     ferramenta('mensalidade_desfazer', 'Desfaz a última mudança de mensalistas ou mensalidade (não a da lista da semana).', semParametros, () => ({ tipo: 'desfazer' })),
     ferramenta('mensalidade_valor', 'Define o valor da mensalidade. Só quando o organizador disser o valor novo.', comTextos({ valor: 'O valor, ex.: "44".' }), (a) => ({ tipo: 'valor', valor: campo(a, 'valor') })),
@@ -1235,6 +1238,7 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
       altera: true,
       async executar(args) {
         const r = normalizarNome(campo(args, 'resposta'));
+        if (conversa.perguntouAgora(gestor.indice, m.quando)) throw new ErroDeFerramenta('A pergunta acabou de sair nesta resposta: a pessoa ainda não respondeu. Pare aqui e espere.');
         if (r !== 'sim' && r !== 'nao') throw new ErroDeFerramenta('A resposta é "sim" ou "nao". Na dúvida, pergunte.');
         return new TextoPronto((await conversa.responderPelaIA(r, { exceto: lerNomes(campo(args, 'exceto')), somente: lerNomes(campo(args, 'somente')) }, gestor, m.quando)).join('\n\n'), 'acao', undefined, [], true);
       },
@@ -1255,14 +1259,38 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
   if (!simDeOrganizador(cmd, m, c) && !c.freio.podeResponder()) return avisarLimite(m, c);
   const quemCuida = gestorDe(m, c);
   const perguntasAntes = quemCuida ? c.mensalistas!.conversa.quantasPerguntas(quemCuida.indice) : 0;
-  const deMensalista = simTimes ? null : await respostaDeMensalista(m, c);
+  // "Quem falta?" no meio da conversa sobre a mensalidade é quem falta pagar.
+  const falas = quemCuida ? (c.memoria?.historico(m.remetenteTelefone, m.quando) ?? []) : [];
+  const faltaPagar = quemCuida && /^(?:e )?quem falta$/u.test(normalizarNome(m.texto).replace(/[?.!\s]+$/u, '')) && falas.slice(-4).some((f) => /mensalidade|mensalista/iu.test(f.texto));
+  const deMensalista = simTimes
+    ? null
+    : faltaPagar
+      ? await c.mensalistas!.conversa.executar({ tipo: 'quem_falta' }, quemCuida, m.quando).then((p) => ['Da mensalidade:', ...p], () => null)
+      : await respostaDeMensalista(m, c);
   if (deMensalista) cmd = { tipo: 'pronto', partes: deMensalista };
   const r = await responderComando(cmd, m, c);
   const tel = m.remetenteTelefone;
   const mudancasNaLista = mudancasDaMensagem.get(m) ?? [];
   c.memoria?.guardarDesfazer(tel, mudancasNaLista, m.quando);
   if (quemCuida && mudancasNaLista.length) c.mensalistas!.conversa.mexeuNaLista(quemCuida.indice);
-  if (quemCuida && r) c.mensalistas!.conversa.respondeu(quemCuida.indice, perguntasAntes);
+  if (quemCuida && r) {
+    const { conversa } = c.mensalistas!;
+    const perguntou = conversa.quantasPerguntas(quemCuida.indice) !== perguntasAntes;
+    conversa.respondeu(quemCuida.indice, perguntasAntes);
+    // Respondeu outro assunto com uma pergunta de mensalidade no ar: ela volta no fim, para o assunto não se perder.
+    if (!deMensalista && !perguntou && !/\?\s*$/u.test(r.texto)) {
+      const volta = await conversa.retomar(quemCuida.indice, m.quando).catch(() => null);
+      if (volta) {
+        try {
+          await c.enviar(volta);
+          conversa.retomou(quemCuida.indice);
+          c.memoria?.registrarRobo(tel, [volta], m.quando);
+        } catch (e) {
+          c.log(`retomada não saiu: ${(e as Error).message}`);
+        }
+      }
+    }
+  }
   if (r) c.memoria?.registrar(tel, m.texto, r.texto, m.quando);
   return r && { ...r, ehListaCompleta: false, gravar: undefined };
 }
