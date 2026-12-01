@@ -88,8 +88,9 @@ export function lerEventoDoZapGate(m: MessageReceived, eu: string[], agoraS = Da
   const privado = !m.is_group;
   return {
     grupoId: m.chat,
-    respondeAoRobo: m.replies_to_me === true,
-    ...(m.replies_to_me && ditas?.texto(m.reply_to) !== undefined ? { citou: ditas.texto(m.reply_to) } : {}),
+    // Citou uma mensagem que o robô mandou: vale mesmo que o WhatsApp mostre o robô por outro endereço.
+    respondeAoRobo: m.replies_to_me === true || ditas?.texto(m.reply_to) !== undefined,
+    ...(ditas?.texto(m.reply_to) !== undefined ? { citou: ditas.texto(m.reply_to) } : {}),
     remetenteTelefone: telefone(m.sender) ?? telefone(m.sender_alt),
     remetenteNome: m.push_name?.trim() || null,
     // As quebras de linha ficam (o "importar" lê os times linha a linha); espaços repetidos viram um.
@@ -104,7 +105,7 @@ export function lerEventoDoZapGate(m: MessageReceived, eu: string[], agoraS = Da
     id: m.id,
     remetente: m.sender,
     ...(midia ? { midia } : {}),
-    ...(m.reply_to && m.replies_to_me !== true ? { citaOutro: true } : {}),
+    ...(m.reply_to && m.replies_to_me !== true && ditas?.texto(m.reply_to) === undefined ? { citaOutro: true } : {}),
     ...(privado ? { privado: true } : {}),
   };
 }

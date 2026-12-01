@@ -81,20 +81,35 @@ export class GrupoDeOrganizacao {
 /** Uma pergunta do robô vale como conversa aberta por este tempo. */
 export const VALIDADE_DA_PERGUNTA_MS = 10 * 60_000;
 
+/** Por quanto tempo a fala de quem pediu ainda é resposta à pergunta, sem precisar chamar. */
+export const VALIDADE_DA_CONTINUACAO_MS = 3 * 60_000;
+
 /** A última coisa que o robô disse ali, se foi uma pergunta, e se alguém já falou de outra coisa depois. */
 export class ConversaDaOrg {
-  private pergunta: { texto: string; quando: number } | null = null;
+  private pergunta: { texto: string; quando: number; para: string | null } | null = null;
   private falaramDepois = false;
 
-  disse(partes: string[], now: Date): void {
+  /** `para`: o telefone de quem o robô respondeu (aviso que ele começou: ninguém). */
+  disse(partes: string[], now: Date, para: string | null = null): void {
     const texto = partes.join('\n');
-    this.pergunta = /\?/u.test(partes.at(-1) ?? '') || /\?\s*$/mu.test(texto) || /responde \*sim\*|falta \d+ confirmar/iu.test(texto) ? { texto, quando: now.getTime() } : null;
+    this.pergunta = /\?/u.test(partes.at(-1) ?? '') || /\?\s*$/mu.test(texto) || /responde \*sim\*|falta \d+ confirmar/iu.test(texto) ? { texto, quando: now.getTime(), para } : null;
     this.falaramDepois = false;
   }
 
   /** Conversa entre as pessoas: se uma perguntou algo à outra, um "sim" já não é para o robô. */
   ouviu(texto: string): void {
     if (texto.includes('?')) this.falaramDepois = true;
+  }
+
+  /**
+   * Quem pediu está respondendo à pergunta, do jeito que for ("manda", "pode enviar lá"): a primeira fala dessa
+   * pessoa logo depois é com o robô (01/12: uma confirmação ficou sem resposta). Risada e recado a outro, não.
+   */
+  continua(m: MensagemRecebida): boolean {
+    const p = this.pergunta;
+    if (!p || !p.para || p.para !== m.remetenteTelefone || this.falaramDepois || m.citaOutro) return false;
+    if (m.quando.getTime() - p.quando > VALIDADE_DA_CONTINUACAO_MS || !m.texto.trim() || m.texto.includes('@alguém')) return false;
+    return !/^(?:[\s.!]|k{2,}|(?:ha|rs|he){2,}|valeu|vlw)+$/iu.test(m.texto);
   }
 
   aberta(now: Date): string | null {

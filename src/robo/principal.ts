@@ -798,7 +798,7 @@ async function laco(): Promise<void> {
     const saiuNaOrg = (partes: string[], r: unknown) => {
       if (!m.org || r === 'cancelada') return;
       ditoNaOrg.push(...partes);
-      conversaDaOrg.disse(ditoNaOrg, new Date());
+      conversaDaOrg.disse(ditoNaOrg, new Date(), m.remetenteTelefone);
     };
     const enviar = async (texto: string, op?: { cancelavel?: () => boolean }) => {
       const r = await fora<void | 'cancelada'>(() => enviarDaqui(texto, op));
@@ -1394,7 +1394,8 @@ async function laco(): Promise<void> {
     if (!ehAdmin(recebida.remetenteTelefone, admins)) logDaOrg('alguém fora de ROBO_ADMINS falou: vale como organizador só neste grupo');
     if (Date.now() - nomesDoSite.quando > 10 * 60_000) nomesDoSite = { quando: Date.now(), nomes: (await listarJogadores(db, { incluirInativos: false }).catch(() => [])).map((j) => j.nome) };
     const m: MensagemRecebida = { ...recebida, privado: true, org: true };
-    const pedido = m.texto.trim() || m.mencionaORobo ? pedidoNaOrg(m, { apelidos: apelidosQueChamam, pergunta: conversaDaOrg.aberta(m.quando), nomes: nomesDoSite.nomes }) : null;
+    const aberta = conversaDaOrg.aberta(m.quando);
+    const pedido = m.texto.trim() || m.mencionaORobo ? (pedidoNaOrg(m, { apelidos: apelidosQueChamam, pergunta: aberta, nomes: nomesDoSite.nomes }) ?? (conversaDaOrg.continua(m) ? m.texto : null)) : null;
     const comPedido = pedido === null ? null : { ...m, texto: pedido, midia: undefined };
     // Comprovante: como o encaminhado no privado, sem legenda ou com o nome de quem pagou.
     if (m.midia && legendaEhNome(m.texto)) {
@@ -1406,7 +1407,16 @@ async function laco(): Promise<void> {
       return;
     }
     if (comPedido) pedidosDoPrivado.receber(comPedido);
-    else conversaDaOrg.ouviu(m.texto);
+    else {
+      // Com uma pergunta no ar, o que não pareceu resposta vai ao diário: pode ter sido.
+      if (aberta && m.texto.trim()) {
+        log('grupo de organização: mensagem com pergunta no ar não pareceu resposta');
+        const entrada = { quando: m.quando.toISOString(), onde: 'organizacao' as const, quem: m.remetenteNome, recebido: m.texto, enviado: [], erro: 'com pergunta no ar, não pareceu resposta' };
+        registrarConversa(PASTA_DO_DIARIO, entrada);
+        espelharNoBanco?.('conversa', JSON.stringify(entrada), m.quando);
+      }
+      conversaDaOrg.ouviu(m.texto);
+    }
   };
   const atender = (recebida: MensagemRecebida) => {
     let m = recebida;

@@ -54,7 +54,10 @@ describe('lerEventoDoZapGate', () => {
     const cita = { ...base, reply_to: 'B2', reply_to_sender: ROBO_LID, replies_to_me: true };
     expect(lerEventoDoZapGate(cita, [ROBO], AGORA, ditas)!.citou).toBe('Quer a lista?');
     expect(lerEventoDoZapGate({ ...cita, reply_to: 'X' }, [ROBO], AGORA, ditas)!.citou).toBeUndefined();
-    expect(lerEventoDoZapGate({ ...cita, replies_to_me: false }, [ROBO], AGORA, ditas)!.citou).toBeUndefined();
+    // O WhatsApp mostrou o robô por outro endereço: a mensagem é dele do mesmo jeito.
+    expect(lerEventoDoZapGate({ ...cita, replies_to_me: false }, [ROBO], AGORA, ditas)).toMatchObject({ citou: 'Quer a lista?', respondeAoRobo: true });
+    expect(lerEventoDoZapGate({ ...cita, replies_to_me: false }, [ROBO], AGORA, ditas)!.citaOutro).toBeUndefined();
+    expect(lerEventoDoZapGate({ ...cita, reply_to: 'X', replies_to_me: false }, [ROBO], AGORA, ditas)).toMatchObject({ citaOutro: true, respondeAoRobo: false });
   });
 
   it('tira a marcação do robô (por LID) e troca a de outra pessoa por @alguém', () => {
