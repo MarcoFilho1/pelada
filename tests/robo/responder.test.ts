@@ -1762,6 +1762,10 @@ describe('ferramentas novas do organizador (privado)', () => {
     expect(((await ferramenta(c, 'ver_pagamentos_do_pix').executar({})) as TextoPronto).texto).toBe('💰 Pix da pelada de 18/11');
     expect(((await ferramenta(c, 'marcar_pagamento_do_pix').executar({ nome: 'Bartolomeu' })) as TextoPronto).texto).toBe('✅ Bartolomeu marcado como pago.');
     expect(pix.marcar).toHaveBeenCalledWith('Bartolomeu', expect.any(Date));
+    // Com o nome, a fala da IA que só repete o pagamento sai (30/11: o mesmo aviso chegou duas vezes).
+    expect(((await ferramenta(c, 'marcar_pagamento_do_pix').executar({ nome: 'Bartolomeu' })) as TextoPronto).nomes).toEqual(['Bartolomeu']);
+    const semAchar = ctx({ pix: { ...pix, marcar: vi.fn(() => 'Não achei Xico entre os diaristas: Bartolomeu.') } });
+    expect(((await ferramenta(semAchar, 'marcar_pagamento_do_pix').executar({ nome: 'Xico' })) as TextoPronto).nomes).toEqual([]);
     const sem = ctx();
     expect(await ferramenta(sem, 'ver_pagamentos_do_pix').executar({})).toContain('Não tem cobrança');
     expect(await ferramenta(sem, 'marcar_pagamento_do_pix').executar({ nome: 'X' })).toContain('Não tem cobrança');
