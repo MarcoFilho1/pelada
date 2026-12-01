@@ -21,6 +21,7 @@ import {
   type Comando,
   type Consulta,
 } from './comandos';
+import { pedeAPropriaPresenca } from './chamado';
 import { lerCadastro, MAX_CADASTROS_POR_MENSAGEM, pedirNotas, TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO, type PessoaPedida } from './cadastro-zap';
 import { textoDoSite } from './organizador-zap';
 import type { ConversasPrivadas, Desfazer, Fala } from './conversa-privada';
@@ -949,7 +950,9 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
         const { nome } = args as { nome?: unknown };
         if (typeof nome !== 'string' || !nome.trim()) throw new ErroDeFerramenta('Faltou o nome de quem pagou.');
         if (!c.pix) return 'Não tem cobrança de Pix aberta agora.';
-        return new TextoPronto(c.pix.marcar(nome.trim(), m.quando), 'acao');
+        const texto = c.pix.marcar(nome.trim(), m.quando);
+        // Com o nome, a fala da IA que só repete o pagamento não sai junto com o texto pronto.
+        return new TextoPronto(texto, 'acao', undefined, /marcado como pago/u.test(texto) ? [nome.trim()] : []);
       },
     },
     {
@@ -1079,8 +1082,9 @@ export async function responder(m: MensagemRecebida, c: ContextoDaResposta): Pro
   const chamou = m.mencionaORobo || m.respondeAoRobo;
   if (!c.estadoGrupoId || m.grupoId !== c.estadoGrupoId) return chamou ? ignorada(m, c, 'outro grupo') : null;
   const cmd = interpretar(m.texto);
-  // Sem marcação, só o "sim" respondendo à mensagem do robô com proposta guardada (citar o robô não é marcar).
-  if (!m.mencionaORobo && !(m.respondeAoRobo && cmd.tipo === 'sim' && c.proposta.atual)) {
+  // Sem marcação, só respondendo à mensagem do robô: o "sim" com proposta guardada ou o pedido da própria
+  // presença ("pode me confirmar"). O resto que cita o robô não é marcação.
+  if (!m.mencionaORobo && !(m.respondeAoRobo && ((cmd.tipo === 'sim' && c.proposta.atual) || pedeAPropriaPresenca(m.texto)))) {
     return m.respondeAoRobo ? ignorada(m, c, 'resposta ao robô sem comando reconhecido') : null;
   }
   if (emSilencio(m.quando)) return ignorada(m, c, 'silêncio 23–08');

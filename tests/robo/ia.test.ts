@@ -542,7 +542,30 @@ describe('fala que só repete a mudança na lista sai (o texto pronto já diz)',
   });
 });
 
+describe('pagamento da diária marcado pela IA (30/11)', () => {
+  it('a fala que só repete o pagamento sai; ficam os textos prontos', async () => {
+    const { cliente } = falso(
+      chamada('marcar_pagamento_do_pix', { nome: 'xico' }),
+      chamada('marcar_pagamento_do_pix', { nome: 'juca' }),
+      texto('Anotado o Xico como pago, e o Juca já tava marcado.'),
+    );
+    const marcar = ferramenta(
+      'marcar_pagamento_do_pix',
+      vi.fn(async (a: unknown) => {
+        const { nome } = a as { nome: string };
+        return new TextoPronto(nome === 'xico' ? '✅ Xico marcado como pago.' : 'Juca já estava marcado como pago.', 'acao', undefined, [nome]);
+      }),
+      { altera: true },
+    );
+    expect(await perguntarEmPartes('xico e juca pagaram a diaria', base(cliente, [marcar]))).toEqual(['✅ Xico marcado como pago.', 'Juca já estava marcado como pago.']);
+  });
+});
+
 describe('o que o robô sabe de cor', () => {
+  it('"foi tu que apagou?": não culpa ninguém nem inventa o motivo (30/11)', () => {
+    expect(SISTEMA).toContain('Você não apaga mensagens');
+    expect(SISTEMA).toContain('nunca chute quem foi');
+  });
   it('o endereço da pelada está nas instruções (25/11: pediram no grupo e ele não sabia)', () => {
     expect(SISTEMA).toContain('Rua Dr. San Juan, 193 - Estados, João Pessoa - PB, CEP 58030-226');
   });
