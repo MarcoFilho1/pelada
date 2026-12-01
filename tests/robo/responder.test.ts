@@ -2254,3 +2254,17 @@ describe('grupo de organização no responder', () => {
     expect(contarNaOrg).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('o que ficou sem resposta vai para a auto-revisão', () => {
+  it('resposta recusada e resposta ao robô ignorada contam; a que saiu, não', async () => {
+    const ficouSem = vi.fn();
+    await responder(msg('fila'), ctx({ ficouSem, enviar: vi.fn().mockRejectedValue(new Error('zapgate recusou (recipient_not_allowed)')) }));
+    expect(ficouSem).toHaveBeenCalledWith(expect.stringContaining('recipient_not_allowed'));
+    ficouSem.mockClear();
+    await responder({ ...msg('valeu'), mencionaORobo: false, respondeAoRobo: true }, ctx({ ficouSem }));
+    expect(ficouSem).toHaveBeenCalledWith(expect.stringContaining('ignorada'));
+    ficouSem.mockClear();
+    await responder(msg('fila'), ctx({ ficouSem }));
+    expect(ficouSem).not.toHaveBeenCalled();
+  });
+});

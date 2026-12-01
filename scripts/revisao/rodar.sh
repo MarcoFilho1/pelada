@@ -94,8 +94,8 @@ if (( NO_CELULAR )); then
 $(cat "$PROMPT")"
 fi
 
-# Sem conversa nova desde a última rodada que terminou, não há o que rever.
-CONTAGEM="$(cat ${=CONVERSAS} 2>/dev/null | shasum | cut -d' ' -f1)"
+# Sem conversa nova nem falha nova no registro desde a última rodada que terminou, não há o que rever.
+CONTAGEM="$(cat ${=CONVERSAS} 2>/dev/null | grep -oE '"quando":"[^"]+"' | sort | tail -1) $(grep -E 'não saiu|^.{16} erro|não lido|recusado' "$ROBO_LOG" 2>/dev/null | tail -1 | shasum | cut -c1-12)"
 if (( MEIA_HORA )) && { [[ "$(cat "$REVISAO_DIR/vistas.txt" 2>/dev/null)" == "$CONTAGEM" ]] || [[ -z "$(cat ${=CONVERSAS} 2>/dev/null)" ]]; }; then
   rmdir "$REVISAO_DIR/rodando" 2>/dev/null
   exit 0
