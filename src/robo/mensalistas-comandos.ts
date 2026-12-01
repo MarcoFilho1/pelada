@@ -2,7 +2,7 @@
 // depende da IA (ela só entra no que não couber aqui). O que não é claramente de mensalista devolve
 // `null` e segue o caminho normal ("tira o Caio" é a lista da semana; "tira o Caio dos mensalistas" é aqui).
 import { normalizarNome } from '@/domain/nome';
-import { SEM_DATA } from '@/domain/mensalidade';
+import { lerValor, SEM_DATA } from '@/domain/mensalidade';
 import { dataDe } from '@/domain/tempo';
 
 export type Pedido =
@@ -275,6 +275,12 @@ export function lerPrazo(texto: string, now: Date): string | null {
   // "pode ser até sexta", "bota pro dia 10", "no dia 5 msm": o pedaço que é uma data.
   const limpo = t.replace(/^(?:(?:pode ser|bota|coloca|poe|deixa|marca|ate|acho que|entao|vamos|a data|data|e|limite|no|na|o|a|pro|pra|para|com)\s+)+/u, '').replace(/\s+(?:msm|mesmo|ta bom|pfv?|por favor|ok|blz|entao)$/u, '').trim();
   return lerData(limpo, now);
+}
+
+/** O valor na resposta a "quanto é a mensalidade?": '44', 'R$ 44,00', 'é 44', 'fica 44 conto'. Em centavos; `null`: não é só um valor. */
+export function lerValorDito(texto: string): number | null {
+  const t = normalizarNome(texto).replace(/[.!\s]+$/u, '');
+  return lerValor(t.replace(/^(?:(?:e|eh|sao|fica|custa|vale|vai ser|bota|coloca|por|em)\s+)+/u, '').replace(/\s+(?:conto|contos|pila|mesmo|msm|por mes)$/u, ''));
 }
 
 /** A resposta a "solto a lista agora ou espero?". `null`: não diz qual das duas. */

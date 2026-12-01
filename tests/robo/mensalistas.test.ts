@@ -77,7 +77,7 @@ const abrir = async (now = SEG) => {
 
 describe('comandos', () => {
   it('sem valor ou sem abrir, explica o que falta', async () => {
-    expect((await diz('abre a mensalidade de dezembro'))!.join()).toContain('a mensalidade custa 44');
+    expect((await diz('abre a mensalidade de dezembro'))!.join()).toContain('Quanto é a mensalidade?');
     const valor = await diz('a mensalidade custa 44');
     expect(valor![0]).toBe('Anotei, R$ 44 por mês');
     expect(valor![1]).toContain('Vou abrir a mensalidade de dezembro');
@@ -461,6 +461,38 @@ describe('rotina do mês', () => {
     expect(interpretarMensalistas('como organizar os mensalistas?')).toBeNull();
     expect(interpretarMensalistas('manda a lista no grupo')).toBeNull();
     expect(interpretarMensalistas('manda a lista de quarta no grupo e fala pra pagarem a diaria')).toBeNull();
+  });
+  it.each(['44', 'R$ 44,00', '44 reais', 'é 44', 'fica 44 conto'])('sem o valor, ele pergunta quanto é e "%s" basta (30/11)', async (resposta) => {
+    expect((await diz('Abre a mensalidade', PEPE))!.join()).toContain('Quanto é a mensalidade?');
+    const r = await diz(resposta, PEPE);
+    m.respondeu(1, 0);
+    expect(r![0]).toBe('Anotei, R$ 44 por mês');
+    expect(r![1]).toContain('Vou abrir a mensalidade de dezembro');
+    expect(grupo).toEqual([]);
+    expect(await M.lerMes(db, MES)).toBeNull();
+  });
+  it('o valor perguntado: "não" cancela, e um número depois de outro assunto não vale', async () => {
+    await diz('abre a mensalidade', PEPE);
+    expect((await diz('não', PEPE))![0]).toContain('não faço nada');
+    expect(await diz('44', PEPE)).toBeNull();
+    await diz('abre a mensalidade', PEPE);
+    m.respondeu(1, m.quantasPerguntas(1));
+    expect(await diz('44', PEPE)).toBeNull();
+    expect(await M.lerConfig(db)).toBeNull();
+  });
+  it('"quer que eu abra?" aceita um sim, que mostra tudo e ainda espera outro sim (30/11)', async () => {
+    await M.definirValor(db, 4400, SEG);
+    expect((await diz('mensalistas', PEPE))!.join()).toMatch(/ainda não foi aberta[\s\S]*Quer que eu abra/);
+    expect((await diz('quero sim', PEPE))!.join()).toMatch(/Vou abrir a mensalidade de dezembro[\s\S]*Ana, Bia e Caio/);
+    expect(grupo).toEqual([]);
+    expect(await M.lerMes(db, MES)).toBeNull();
+    expect((await diz('pode', PEPE))![0]).toContain('até quando');
+  });
+  it('ver os mensalistas não atropela uma pergunta em aberto', async () => {
+    await diz('tira o Caio dos mensalistas', PEPE);
+    expect((await diz('mensalistas', PEPE))!.join()).not.toContain('Quer que eu abra');
+    await diz('sim', PEPE);
+    expect(await membros()).toEqual(['Ana', 'Bia']);
   });
   it('organizar com o valor já definido pergunta se abre; divulgar antes de abrir vira abrir', async () => {
     await M.definirValor(db, 4400, SEG);
