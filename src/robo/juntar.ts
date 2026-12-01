@@ -25,8 +25,6 @@ type Opcoes = {
   agendar: (tarefa: () => Promise<void>) => void;
   /** Trata o pedido; o responder marca `cancelar.cancelou` se descartou a resposta. */
   tratar: (m: MensagemRecebida, cancelar: Cancelamento) => Promise<void>;
-  /** A primeira mensagem de cada pedido (para a ⌛ aparecer logo). */
-  aoComecar: (m: MensagemRecebida) => void;
 };
 
 type Conversa = { pendentes: MensagemRecebida[]; rodando: boolean; superada: boolean };
@@ -48,7 +46,6 @@ export class PedidosDoPrivado {
       return;
     }
     this.conversas.set(k, { pendentes: [m], rodando: false, superada: false });
-    this.op.aoComecar(m);
     this.op.agendar(() => this.processar(k));
   }
 
@@ -64,7 +61,6 @@ export class PedidosDoPrivado {
     } finally {
       c.rodando = false;
       if (cancelar.cancelou) c.pendentes.unshift(...lote);
-      else if (c.pendentes.length) this.op.aoComecar(c.pendentes[0]);
       if (c.pendentes.length) this.op.agendar(() => this.processar(k));
       else this.conversas.delete(k);
     }
