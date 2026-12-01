@@ -365,17 +365,25 @@ async function laco(): Promise<void> {
   const arquivoDaAnotacao = process.env.ROBO_ANOTACAO_PENDENTE?.trim() || null;
   const anotacaoPendente = () => arquivoDaAnotacao !== null && existsSync(arquivoDaAnotacao);
   /** Várias mensagens curtas no grupo, exatamente como separadas (pelo ZapGate, uma no limite). */
+  /** O que saiu no grupo há pouco, para a IA responder "foi tu?" com a verdade. */
+  let noGrupo: { quando: number; texto: string }[] = [];
+  const mandouNoGrupo = (texto: string) => {
+    noGrupo = [...noGrupo, { quando: Date.now(), texto: texto.replace(/\s+/g, ' ').slice(0, 140) }].slice(-12);
+  };
+  const feitosNoGrupo = () => noGrupo.filter((x) => Date.now() - x.quando < 3 * 3_600_000).map((x) => `[${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Recife', hour: '2-digit', minute: '2-digit' }).format(x.quando)}] ${x.texto}`);
   const enviarPartesNoGrupo = async (partes: string[]) => {
     const wa = await conexao!;
     if (emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
     if (wa.enviarCancelavel) await wa.enviarCancelavel(grupoId, partes);
     else await wa.enviar(grupoId, partes.join('\n\n'));
+    mandouNoGrupo(partes.join(' / '));
   };
   /** Envio com ack, só no grupo configurado; a conexão pode ter demorado: nada depois das 23:00. */
   const enviarNoGrupo = async (texto: string) => {
     const wa = await conexao!;
     if (emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
     await wa.enviar(grupoId, texto);
+    mandouNoGrupo(texto);
   };
 
   /**
@@ -544,6 +552,7 @@ async function laco(): Promise<void> {
     if (!jid) throw new Error('sem conversa com o dono');
     if (wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
     else for (const p of partes) await wa.enviar(jid, p);
+    memoria.registrarRobo(admins[0], partes, new Date());
   };
   /** A abertura e o fecho de uma fala mudam um pouco a cada vez; o meio (os fatos) vai palavra por palavra. */
   const comJeito = async (partes: string[], fixosDaAbertura: string[]): Promise<string[]> => {
@@ -672,7 +681,7 @@ async function laco(): Promise<void> {
   };
 
   // Memória curta de cada privado de organizador (falas e o que dá para desfazer), só enquanto o robô roda.
-  const memoria = new ConversasPrivadas();
+  const memoria = new ConversasPrivadas(join(pasta, 'conversas-privadas.json'));
 
   /**
    * Trata o pedido e, no fim, nunca deixa a ⌛ da mensagem para trás (ignorada, limite, erro), a não
@@ -693,6 +702,8 @@ async function laco(): Promise<void> {
     // O que de fato saiu, para o diário das conversas (a auto-revisão lê).
     const enviado: string[] = [];
     const anotar = (erro?: string) => {
+      // O caderno também aprende com o que o robô responde no grupo.
+      if (cadernoLigado && !m.privado && m.grupoId === grupoId && enviado.length) ouvir(pastaDoOuvido, { quando: new Date(), quem: 'Bald (o robô, respondendo)', texto: enviado.join(' / ') });
       const entrada = { quando: m.quando.toISOString(), onde: m.privado ? ('privado' as const) : ('grupo' as const), quem: m.remetenteNome, recebido: m.texto, enviado, ...(erro ? { erro } : {}) };
       registrarConversa(PASTA_DO_DIARIO, entrada);
       espelharNoBanco?.('conversa', JSON.stringify(entrada), m.quando);
@@ -756,7 +767,7 @@ async function laco(): Promise<void> {
         urlSite,
         // Leitura primeiro, ações depois: a ordem das ferramentas é fixa (prefixo do cache).
         perguntar: (texto, { agora, acoes, quem, ehJonas, jogador, privado, historico, contexto }) =>
-          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico, contexto }),
+          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { pix, timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico, contexto, ...(privado ? { feitos: feitosNoGrupo() } : {}) }),
         enviar: async (texto: string, op?: { cancelavel?: () => boolean }) => {
           const r = await enviar(texto, op);
           if (r !== 'cancelada') enviado.push(texto);
@@ -896,6 +907,17 @@ async function laco(): Promise<void> {
       hoje,
       desde: mens?.desde ?? hoje,
     });
+    /** Além do ✅, confirma com uma frase curta (no grupo, ou a quem encaminhou). */
+    const confirmarPagamento = async (quem: string, oque: 'mensalidade' | 'diária') => {
+      const frases = [`Caiu, ${quem}, ${oque} confirmada`, `Recebi a ${oque} de ${quem}, valeu`, `Boa ${quem}, ${oque} tá paga`, `Fechou, ${quem}, marquei tua ${oque}`];
+      const frase = frases[Math.floor(Math.random() * frases.length)];
+      try {
+        if (m.privado) await (await conexao!).enviar(m.grupoId, `Marquei a ${oque} de ${quem}`);
+        else await (await conexao!).enviar(m.grupoId, frase);
+      } catch (err) {
+        log(`confirmação do pagamento não saiu: ${(err as Error).message}`);
+      }
+    };
     const ok = () => {
       reagirEm(m.grupoId, m.id!)('✅');
       reacoes.delete(m.id!);
@@ -924,6 +946,7 @@ async function laco(): Promise<void> {
           await Mensalidades.anotarAviso(db, mens!.mes, 'novidade', now);
           ok();
           log(`mensalidade de ${decisao.pessoa.nome} paga por comprovante`);
+          await confirmarPagamento(decisao.pessoa.nome, 'mensalidade');
           return true;
         } catch (err) {
           if (!(err instanceof Mensalidades.ErroMensalidade)) throw err;
@@ -949,6 +972,7 @@ async function laco(): Promise<void> {
     };
     gravar(estado);
     log(`comprovante de ${nome}${d ? '' : ' (não sei qual diarista é)'}`);
+    if (d) await confirmarPagamento(nome, 'diária');
     return true;
   };
 
@@ -1099,9 +1123,14 @@ async function laco(): Promise<void> {
             if (wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
             else for (const p of partes) await wa.enviar(jid, p);
           };
+          const anota = () => memoria.registrarRobo(numerosDeQuemCuida[i], partes, new Date());
           // Só o aviso em segundo plano espera o limite: na fila, a espera seguraria todas as respostas.
-          if (!op?.esperar) return enviar();
+          if (!op?.esperar) {
+            await enviar();
+            return anota();
+          }
           await comEsperaDoLimite(enviar, { aoEsperar: (tipo, ms) => log(`mensalistas: recado segurado pelo limite (por ${tipo}); tenta de novo em ${Math.round(ms / 1000)} s`) });
+          anota();
         },
         cobrarDiaria: (data, pessoas) => {
           const nova = comMaisDiaristas(estado.cobranca, data, pessoas);

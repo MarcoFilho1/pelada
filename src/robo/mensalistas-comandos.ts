@@ -6,7 +6,16 @@ import { SEM_DATA } from '@/domain/mensalidade';
 import { dataDe } from '@/domain/tempo';
 
 export type Pedido =
-  | { tipo: 'mensalistas' | 'quem_falta' | 'total' | 'abrir' | 'lembrar' | 'parar' | 'voltar_lembretes' | 'tirar_devedores' | 'interessados' | 'quanto' | 'desfazer' | 'ajuda' | 'explica' | 'solta_lista' | 'segura_lista' | 'organizar' | 'divulgar' }
+  | { tipo: 'mensalistas' | 'quem_falta' | 'total' | 'lembrar' | 'parar' | 'voltar_lembretes' | 'tirar_devedores' | 'interessados' | 'quanto' | 'desfazer' | 'ajuda' | 'explica' | 'solta_lista' | 'segura_lista' | 'organizar' | 'divulgar' }
+  /** Para depois: lembrar quem falta, mandar os mensalistas ou um aviso no grupo. */
+  | { tipo: 'agendar'; oque: 'lembrar' | 'divulgar' | 'aviso'; quando: string; texto?: string }
+  | { tipo: 'agenda' | 'desagendar' }
+  /** Um aviso escrito, no grupo. */
+  | { tipo: 'aviso'; texto: string }
+  /** Parar (ou voltar) de mostrar antes de mandar no grupo. */
+  | { tipo: 'previas'; mostrar: boolean }
+  /** Abrir o mês; a frase pode já trazer o valor e a data ("por 44, até dia 10"). */
+  | { tipo: 'abrir'; valor?: string; ate?: string }
   /** A data limite da mensalidade: 'sexta', 'dia 10', 'sem data'. */
   | { tipo: 'prazo'; ate: string }
   /** `certo`: a frase fala da mensalidade; sem isso, "Caio pagou" pode ser a diária. */
@@ -14,7 +23,7 @@ export type Pedido =
   /** `presenca` (só ao tirar): na pelada da semana, joga como diarista ou sai da lista também. */
   | { tipo: 'dispensa' | 'tirar' | 'botar'; nomes: string[]; presenca?: 'joga' | 'nao_joga' }
   | { tipo: 'pausar'; nomes: string[]; ate: string }
-  | { tipo: 'trocar'; sai: string; entra: string }
+  | { tipo: 'trocar'; sai: string; entra: string; presenca?: 'joga' | 'nao_joga' }
   | { tipo: 'quer' | 'nao_quer' | 'historico' | 'recebedor'; nome: string }
   | { tipo: 'valor'; valor: string };
 
@@ -78,7 +87,7 @@ export function lerData(texto: string, now: Date): string | null {
 
 const SIM = new Set([
   'sim', 's', 'ss', 'pode', 'pode sim', 'sim pode', 'pode ser', 'ok', 'okay', 'blz', 'beleza', 'fechado', 'fechou', 'concordo', 'concordo sim', 'isso mesmo', 'confirmo', 'confirma', 'confirmado',
-  'claro', 'com certeza', 'uhum', 'aham', 'bora', 'de acordo', 'perfeito', 'positivo', 'ta bom', 'ta certo', 'certo', 'sim mensalidade', 'pode abrir', 'pode tirar', 'pode lembrar', 'sim pode tirar', '👍', '👍🏻', '👍🏼', '👍🏽', '👍🏾', '👍🏿', '✅',
+  'isso', 'isso ai', 'isso msm', 'isso mermo', 'sim isso', 'exato', 'correto', 'marca', 'pode marcar', 'manda ver', 'pode mandar', 'pode fazer', 'faz', 'vai', 'dale', 'bora sim', 'sim bora', 'sim pode', 'sim por favor', 'sim pfv', 'ss pode', 'pode abrir sim', 'pode colocar', 'pode botar', 'pode tirar sim', 'claro', 'com certeza', 'uhum', 'aham', 'bora', 'de acordo', 'perfeito', 'positivo', 'ta bom', 'ta certo', 'certo', 'sim mensalidade', 'pode abrir', 'pode tirar', 'pode lembrar', 'sim pode tirar', '👍', '👍🏻', '👍🏼', '👍🏽', '👍🏾', '👍🏿', '✅',
 ]);
 const NAO = new Set(['nao', 'n', 'nn', 'nao concordo', 'nao pode', 'nao precisa', 'deixa', 'deixa quieto', 'deixa pra la', 'cancela', 'cancelar', 'melhor nao', 'nao faz', 'nao faca', 'negativo', 'nao mensalidade', 'nao tira', '👎']);
 /** "Não por enquanto": não faz agora, e o robô pode perguntar de novo. */
@@ -131,7 +140,9 @@ const MENS = '(?:a |o |da |de |do |na )?(?:mensalidades?|m[êe]s|mensal)(?: d[eo
 const SO_MOSTRA = new Set<Pedido['tipo']>(['mensalistas', 'quem_falta', 'total', 'interessados', 'quanto', 'historico', 'ajuda', 'explica']);
 
 /** A frase → pedido, ou `null` se não é claramente sobre mensalistas. Pergunta ("o Caio pagou?") nunca muda nada. */
-export function interpretarMensalistas(texto: string): Pedido | null {
+export function interpretarMensalistas(original: string): Pedido | null {
+  // Conversa antes do pedido ("na vdd o Renan não pagou", "mano, tira o Caio dos mensalistas") não é nome.
+  const texto = original.replace(/^\s*(?:(?:na vdd|na verdade|ali[áa]s|vei|v[ée]i|mano|boy|olha|ent[ãa]o|ah|opa|ei|oi|per[aá]i?|pera a[íi]|rapaz|po|p[ôo]|mas|ent|tipo|bald(?:inho)?|e a[íi])[\s,.:;!-]+)+/iu, '');
   // Mensagens juntadas ("João confirmado" e depois "Caio pagou") não são um comando só.
   if (texto.trim().includes('\n')) return null;
   const p = lerPedido(texto);
@@ -162,7 +173,14 @@ function lerPedido(texto: string): Pedido | null {
   const prazo = /^(?:muda|mudar|troca|bota|coloca|poe|deixa)?\s*(?:a |o )?(?:data limite|data|prazo|limite|vencimento) d[ae] mensalidade (?:pra|para|pro|e|eh|ate|no|fica)\s*(?:o |a )?(.+)$/u.exec(n);
   if (prazo) return { tipo: 'prazo', ate: prazo[1] };
   if (/^(?:tira|deixa|bota|mensalidade)?\s*(?:a )?(?:mensalidade )?(?:sem data limite|sem prazo|a data limite da mensalidade)$/u.test(n)) return { tipo: 'prazo', ate: 'sem data' };
-  if (/^(?:abre|abrir|abra|comeca|comecar|inicia|iniciar) a (?:cobranca da )?mensalidade(?: (?:de|do) .+)?$/u.test(n)) return { tipo: 'abrir' };
+  if (/^(?:o que|oq|quais) (?:ta|esta|tem|voce tem|tu tem|tao) (?:agendado|marcado|programado)s?$|^(?:ver )?(?:a )?agenda$|^agendados$/u.test(n)) return { tipo: 'agenda' };
+  if (/^(?:cancela|cancelar|tira|apaga|desmarca|desagenda)(?:r)? (?:o |os |esse |esses |tudo que ta )?(?:lembretes?|avisos?|agendamentos?|agendados?|agendado)(?: agendados?)?(?: de .+)?$/u.test(n)) return { tipo: 'desagendar' };
+  if (/^(?:pode )?(?:manda|mandar|envia|enviar) (?:direto|sem (?:me )?perguntar)(?: no grupo)?$|^nao precisa (?:mais )?(?:me )?perguntar(?: antes)?(?: de mandar)?(?: no grupo)?$/u.test(n)) return { tipo: 'previas', mostrar: false };
+  if (/^(?:me )?(?:pergunta|pergunte|mostra|mostre)(?: sempre)? antes de (?:mandar|enviar)(?: no grupo)?$/u.test(n)) return { tipo: 'previas', mostrar: true };
+  const lembra = /^(?:me )?(?:lembra|lembre|lembrar|cobra|cobre|cobrar|avisa|avise) (?:o pessoal|a galera|o povo|todo mundo|eles|geral|quem (?:ainda )?(?:falta|deve|nao pagou)|a turma)(?: (?:d[ae] )?(?:mensalidade|mes|pagar|de pagar))? ((?:amanha|hoje|segunda|terca|quarta|quinta|sexta|sabado|domingo|dia \d|as \d|daqui|na |no |depois de amanha).*)$/u.exec(n);
+  if (lembra) return { tipo: 'agendar', oque: 'lembrar', quando: lembra[1] };
+  const abre = /^(?:pode abrir|abre|abrir|abra|comeca|comecar|inicia|iniciar) a (?:cobranca da )?mensalidade(?: (?:de|do) \p{L}+)?(?:,? (?:por|a|com|valor(?: de)?) (?:r\$ ?)?(\d{1,4}(?:[.,]\d{1,2})?)(?: reais| conto)?)?(?:,? (?:e )?(sem (?:data|prazo|limite)(?: limite)?|(?:ate|pra|para) .+))?$/u.exec(n);
+  if (abre) return { tipo: 'abrir', ...(abre[1] ? { valor: abre[1] } : {}), ...(abre[2] ? { ate: abre[2] } : {}) };
   if (/^(?:lembra|lembre|lembrar|cobra|cobre|cobrar) (?:quem (?:ainda )?(?:falta|nao pagou|deve)|os que faltam)(?: (?:pagar )?(?:a |o )?(?:mensalidade|mes))?(?: no grupo)?$/u.test(n)) return { tipo: 'lembrar' };
   if (/^(?:para|pare|parar) (?:de )?(?:cobrar|lembrar|com os lembretes|os lembretes) ?(?:a |da )?mensalidade$/u.test(n)) return { tipo: 'parar' };
   if (/^(?:volta|volte|voltar) a (?:cobrar|lembrar) a mensalidade$/u.test(n)) return { tipo: 'voltar_lembretes' };
@@ -266,6 +284,30 @@ export function querOsComandos(texto: string): boolean {
   if (texto.includes('?')) return false;
   const ps = normalizarNome(texto).replace(/[^\p{L}\s]/gu, ' ').split(/\s+/).filter((p) => p && !/^(?:k{2,}|(?:ha|rs){2,})$/u.test(p));
   return ps.some((p) => QUER.has(p)) && ps.every((p) => QUER.has(p) || ENFEITE.has(p));
+}
+
+/** "acrescenta que…", "fala também que…": mais uma frase no que vai ao grupo. */
+export function lerAcrescimo(texto: string): string | null {
+  const m = /^\s*(?:e\s+)?(?:(?:acrescenta|adiciona|completa|p[õo]e|bota|coloca)(?:\s+(?:tamb[ée]m|tbm|a[íi]|junto|mais))?|(?:fala|diz|avisa|pede)\s+(?:tamb[ée]m|tbm))(?:\s+que)?\s*[:,]?\s+([\s\S]{4,300})$/iu.exec(texto);
+  if (!m) return null;
+  const t = m[1].trim().replace(/[.]$/u, '');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+/** "mostra como vai ficar", "manda o texto". */
+export const querVer = (texto: string): boolean => /(?:^| )(?:mostra|como (?:vai ficar|fica|vai sair)|ver (?:o texto|antes|como)|qual (?:o )?texto|manda o texto)(?: |$)/u.test(normalizarNome(texto).replace(/[?!.]+$/u, ''));
+
+/** "não quero mexer agora", "depois vejo isso", "outra hora". */
+export function agoraNao(texto: string): boolean {
+  const t = normalizarNome(texto);
+  return t.split(/\s+/).length <= 8 && !/\d/u.test(t) && /(?:^| )(?:nao quero|agora nao|depois (?:eu |a gente )?(?:vejo|ve|vemos|falo|falamos)|outra hora|mais tarde|deixa (?:pra la|quieto|pra depois)|amanha (?:eu )?vejo)(?: |$|[.!])/u.test(t);
+}
+
+/** Um valor dito solto ("é 44 msm", "bota 50", "n, deixa 44"); `null`: não é só um valor. */
+export function valorSolto(texto: string): string | null {
+  const t = normalizarNome(texto).replace(/[.!]+$/u, '').replace(/,(?!\d)/gu, ' ').replace(/\s+/gu, ' ').trim();
+  const m = /^(?:(?:n|nao|e|eh|sao|fica|deixa|vai ser|bota|coloca|poe|custa|pode ser|uns|por|no|de|entao|melhor|mantem) )*(?:r\$ ?)?(\d{1,4}(?:[.,]\d{1,2})?)(?: (?:reais|real|conto|contos|pila|por mes|cada|mesmo|msm|mermo|entao|ta|ok|pra cada))*$/u.exec(t);
+  return m ? m[1] : null;
 }
 
 /** A data limite que a pessoa disse: 'sexta', 'até dia 10', 'sem data'. `null`: não entendi. */

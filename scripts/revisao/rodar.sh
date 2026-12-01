@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Revisão noturna do robô (seg/ter/qua 23:00, pelo launchd com.pelada.revisao): o Claude Code lê as
+# Revisão noturna do robô (seg/ter/qua 22:00, pelo launchd com.pelada.revisao): o Claude Code lê as
 # conversas e o log do dia, corrige com testes num clone só dele e abre no máximo um PR. Sempre termina
 # com ~/Library/Logs/PeladaRobo/revisao/resultado.json, que o robô lê e manda ao dono.
 # Uso: scripts/revisao/rodar.sh
@@ -53,8 +53,25 @@ if (( NO_CELULAR )); then
   # O registro do robô do celular vai para um arquivo à parte; o ZapGate dele não está neste Mac.
   export ROBO_LOG="$LOGS/robo-celular.log"
   export GATE_DB="(não disponível: o ZapGate roda no celular)"
-  ponte baixar "$HOJE" "$CONVERSAS" "$ROBO_LOG" || falhou "não consegui trazer do banco as conversas do robô"
-  PROMPT_TEXTO="Valores de hoje: HOJE=$HOJE; CONVERSAS=$CONVERSAS; ROBO_LOG=$ROBO_LOG; GATE_DB=$GATE_DB; REVISAO_DIR=$REVISAO_DIR
+  # Começa às 22h: o que veio depois da revisão anterior (o fim da noite e os dias sem revisão) entra nesta.
+  # O banco guarda 7 dias; sem revisão anterior, desde ontem.
+  DIAS=()
+  ULTIMA="$(cat "$REVISAO_DIR/ultima.txt" 2>/dev/null)"
+  PRIMEIRO="${ULTIMA%% *}"
+  [[ "$PRIMEIRO" == <2000-2999>-<1-12>-<1-31> ]] || { PRIMEIRO="$(TZ=America/Recife date -v-1d +%F)"; ULTIMA="$PRIMEIRO 22:00"; }
+  for i in 6 5 4 3 2 1 0; do
+    D="$(TZ=America/Recife date -v-${i}d +%F)"
+    [[ "$D" < "$PRIMEIRO" ]] || DIAS+=("$D")
+  done
+  (( ${#DIAS} )) || DIAS=("$HOJE")
+  : > "$ROBO_LOG.novo"; CONVERSAS=""
+  for D in "${DIAS[@]}"; do
+    ponte baixar "$D" "$LOGS/conversas/$D.jsonl" "$ROBO_LOG.dia" || falhou "não consegui trazer do banco as conversas do robô"
+    cat "$ROBO_LOG.dia" >> "$ROBO_LOG.novo"; CONVERSAS="$CONVERSAS $LOGS/conversas/$D.jsonl"
+  done
+  mv -f "$ROBO_LOG.novo" "$ROBO_LOG"; rm -f "$ROBO_LOG.dia"
+  AGORA="$(TZ=America/Recife date '+%F %R')"
+  PROMPT_TEXTO="Valores de hoje: HOJE=$HOJE; DESDE=$ULTIMA (horário de Recife; o que veio antes já foi revisto); CONVERSAS=$CONVERSAS; ROBO_LOG=$ROBO_LOG; GATE_DB=$GATE_DB; REVISAO_DIR=$REVISAO_DIR
 
 $(cat "$PROMPT")"
 fi
@@ -94,5 +111,6 @@ if [[ ! -s "$REVISAO_DIR/saida.json" ]]; then
   falhou "o Claude Code terminou sem escrever o resultado (código $CODIGO)"
 fi
 entregar "$REVISAO_DIR/saida.json"
+[[ -n "${AGORA:-}" ]] && grep -qv '"status":"falhou"' "$REVISAO_DIR/resultado.json" && echo "$AGORA" > "$REVISAO_DIR/ultima.txt"
 echo "$(date '+%F %R') revisão terminou: $(cat "$REVISAO_DIR/resultado.json")"
 rmdir "$REVISAO_DIR/rodando" 2>/dev/null

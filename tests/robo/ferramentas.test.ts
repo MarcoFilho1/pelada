@@ -26,15 +26,15 @@ beforeEach(async () => {
 });
 
 describe('ferramentasDeLeitura', () => {
-  it('expõe as seis ferramentas com schema', () => {
+  it('expõe as ferramentas com schema', () => {
     const fs = ferramentas();
-    expect(fs.map((f) => f.nome)).toEqual(['lista_da_semana', 'mensalistas_do_mes', 'ranking_detalhado', 'artilharia_detalhada', 'partidas_da_noite', 'times_da_noite']);
+    expect(fs.map((f) => f.nome)).toEqual(['lista_da_semana', 'mensalistas_do_mes', 'ficha_do_jogador', 'situacao_de_pagamento', 'partidas_de_uma_data', 'ranking_detalhado', 'artilharia_detalhada', 'partidas_da_noite', 'times_da_noite']);
     for (const f of fs) expect(f.parametros).toMatchObject({ type: 'object' });
   });
 
   it('só lêem: nenhuma tabela muda, nem a pelada da semana é criada', async () => {
     const antes = await contagens();
-    for (const f of ferramentas()) await f.executar({});
+    for (const f of ferramentas()) await f.executar(f.nome === 'partidas_de_uma_data' ? { data: '2026-11-04' } : {});
     await achar('ranking_detalhado').executar({ periodo: 'geral' });
     expect(await contagens()).toBe(antes);
   });
@@ -47,6 +47,14 @@ describe('ferramentasDeLeitura', () => {
 
   it('mensalistas do mês', async () => {
     expect(await achar('mensalistas_do_mes').executar({})).toMatchObject({ mes: '2026-11', mensalistas: ['Ana', 'Beto'] });
+  });
+
+  it('ficha, situação de pagamento e partidas de uma data', async () => {
+    expect(await achar('ficha_do_jogador').executar({ nome: 'Ana', periodo: '' })).toMatchObject({ aviso: expect.stringContaining('Ana') });
+    expect(await achar('situacao_de_pagamento').executar({ nome: 'Ana' })).toMatchObject({ aberta: false, mensalista: true, pessoa: 'Ana' });
+    expect(await achar('situacao_de_pagamento').executar({ nome: 'Ninguém' })).toMatchObject({ mensalista: false });
+    expect(await achar('partidas_de_uma_data').executar({ data: '2020-01-01' })).toMatchObject({ aviso: expect.any(String) });
+    await expect(achar('partidas_de_uma_data').executar({ data: 'ontem' })).rejects.toThrow('AAAA-MM-DD');
   });
 
   it('ranking e artilharia sem partidas ficam vazios; período inválido não quebra', async () => {

@@ -4,12 +4,14 @@ import { jogadores, peladas, presencas } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { APRESENTACAO, partesDasNovidades, Mensalistas, type Gestor } from '@/robo/mensalistas';
 import { SEM_DATA } from '@/domain/mensalidade';
-import { COMO_FUNCIONA, interpretarMensalistas, lerPrazo, lerRespostaDaLista, querOsComandos, UM_EXEMPLO } from '@/robo/mensalistas-comandos';
+import { COMO_FUNCIONA, interpretarMensalistas, lerPrazo, lerRespostaDaLista, querOsComandos, UM_EXEMPLO, valorSolto } from '@/robo/mensalistas-comandos';
 import { rotinaDosMensalistas } from '@/robo/mensalistas-rotina';
 import * as M from '@/server/mensalidades';
 import { definirMensalistas } from '@/server/mensalistas';
 import { obterPeladaDaSemana } from '@/server/pelada';
 import { confirmar, fotoDaPresenca } from '@/server/presencas';
+import { gravarRecado } from '@/server/ponte-do-robo';
+import { agendar, lerAgendados } from '@/robo/agendados';
 import { createTestDb } from '../helpers/db';
 
 const em = (s: string) => new Date(`${s}-03:00`);
@@ -57,8 +59,12 @@ const sit = async (nome: string) => (await M.lerMes(db, MES))?.itens.find((i) =>
 const membros = async () => (await M.nomesDosMensalistas(db, MES)).map((x) => x.nome);
 const para = (i: number) => privado.filter((p) => p.i === i).map((p) => p.partes.join(' | '));
 
+/** Já aprendeu que pode mandar no grupo sem perguntar (as prévias têm testes próprios). */
+const semPrevia = () => gravarRecado(db, 'previas-do-grupo', JSON.stringify(Object.fromEntries(['abrir', 'lembrar', 'divulgar', 'aviso'].map((t) => [t, { seguidas: 3 }]))), SEG);
+
 beforeEach(async () => {
   db = await createTestDb();
+  await semPrevia();
   ids = {};
   for (const nome of ['Ana', 'Bia', 'Caio', 'Davi', 'Zeca']) ids[nome] = (await db.insert(jogadores).values({ nome }).returning())[0].id;
   await definirMensalistas(db, '2026-11', [ids.Ana, ids.Bia, ids.Caio]);
@@ -77,7 +83,7 @@ const abrir = async (now = SEG) => {
 
 describe('comandos', () => {
   it('sem valor ou sem abrir, explica o que falta', async () => {
-    expect((await diz('abre a mensalidade de dezembro'))!.join()).toContain('a mensalidade custa 44');
+    expect((await diz('abre a mensalidade de dezembro'))!.join()).toContain('quanto é a mensalidade');
     const valor = await diz('a mensalidade custa 44');
     expect(valor![0]).toBe('Anotei, R$ 44 por mês');
     expect(valor![1]).toContain('Vou abrir a mensalidade de dezembro');
@@ -102,11 +108,11 @@ describe('comandos', () => {
   });
   it('pagou marca na hora; nome errado não marca ninguém', async () => {
     await abrir();
-    expect(await diz('Ana e Fulano pagaram a mensalidade')).toEqual(['🤔 Não achei "Fulano". Essa pessoa não é mensalista neste mês']);
+    expect((await diz('Ana e Fulano pagaram a mensalidade'))![0]).toBe('Não achei Fulano nos mensalistas desse mês');
     expect(await sit('Ana')).toBe('aberta');
-    expect(await diz('Ana pagou')).toEqual(['✅ Ana pagou a mensalidade de dezembro', 'Faltam Bia e Caio']);
-    expect(await diz('Ana pagou a mensalidade')).toEqual(['👍 Ana já estava com a mensalidade paga']);
-    expect(await diz('mensalistas')).toEqual(['Da mensalidade de dezembro já pagou 1: Ana', 'Faltam Bia e Caio', 'Entrou R$ 44 de R$ 132']);
+    expect((await diz('Ana pagou'))!.slice(0, 2)).toEqual(['✅ Ana pagou a mensalidade de dezembro', 'Faltam Bia e Caio']);
+    expect((await diz('Ana pagou a mensalidade'))![0]).toBe('👍 Ana já estava com a mensalidade paga');
+    expect((await diz('mensalistas'))!.slice(0, 3)).toEqual(['Da mensalidade de dezembro já pagou 1: Ana', 'Faltam Bia e Caio', 'Entrou R$ 44 de R$ 132']);
   });
   it('"pagou" de um diarista vai para a diária', async () => {
     await abrir();
@@ -152,7 +158,7 @@ describe('comandos', () => {
   });
   it('pausa não lembra até o dia; parar e lembrar', async () => {
     await abrir();
-    expect(await diz('não cobra o Caio até sexta')).toEqual(['👍 Não cobro Caio até 04/12']);
+    expect(await diz('não cobra o Caio até sexta')).toContain('👍 Não cobro Caio até 04/12');
     await diz('lembra quem falta');
     await diz('sim');
     expect(grupo.at(-1)).toMatch(/faltam Ana e Bia/);
@@ -414,7 +420,7 @@ describe('rotina do mês', () => {
     await passa(em('2026-12-01T10:00:00'));
     expect(privado).toHaveLength(antes + 1);
     expect(privado.at(-1)).toMatchObject({ i: 1, partes: ['E a lista de quarta, solto agora ou continuo segurando?'] });
-    expect(await diz('pode soltar agora', PEPE, em('2026-12-01T10:05:00'))).toHaveLength(1);
+    expect((await diz('pode soltar agora', PEPE, em('2026-12-01T10:05:00')))![0]).toMatch(/lista/);
     expect(await m.listaLiberada(em('2026-12-01T10:06:00'))).toBe(true);
     expect(await diz('segura a lista', MARCO, em('2026-12-01T10:07:00'))).toHaveLength(2);
     expect(await m.listaLiberada(em('2026-12-01T10:08:00'))).toBe(false);
@@ -445,8 +451,8 @@ describe('rotina do mês', () => {
   });
   it('a conversa de 30/11: organizar leva até abrir, com os nomes e o Pix no grupo', async () => {
     const lista = await diz('Vamos comecar a organizar os mensalistas de desembro e quero usar a lista de mensalista atual vomo base', PEPE);
-    expect(lista!.join('\n')).toMatch(/Ana, Bia e Caio[\s\S]*Só falta o valor/);
-    const valor = await diz('A mensalidade custa 44', PEPE);
+    expect(lista!.join('\n')).toMatch(/Ana, Bia e Caio[\s\S]*quanto é a mensalidade/);
+    const valor = await diz('44', PEPE);
     expect(valor![0]).toBe('Anotei, R$ 44 por mês');
     expect(valor!.join(' ')).toContain('com o Pix. São 3');
     expect(grupo).toEqual([]);
@@ -455,8 +461,7 @@ describe('rotina do mês', () => {
     expect((await diz('até sexta', PEPE))!.join()).toMatch(/até dia 04\/12[\s\S]*Abri[\s\S]*corre junto/);
     expect(grupo[0]).toMatch(/Ana, Bia e Caio[\s\S]*Pix chave@pix/);
     const de = await diz('Mande a lista atual no grupo e peca pra galera ir confirmando e pagando', PEPE);
-    expect(de![0]).toContain('presença de quarta é outra');
-    await diz('sim', PEPE);
+    expect(de![0]).toBe('Mandei lá no grupo');
     expect(grupo.at(-1)).toMatch(/Os mensalistas de dezembro são Ana, Bia e Caio[\s\S]*R\$ 44 no Pix chave@pix/);
     expect(interpretarMensalistas('como organizar os mensalistas?')).toBeNull();
     expect(interpretarMensalistas('manda a lista no grupo')).toBeNull();
@@ -474,6 +479,184 @@ describe('rotina do mês', () => {
     await rotina(SEG);
     m.falouOutraCoisa();
     expect(await diz('Me mande os comandos', PEPE)).toEqual(COMO_FUNCIONA);
+  });
+  it('configurar nunca para no meio: abrir sem valor pergunta, e segue até o grupo', async () => {
+    expect((await diz('abre a mensalidade', PEPE))!.join()).toContain('quanto é a mensalidade');
+    expect((await diz('44 reais', PEPE))!.join()).toMatch(/Anotei, R\$ 44[\s\S]*Vou abrir/);
+    expect((await diz('pode', PEPE))!.join()).toContain('até quando');
+    expect((await diz('sem data', PEPE))!.join()).toContain('Abri');
+    expect(grupo).toHaveLength(1);
+  });
+  it('mexer em quem é mensalista, com o mês fechado, já oferece abrir', async () => {
+    await M.definirValor(db, 4400, SEG);
+    await diz('tira o Caio dos mensalistas', PEPE);
+    const r = await diz('sim', PEPE);
+    expect(r!.at(-1)).toContain('posso abrir a cobrança');
+    expect((await diz('bota o Davi de mensalista', PEPE))!.at(-1)).not.toContain('abrir');
+    expect((await diz('sim', PEPE))!.at(-1)).toContain('posso abrir a cobrança');
+    expect((await diz('pode', PEPE))!.join()).toContain('até quando');
+    await diz('dia 10', PEPE);
+    expect(await membros()).toEqual(['Ana', 'Bia', 'Davi']);
+    expect(grupo.at(-1)).toContain('dia 10/12');
+  });
+  it('quem recebe o Pix sem o valor: pergunta o valor e guarda os dois; e "quem falta" com o mês fechado oferece abrir', async () => {
+    expect((await diz('quem falta pagar o mês', PEPE))!.at(-1)).toContain('Quanto é a mensalidade');
+    expect(await diz('e aí tudo bem?', PEPE)).toBeNull();
+    expect((await diz('não', PEPE))![0]).toContain('quando quiser');
+    await m.executar({ tipo: 'recebedor', nome: 'FULANO DE TAL' }, PEPE, SEG);
+    expect((await diz('é 44', PEPE))!.join()).toContain('Vou abrir');
+    expect((await M.lerConfig(db))?.recebedor).toBeTruthy();
+    expect((await diz('quem falta pagar o mês', PEPE))!.join()).toContain('Posso abrir?');
+    expect((await diz('sim', PEPE))!.join()).toContain('até quando');
+  });
+  it('dois pedidos na mesma mensagem: um "sim" só, e nenhum se perde', async () => {
+    await M.definirValor(db, 4400, SEG);
+    await m.executar({ tipo: 'tirar', nomes: ['Caio'], presenca: 'joga' }, PEPE, SEG);
+    const r2 = await m.executar({ tipo: 'botar', nomes: ['Davi'] }, PEPE, SEG);
+    expect(r2[0]).toMatch(/tirar Caio[\s\S]*E também[\s\S]*colocar Davi/);
+    const feito = await diz('isso', PEPE);
+    expect(feito!.join()).toMatch(/Caio saiu[\s\S]*Davi entrou/);
+    expect(await membros()).toEqual(['Ana', 'Bia', 'Davi']);
+    // Em outra mensagem, a pergunta nova é outra.
+    await m.executar({ tipo: 'botar', nomes: ['Zeca'] }, PEPE, em('2026-11-30T12:30:00'));
+    expect((await m.textoDaPergunta(1, em('2026-11-30T12:30:00')))!).not.toContain('E também');
+  });
+  it('troca com quem sai jogando como diarista; mudar o valor na confirmação; "sim" para quem pediu valor', async () => {
+    await diz('abre a mensalidade', PEPE);
+    expect((await diz('sim', PEPE))![0]).toContain('Só falta o valor');
+    await diz('bota 50', PEPE);
+    const r2 = await diz('n, deixa 44', PEPE);
+    expect(r2!.join()).toMatch(/R\$ 44 por mês[\s\S]*por R\$ 44/);
+    await diz('não', PEPE);
+    await m.executar({ tipo: 'trocar', sai: 'Caio', entra: 'Davi', presenca: 'joga' }, PEPE, SEG);
+    expect((await diz('sim', PEPE))!.join()).toMatch(/entrou Davi[\s\S]*lista de quarta ainda não abriu/);
+    for (const [t, v] of [['44', '44'], ['é 44 msm', '44'], ['44 conto', '44'], ['deixa 44,50', '44,50'], ['o Caio pagou 44', null], ['dia 10', null], ['sim', null]] as const) expect(valorSolto(t)).toBe(v);
+  });
+  it('tudo numa mensagem: troca, valor e data saem num "sim" só, com a lista certa no grupo', async () => {
+    await m.executar({ tipo: 'trocar', sai: 'Caio', entra: 'Davi' }, PEPE, SEG);
+    await m.executar({ tipo: 'valor', valor: '44' }, PEPE, SEG);
+    const r2 = await m.executar({ tipo: 'prazo', ate: 'sexta' }, PEPE, SEG);
+    expect(r2.join()).toMatch(/Juntando tudo[\s\S]*tirar Caio e colocar Davi[\s\S]*R\$ 44, até dia 04\/12/);
+    expect((await diz('sim', PEPE))!.join()).toMatch(/entrou Davi[\s\S]*Abri/);
+    expect(grupo.join()).toMatch(/Ana, Bia e Davi[\s\S]*dia 04\/12/);
+    expect(grupo.join()).not.toContain('Caio');
+  });
+  it('abrir com valor e data na própria frase', async () => {
+    expect((await diz('abre a mensalidade de dezembro por 44 sem data', PEPE))!.join()).toContain('R$ 44');
+    expect((await diz('pode', PEPE))!.join()).toContain('Abri');
+    expect(grupo.join()).toContain('Não tem data limite');
+    expect(interpretarMensalistas('abre a mensalidade até dia 10')).toEqual({ tipo: 'abrir', ate: 'ate dia 10' });
+  });
+  it('"não quero mexer agora" larga o assunto; conversa antes do pedido não vira nome', async () => {
+    await diz('abre a mensalidade', PEPE);
+    expect((await diz('nao quero mexer agora', PEPE))![0]).toBe('Beleza, sem pressa');
+    expect(await m.retomar(1, SEG)).toBeNull();
+    await abrir();
+    await diz('Caio pagou a mensalidade');
+    expect((await diz('na vdd o Caio não pagou a mensalidade'))![0]).toContain('tirar o pagamento de Caio');
+    expect(interpretarMensalistas('mano, tira o Caio dos mensalistas')).toEqual({ tipo: 'tirar', nomes: ['Caio'] });
+    expect(m.perguntouAgora(0, SEG)).toBe(true);
+    expect(m.perguntouAgora(0, em('2026-11-30T12:01:00'))).toBe(false);
+  });
+  it('o pedido pela metade se completa com a resposta, sem repetir a frase inteira', async () => {
+    await abrir();
+    await diz('Fulano pagou a mensalidade');
+    expect((await diz('é o Caio'))!.join()).toContain('Caio pagou a mensalidade');
+    expect(await sit('Caio')).toBe('paga');
+    expect((await diz('não cobra a Bia até o dia tal'))?.join() ?? '').toBeDefined();
+    await m.executar({ tipo: 'pausar', nomes: ['Bia'], ate: 'logo' }, MARCO, SEG);
+    expect((await diz('sexta'))![0]).toContain('Não cobro Bia até 04/12');
+  });
+  it('nenhuma resposta sobre o mês termina no vazio', async () => {
+    await abrir();
+    const so = async (t: string, now = em('2026-11-30T14:00:00')) => (await diz(t, MARCO, now))!.at(-1)!;
+    expect(await so('mensalistas')).toBe('Quer que eu lembre no grupo?');
+    expect(await so('sim')).toBe('Quando cair algum comprovante eu te aviso');
+    expect(await so('Ana pagou a mensalidade')).toContain('já lembrei no grupo');
+    for (const n of ['Bia', 'Caio']) await diz(`${n} pagou a mensalidade`);
+    await diz('o Zeca quer ser mensalista');
+    expect(await so('quanto entrou este mês')).toBe('Tem vaga e Zeca quer entrar. Coloco nos mensalistas?');
+    await so('sim');
+    expect(await membros()).toContain('Zeca');
+  });
+  it('outro assunto não faz a pergunta sumir: ela volta uma vez', async () => {
+    await M.definirValor(db, 4400, SEG);
+    await diz('abre a mensalidade', PEPE);
+    m.respondeu(1, m.quantasPerguntas(1));
+    expect(await m.retomar(1, SEG)).toBe('E a mensalidade de dezembro, posso abrir?');
+    expect(await m.retomar(1, SEG)).toBeNull();
+    m.retomou(1);
+    expect((await diz('pode', PEPE))!.join()).toContain('até quando');
+  });
+  it('antes de ir ao grupo o dono vê o resumo; mostra, acrescenta, e aprende depois de 3 "certo"', async () => {
+    await abrir();
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    const h = (min: number) => new Date(SEG.getTime() + min * 60_000);
+    const pede = async (min: number) => diz('manda os mensalistas no grupo e cobra o pessoal', PEPE, h(min));
+    const n = grupo.length;
+    const r1 = await pede(1);
+    expect(r1).toHaveLength(1);
+    expect(r1![0]).toMatch(/^Envio no grupo avisando quem são os mensalistas[\s\S]*R\$ 44 até quarta, 02\/12, com a chave Pix e pedindo o comprovante, certo\?$/);
+    expect((await diz('mostra como vai ficar', PEPE, h(2)))!.join()).toMatch(/Ana, Bia e Caio[\s\S]*chave@pix[\s\S]*Envio assim\?$/);
+    expect((await diz('acrescenta que é pra mandar até meio dia', PEPE, h(3)))!.join()).toContain('meio dia');
+    expect(grupo).toHaveLength(n);
+    expect((await diz('certo', PEPE, h(4)))![0]).toBe('Mandei lá no grupo');
+    expect(grupo.at(-1)).toContain('meio dia');
+    await pede(10);
+    await diz('sim', PEPE, h(11));
+    await pede(20);
+    expect((await diz('sim', PEPE, h(21)))!.join()).toContain('Já peguei o jeito');
+    const direto = await pede(30);
+    expect(direto![0]).toBe('Mandei lá no grupo');
+    await diz('me pergunta antes de mandar no grupo', PEPE, h(31));
+    expect((await pede(40))![0]).toContain('certo?');
+    expect((await diz('não', PEPE, h(41)))!.join()).toContain('O que eu mudo?');
+  });
+  it('quem pede não é o dono: a prévia vai para ele, e só depois sai no grupo', async () => {
+    await abrir();
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    const n = grupo.length;
+    const r = await diz('lembra quem falta', MARCO);
+    expect(r!.at(-1)).toMatch(/Confirma|certo|Posso|Pode/);
+    expect((await diz('sim', MARCO))![0]).toContain('dar o ok');
+    expect(grupo).toHaveLength(n);
+    expect(para(1).at(-1)).toMatch(/Marco pediu[\s\S]*certo\?/);
+    expect((await diz('pode', PEPE))![0]).toContain('Lembrei no grupo');
+    expect(grupo.length).toBe(n + 1);
+  });
+  it('agenda: lembra amanhã, na hora certa, uma vez; ver e cancelar; fora de hora e atrasado', async () => {
+    await abrir();
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    const n = grupo.length;
+    expect((await diz('lembra o pessoal amanha', PEPE))![0]).toMatch(/^Amanhã às 10h eu lembro no grupo quem ainda não tiver pago[\s\S]*certo\?$/);
+    expect((await diz('sim', PEPE))![0]).toBe('Marquei pra amanhã às 10h');
+    expect((await diz('o que tem agendado', PEPE))![0]).toContain('amanhã às 10h');
+    await m.fazerAgendados(em('2026-12-01T09:59:00'));
+    expect(grupo).toHaveLength(n);
+    grupoFora = true;
+    await m.fazerAgendados(em('2026-12-01T10:00:00'));
+    expect(await lerAgendados(db)).toHaveLength(1);
+    grupoFora = false;
+    await m.fazerAgendados(em('2026-12-01T10:06:00'));
+    await m.fazerAgendados(em('2026-12-01T10:12:00'));
+    expect(grupo.slice(n).filter((x) => x.includes('chave@pix'))).toHaveLength(1);
+    expect(para(1).at(-1)).toBe('Mandei no grupo o que tu tinha marcado');
+    expect((await diz('lembra a galera amanhã às 23h', PEPE))![0]).toContain('só entre 9h e 21h');
+    expect((await diz('às 18', PEPE))![0]).toContain('às 18h');
+    await diz('sim', PEPE);
+    expect((await diz('cancela o lembrete', PEPE))![0]).toContain('Cancelei');
+    await agendar(db, { em: em('2026-12-01T10:00:00').toISOString(), oque: 'aviso', partes: ['oi'], quem: 1 }, SEG);
+    await m.fazerAgendados(em('2026-12-01T19:00:00'));
+    expect(grupo.at(-1)).not.toContain('oi');
+    expect(para(1).at(-1)).toContain('fora do ar');
+    expect(await lerAgendados(db)).toEqual([]);
+  });
+  it('aviso escrito: quem manda na pelada vê antes', async () => {
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    const r = await m.executar({ tipo: 'aviso', texto: 'Quarta começa 20h' }, PEPE, SEG);
+    expect(r).toEqual(['Envio no grupo: "Quarta começa 20h", certo?']);
+    await diz('sim', PEPE);
+    expect(grupo.at(-1)).toBe('Quarta começa 20h');
   });
   it('a data limite se combina com o dono antes de abrir: data, sem data, e muda depois', async () => {
     await M.definirValor(db, 4400, SEG);

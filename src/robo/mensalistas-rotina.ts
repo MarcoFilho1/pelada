@@ -32,6 +32,7 @@ async function daLista(now: Date, c: ContextoDaRotina): Promise<void> {
 
 export async function rotinaDosMensalistas(now: Date, c: ContextoDaRotina): Promise<void> {
   if (!emSilencio(now) && horaDe(now) >= 9 && horaDe(now) < 21) {
+    await c.m.fazerAgendados(now);
     await c.m.apresentar(now);
     await c.m.contarNovidades(c.novidades ?? null, now);
   }
