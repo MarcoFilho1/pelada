@@ -1,5 +1,6 @@
 // O robô pelo ZapGate: tradução dos eventos (sem rede) e, se houver o binário do ZapGate, um
 // teste de ponta a ponta com o motor no WhatsApp FALSO (nada chega ao WhatsApp, nenhum contato).
+import { Ditas } from '@/robo/citacao';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as netServer, type AddressInfo } from 'node:net';
@@ -45,6 +46,15 @@ describe('lerEventoDoZapGate', () => {
     expect(pdf).toMatchObject({ texto: 'pix', midia: { tipo: 'documento' } });
     expect(lerEventoDoZapGate({ ...base, text: undefined, media: { media_id: 'MID3', kind: 'audio' } }, [ROBO, ROBO_LID], AGORA)).toBeNull();
     expect(lerEventoDoZapGate(base, [ROBO, ROBO_LID], AGORA)?.midia).toBeUndefined();
+  });
+
+  it('a mensagem do robô que a pessoa citou vem junto, se ele ainda lembra', () => {
+    const ditas = new Ditas();
+    ditas.guardar(['B1', 'B2'], ['Fechou', 'Quer a lista?']);
+    const cita = { ...base, reply_to: 'B2', reply_to_sender: ROBO_LID, replies_to_me: true };
+    expect(lerEventoDoZapGate(cita, [ROBO], AGORA, ditas)!.citou).toBe('Quer a lista?');
+    expect(lerEventoDoZapGate({ ...cita, reply_to: 'X' }, [ROBO], AGORA, ditas)!.citou).toBeUndefined();
+    expect(lerEventoDoZapGate({ ...cita, replies_to_me: false }, [ROBO], AGORA, ditas)!.citou).toBeUndefined();
   });
 
   it('tira a marcação do robô (por LID) e troca a de outra pessoa por @alguém', () => {

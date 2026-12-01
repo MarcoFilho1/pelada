@@ -949,7 +949,7 @@ describe('responder: marcação ignorada (log) e aviso do limite', () => {
     await responder(msg('legal', { mencionaORobo: false, respondeAoRobo: true }), c);
     expect(linhas(c).some((l) => l.startsWith('marcação ignorada (silêncio 23–08)'))).toBe(true);
     expect(linhas(c).some((l) => l.startsWith('marcação ignorada (outro grupo)'))).toBe(true);
-    expect(linhas(c).some((l) => l.startsWith('marcação ignorada (resposta ao robô sem comando reconhecido)'))).toBe(true);
+    expect(linhas(c).some((l) => l.startsWith('marcação ignorada (resposta ao robô que não pede resposta)'))).toBe(true);
     expect(c.enviar).not.toHaveBeenCalled();
   });
 
@@ -963,10 +963,33 @@ describe('responder: marcação ignorada (log) e aviso do limite', () => {
     },
   );
 
-  it.each(['legal', 'kkkk', 'me tira do sério esse robô', 'me confirma que o Caio vai?', 'eu não pedi pra me tirar', 'não me confirma'])('resposta ao robô que é só conversa ("%s") segue ignorada', async (texto) => {
+  it.each(['legal', 'kkkk', 'me tira do sério esse robô', 'eu não pedi pra me tirar', 'não me confirma'])('resposta ao robô que é só conversa ("%s") segue ignorada', async (texto) => {
     const c = ctx();
     expect(await responder(msg(texto, { mencionaORobo: false, respondeAoRobo: true }), c)).toBeNull();
     expect(c.perguntar).not.toHaveBeenCalled();
+    expect(c.enviar).not.toHaveBeenCalled();
+  });
+
+  const citando = (texto: string, citou?: string, over: Partial<MensagemRecebida> = {}) => msg(texto, { mencionaORobo: false, respondeAoRobo: true, ...(citou ? { citou } : {}), ...over });
+
+  it('cita uma fala do robô e comenta: responde, e a IA sabe o que foi citado', async () => {
+    const c = ctx();
+    await responder(citando('tu errou feio essa', 'Messi é melhor que o Jonas'), c);
+    expect(c.perguntar).toHaveBeenCalledWith('tu errou feio essa', expect.objectContaining({ citou: 'Messi é melhor que o Jonas' }));
+    expect(c.enviar).toHaveBeenCalledTimes(1);
+  });
+
+  it('"sim" a "vcs vão quarta?" é a presença, mesmo com times esperando voto', async () => {
+    const c = ctx({ proposta: { atual: proposta({ criadaEm: t('2026-11-10T15:30:00') }) } });
+    await responder(citando('sim', 'Bia e Davi, vcs vão quarta?\n\nPelada 11/11\n1. Ana', { remetenteTelefone: ADMIN }), c);
+    expect(c.perguntar).toHaveBeenCalledTimes(1);
+    expect(c.proposta.atual!.votos).toEqual([]);
+  });
+
+  it('acabaram as perguntas do dia: quem só citou não recebe aviso', async () => {
+    const c = ctx();
+    for (let i = 0; i < LIMITE_PERGUNTAS; i++) c.freio.registrarPergunta();
+    expect(await responder(citando('tu errou feio essa', 'Messi é melhor'), c)).toBeNull();
     expect(c.enviar).not.toHaveBeenCalled();
   });
 

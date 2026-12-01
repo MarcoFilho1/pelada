@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, ehPodeMergear, type ResultadoDaRevisao } from '@/robo/revisao';
+import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, ehPodeMergear, lerDecisao, type ResultadoDaRevisao } from '@/robo/revisao';
 
 const AGORA = new Date('2026-11-24T23:30:00-03:00');
 const pasta = () => mkdtempSync(join(tmpdir(), 'revisao-'));
@@ -17,6 +17,23 @@ const COM_PR: ResultadoDaRevisao = {
     { vi: 'Ignorou o Silvio.', corrigi: 'Acha pelo começo do nome.' },
   ],
 };
+
+describe('problema que espera decisão', () => {
+  it('não diz que já arrumou e conta como decidir', () => {
+    const partes = avisoDaRevisao({ ...COM_PR, problemas: [COM_PR.problemas![0], { vi: 'ignorei quem me citou', corrigi: 'isso precisa da tua decisão: quer que eu responda?' }] }, AGORA);
+    expect(partes).toContain('Essa eu já arrumei: Agora sai em partes');
+    expect(partes).toContain('Essa eu não mexi, precisa da tua decisão: quer que eu responda?');
+    expect(partes.join('\n')).not.toContain('arrumei: isso precisa');
+    expect(partes).toContain('Pra decidir, responde *decisão:* e o que tu quer, que eu levo pra próxima revisão');
+    expect(avisoDaRevisao(COM_PR, AGORA).join()).not.toContain('decisão');
+  });
+  it('lê a decisão do dono', () => {
+    expect(lerDecisao('Decisão: sim, mas sem spam')).toBe('sim, mas sem spam');
+    expect(lerDecisao('decisao - não')).toBe('não');
+    expect(lerDecisao('decisão do jogo')).toBeNull();
+    expect(lerDecisao('decisão:')).toBeNull();
+  });
+});
 
 describe('ehPodeMergear', () => {
   it.each(['pode mergear', 'Pode mergear', 'pode   mergear!', ' PODE MERGEAR. '])('"%s" → sim', (t) => expect(ehPodeMergear(t)).toBe(true));

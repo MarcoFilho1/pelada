@@ -59,6 +59,8 @@ export type OpcoesIA = {
   /** O que o robô mandou no grupo há pouco (só no privado): para responder "foi tu?" com a verdade. */
   feitos?: string[];
   contexto?: string;
+  /** A mensagem do robô que a pessoa citou ao responder. */
+  citou?: string;
   /** O caderno da resenha: o que o robô aprendeu do grupo (ver `caderno.ts`). Tempero, nunca regra. */
   caderno?: string[];
 };
@@ -93,6 +95,7 @@ export const SISTEMA = [
   'Remover alguém da lista só quando pedirem claramente para tirar ou dizerem que a pessoa não vai. "Troca o X pelo Y" ou "põe o X no time do Y" logo depois de um sorteio é troca de time (trocar_nos_times), nunca mudança na lista. Na dúvida sobre o que a pessoa quer, pergunte antes de mexer na lista.',
   'No privado, as falas anteriores da conversa (até 24 horas, com a hora entre colchetes; não copie a hora) vêm antes da mensagem atual: use para entender "isso", "desfaz", "troca" e "de volta". "Desfaz"/"volta como estava" sobre a lista usa desfazer_mudanca_na_lista.',
   'Para cadastrar jogadores novos (com nota), use cadastrar_jogadores, só quando pedirem para cadastrar ou adicionar pessoas novas, ou mandarem as notas. Se faltar a nota de alguém, pergunte a nota em vez de cadastrar. Nunca cadastre alguém só porque adicionar_jogador disse que não está cadastrado.',
+  'Quando vier "A pessoa está respondendo a esta mensagem que você mandou", a resposta é sobre ela: se você perguntou se a pessoa vai, "sim" ou "vou" é para confirmar a própria pessoa, e "não vou" é para tirar a própria pessoa (só ela, nunca os outros nomes da mensagem). Se for só comentário, responda curto, sem ferramenta.',
   'Se uma ferramenta der erro, explique em uma frase o que o erro diz. No máximo 3 mudanças na lista e 1 sorteio por mensagem.',
   'Se uma ferramenta trouxer ehHoje false, os dados são da pelada da data mostrada, não de hoje.',
   'No grupo, você não confirma times: cada organizador confirma respondendo "sim". No privado com um organizador, quando ele disser que confirma ou aprova os times, use confirmar_times (o voto é dele); quando ele colar times feitos fora para importar, use importar_times. Times confirmados não vão ao grupo sozinhos: quando quem propôs pedir para mandar ou postar no grupo, use mandar_times_no_grupo.',
@@ -114,6 +117,7 @@ function mensagemDoUsuario(pergunta: string, op: OpcoesIA, agora: Date): string 
     ...(op.privado
       ? ['Conversa: privado com um organizador.']
       : []),
+    ...(op.citou ? [`A pessoa está respondendo a esta mensagem que você mandou: ${op.citou.replace(/\s+/g, ' ').slice(0, 400)}`] : []),
     ...(op.contexto ? [`Você perguntou há pouco e espera a resposta (mensalistas): ${op.contexto.slice(0, 400)}`] : []),
     ...(op.privado ? [op.feitos?.length ? `O que você mandou no grupo nas últimas 3 horas: ${op.feitos.slice(-6).join(' | ')}` : 'Você não mandou nada no grupo nas últimas 3 horas.'] : []),
     // Vai aqui, e não no texto fixo, para o prefixo do cache não mudar a cada dia.
