@@ -53,7 +53,7 @@ import { comEsperaDoLimite } from './limite';
 import { PASTA_DO_DIARIO, limparDiario, registrarConversa } from './diario';
 import { Calma } from './calma';
 import { MIN_FALAS, RECADO_DO_CADERNO, apagarDia, aplicarPendente, aposLer, comSemente, diasParaLer, gravarCaderno, lerCaderno, lerComandoDoCaderno, lerFalas, lerODia, linhasDoCaderno, obedecer, ouvir, partesDoAnuncio } from './caderno';
-import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, CaixaNoBanco, diaDaRevisao, ehPodeMergear } from './revisao';
+import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, CaixaNoBanco, diaDaRevisao, ehPodeMergear, lerDecisao } from './revisao';
 import { anotarNoDiario, limparDiarioDoBanco, tirarRecado } from '@/server/ponte-do-robo';
 import type { WhatsApp } from './whatsapp';
 
@@ -667,7 +667,10 @@ async function laco(): Promise<void> {
 
   /** "pode mergear" do dono no privado, com revisão pendente: solta o script de merge, que sobrevive ao reinício. */
   const talvezMergear = async (m: MensagemRecebida): Promise<string | null> => {
-    if (!m.privado || !m.remetenteTelefone || !admins[0] || !ehAdmin(m.remetenteTelefone, [admins[0]]) || !ehPodeMergear(m.texto)) return null;
+    if (!m.privado || !m.remetenteTelefone || !admins[0] || !ehAdmin(m.remetenteTelefone, [admins[0]])) return null;
+    // A decisão fica no diário das conversas, que a próxima revisão lê.
+    if (lerDecisao(m.texto)) return 'Anotei, levo pra próxima revisão';
+    if (!ehPodeMergear(m.texto)) return null;
     const pr = await caixa.comecarMerge();
     if (pr === null) return null;
     if (noCelular) {
@@ -1205,8 +1208,12 @@ async function laco(): Promise<void> {
     }
     // Foto ou PDF no grupo (sem marcar o robô): pode ser comprovante de Pix.
     const grupoDoPix = m.grupoId === grupoId || (grupoDeTesteDoPix !== null && m.grupoId === grupoDeTesteDoPix);
-    if (m.midia && !m.privado && grupoDoPix && !m.mencionaORobo && !m.respondeAoRobo) {
-      void emFila(() => talvezComprovante(m)).catch((err) => log(`comprovante: ${(err as Error).message}`));
+    if (m.midia && !m.privado && grupoDoPix && !m.mencionaORobo) {
+      void emFila(async () => {
+        // Comprovante mandado como resposta ao lembrete também vale; não sendo, a legenda é conversa com o robô.
+        const era = await talvezComprovante(m);
+        if (!era && m.respondeAoRobo && m.texto.trim()) await tratar({ ...m, midia: undefined });
+      }).catch((err) => log(`comprovante: ${(err as Error).message}`));
       return;
     }
     // Comprovante que quem cuida dos mensalistas encaminhou no privado: sem legenda ou com o nome de quem pagou.

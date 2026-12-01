@@ -9,6 +9,7 @@ import { createServer, type Server } from 'node:http';
 import { ZapGate, ZapGateError, createWebhookHandler, type MessageReceived, type SessionStatus } from './zapgate';
 import type { MensagemRecebida } from './responder';
 import { ErroFatalWhatsApp, type Grupo, type WhatsApp } from './whatsapp';
+import { Ditas } from './citacao';
 import { comEsperaDoLimite, EnvioIncerto, ErroDeLimite, type TipoDeLimite } from './limite';
 
 export type OpcoesMotor = {
@@ -68,7 +69,7 @@ export const ATRASO_MAXIMO_S = 600;
  * 10 minutos). Um comando antigo ("anotar", "sai fulano") que chega depois de uma reconexão não
  * deve mexer na lista agora — foi um disparo assim, com mensagens antigas, que baniu o número.
  */
-export function lerEventoDoZapGate(m: MessageReceived, eu: string[], agoraS = Date.now() / 1000): MensagemRecebida | null {
+export function lerEventoDoZapGate(m: MessageReceived, eu: string[], agoraS = Date.now() / 1000, ditas?: Ditas): MensagemRecebida | null {
   // Foto ou PDF (comprovante de Pix): entra mesmo sem legenda; o resto sem texto, não.
   const midia =
     m.media?.media_id && (m.media.kind === 'image' || m.media.kind === 'document')
@@ -84,6 +85,7 @@ export function lerEventoDoZapGate(m: MessageReceived, eu: string[], agoraS = Da
   return {
     grupoId: m.chat,
     respondeAoRobo: m.replies_to_me === true,
+    ...(m.replies_to_me && ditas?.texto(m.reply_to) !== undefined ? { citou: ditas.texto(m.reply_to) } : {}),
     remetenteTelefone: telefone(m.sender) ?? telefone(m.sender_alt),
     remetenteNome: m.push_name?.trim() || null,
     // As quebras de linha ficam (o "importar" lê os times linha a linha); espaços repetidos viram um.
@@ -172,6 +174,8 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
   const wa = new ZapGate({ baseUrl: op.url, apiKey: op.chave, session: op.sessao });
   let eu: string[] = [];
   let fatal: ErroFatalWhatsApp | null = null;
+  // O que saiu há pouco, para saber qual mensagem a pessoa citou.
+  const ditas = new Ditas();
   const falhar = (e: ErroFatalWhatsApp) => {
     if (fatal) return;
     fatal = e;
@@ -190,7 +194,7 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
               const st = await wa.status().catch(() => null);
               if (st) eu = [st.own_address, st.own_lid].filter((e): e is string => !!e);
             }
-            const m = lerEventoDoZapGate(evento.data, eu);
+            const m = lerEventoDoZapGate(evento.data, eu, Date.now() / 1000, ditas);
             if (m) op.aoReceber?.(m);
             else if (evento.data.text != null) op.log(`mensagem ${evento.data.id} ignorada: chegou atrasada (enviada há mais de 10 min)`);
             break;
@@ -251,6 +255,7 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
       const st = await wa.message(ref).catch(() => null);
       if (st?.status === 'acked' || st?.status === 'delivered' || st?.status === 'read') {
         op.aoEnviar?.();
+        ditas.guardar(st.parts?.length ? st.parts : [st.id], Array.isArray(envio) ? envio : [envio]);
         return 'enviada';
       }
       if (st?.status === 'failed') throw new Error(`zapgate: a mensagem falhou (${(st as { error?: { code?: string } }).error?.code ?? '?'})`);
@@ -272,7 +277,10 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
       // pensa e digita antes, e quebra respostas longas em partes: pode levar mais de um minuto,
       // então espera até 3. Sem `clientRef`: repetir o mesmo texto é legítimo (duas pessoas
       // perguntando a mesma coisa); o ZapGate só recusa o mesmo texto para a mesma conversa em 2 min.
-      const tentar = () => wa.sendText(conversa, texto, { timeoutS: 180 });
+      const tentar = async () => {
+        const r = await wa.sendText(conversa, texto, { timeoutS: 180 });
+        ditas.guardar(r.parts?.length ? r.parts : [r.id], [texto]);
+      };
       try {
         await tentar();
         op.aoEnviar?.();

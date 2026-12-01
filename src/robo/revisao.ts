@@ -23,6 +23,13 @@ export function ehPodeMergear(texto: string): boolean {
   return normalizarNome(texto).replace(/[!.\s]+/g, ' ').trim() === 'pode mergear';
 }
 
+/** "decisão: quer sim, mas sem spam" → o que o dono decidiu; `null`: não é resposta a uma decisão. */
+export function lerDecisao(texto: string): string | null {
+  return /^\s*decis[ãa]o\s*[:–-]\s*(\S[\s\S]*)$/iu.exec(texto)?.[1].trim() ?? null;
+}
+
+const PEDE_DECISAO = /^\s*isso precisa da tua decis[ãa]o\s*[:,–-]?\s*/iu;
+
 /** Sem o ponto do fim: no WhatsApp ninguém põe. */
 const solto = (t: string) => t.trim().replace(/\.$/, '');
 
@@ -46,7 +53,11 @@ export function avisoDaRevisao(r: ResultadoDaRevisao, now: Date): string[] {
   const varios = problemas.length > 1;
   return [
     `Dei uma olhada nas conversas ${de} e achei ${varios ? `${problemas.length} coisas` : 'uma coisa'} pra melhorar`,
-    ...problemas.flatMap((p, i) => [`${varios ? `${i + 1}. ` : ''}${solto(p.vi)}`, `${varios ? 'Essa eu já arrumei: ' : 'Já arrumei: '}${solto(p.corrigi)}`]),
+    ...problemas.flatMap((p, i) => [
+      `${varios ? `${i + 1}. ` : ''}${solto(p.vi)}`,
+      PEDE_DECISAO.test(p.corrigi) ? `Essa eu não mexi, precisa da tua decisão: ${solto(p.corrigi.replace(PEDE_DECISAO, ''))}` : `${varios ? 'Essa eu já arrumei: ' : 'Já arrumei: '}${solto(p.corrigi)}`,
+    ]),
+    ...(problemas.some((p) => PEDE_DECISAO.test(p.corrigi)) ? ['Pra decidir, responde *decisão:* e o que tu quer, que eu levo pra próxima revisão'] : []),
     `${varios ? 'As correções tão' : 'A correção tá'} aqui: ${r.url ?? `PR #${r.pr}`}`,
     'Se tiver bom, responde *pode mergear*',
   ];
