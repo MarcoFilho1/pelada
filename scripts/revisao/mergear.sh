@@ -30,12 +30,22 @@ echo "$(date '+%F %R') juntando o PR #$PR"
 cd "$CLONE" || { fim falhou "o clone da revisão não existe"; exit 1; }
 git fetch -q origin || { fim falhou "sem acesso ao GitHub"; exit 1; }
 gh pr checkout "$PR" -f >/dev/null 2>&1 || { fim falhou "não consegui abrir o PR"; exit 1; }
-pnpm install --frozen-lockfile --silent || { fim falhou "a instalação das dependências falhou"; exit 1; }
-# Testes num passo separado, antes de qualquer merge.
-pnpm vitest run || { fim falhou "os testes falharam"; exit 1; }
-pnpm -s next typegen >/dev/null && pnpm tsc --noEmit -p . || { fim falhou "a checagem de tipos falhou"; exit 1; }
+# A develop pode ter andado desde que a revisão abriu o PR: junta antes, para testar o que vai entrar de verdade.
+git merge -q --no-edit origin/develop >/dev/null 2>&1 || { git merge --abort 2>/dev/null; fim falhou "essa correção bateu com mudanças que entraram depois, precisa ser refeita"; exit 1; }
+git push -q origin HEAD >/dev/null 2>&1 || { fim falhou "não consegui mandar a correção atualizada para o GitHub"; exit 1; }
+ALVO="$(git rev-parse HEAD)"
+# Os testes (suíte inteira, tipos, lint) são os do GitHub, sobre exatamente este commit: aqui, com o Mac ocupado, eles
+# estouravam o tempo sem ter nada errado (30/11). Espera até 25 minutos; sem resposta verde, não junta.
+SITUACAO=""
+for i in {1..75}; do
+  SITUACAO="$(gh pr view "$PR" --json headRefOid,statusCheckRollup --jq 'if .headRefOid != "'"$ALVO"'" then "velho" elif (.statusCheckRollup | length) == 0 then "esperando" elif any(.statusCheckRollup[]; .status != "COMPLETED") then "esperando" elif all(.statusCheckRollup[]; .conclusion == "SUCCESS" or .conclusion == "SKIPPED" or .conclusion == "NEUTRAL") then "verde" else "vermelho" end' 2>/dev/null)"
+  [[ "$SITUACAO" == verde || "$SITUACAO" == vermelho ]] && break
+  sleep 20
+done
+[[ "$SITUACAO" == vermelho ]] && { fim falhou "os testes falharam"; exit 1; }
+[[ "$SITUACAO" == verde ]] || { fim falhou "os testes demoraram demais para responder"; exit 1; }
 
-gh pr merge "$PR" --merge --delete-branch || { fim falhou "o GitHub recusou o merge na develop"; exit 1; }
+gh pr merge "$PR" --merge --delete-branch --match-head-commit "$ALVO" || { fim falhou "o GitHub recusou o merge na develop"; exit 1; }
 git fetch -q origin
 URL=$(gh pr create --base main --head develop --title "release: auto-revisão (#$PR)" --body "Leva o #$PR para a main." 2>/dev/null)
 [[ -n "$URL" ]] || { fim falhou "não consegui abrir o PR para a main (a develop já tem o #$PR)"; exit 1; }

@@ -66,20 +66,34 @@ describe('CaixaNoBanco', () => {
     expect(await lerRecado(db, 'mergeando')).toBeNull();
   });
 
-  it('merge que não respondeu em 30 min: avisa que falhou e retira o pedido', async () => {
+  it('merge que não respondeu em 45 min: avisa que falhou e retira o pedido', async () => {
     await por('resultado', COM_PR);
     await caixa.novoResultado();
     await caixa.comecarMerge();
-    agora = new Date(AGORA.getTime() + 31 * 60_000);
-    expect(await caixa.resultadoDoMerge()).toMatchObject({ status: 'falhou', pr: 70, motivo: 'o merge não respondeu em 30 min' });
+    agora = new Date(AGORA.getTime() + 46 * 60_000);
+    expect(await caixa.resultadoDoMerge()).toMatchObject({ status: 'falhou', pr: 70, motivo: 'o merge não respondeu em 45 min' });
     expect(await lerRecado(db, 'pedido')).toBeNull();
+  });
+});
+
+describe('merge que falhou', () => {
+  it('o "pode mergear" vale de novo, menos quando a correção precisa ser refeita', async () => {
+    const db = await createTestDb();
+    const caixa = new CaixaNoBanco(db, () => new Date('2026-11-30T23:00:00-03:00'));
+    await gravarRecado(db, 'merge', JSON.stringify({ quando: '', status: 'falhou', pr: 70, motivo: 'os testes falharam' }), new Date());
+    expect(await caixa.resultadoDoMerge()).toMatchObject({ status: 'falhou', pr: 70 });
+    expect(await caixa.comecarMerge()).toBe(70);
+    await gravarRecado(db, 'merge', JSON.stringify({ quando: '', status: 'falhou', pr: 70, motivo: 'precisa ser refeita' }), new Date());
+    await caixa.resultadoDoMerge();
+    expect(await caixa.comecarMerge()).toBeNull();
+    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'precisa ser refeita' })).toHaveLength(2);
   });
 });
 
 describe('avisoDoMerge no celular', () => {
   it('diz que a correção chega pela atualização, não que já está no ar', () => {
     expect(avisoDoMerge({ quando: '', status: 'ok', pr: 70 }, true)).toEqual(['Pronto, juntei a correção', 'Daqui a pouco já tô usando']);
-    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'os testes falharam' }, true)).toEqual(['Não consegui juntar a correção, ficou tudo como estava', 'O motivo: os testes falharam']);
+    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'os testes falharam' }, true)).toEqual(['Não consegui juntar a correção, ficou tudo como estava', 'O motivo: os testes falharam', 'Quer que eu tente de novo? Responde *pode mergear*']);
   });
 });
 
