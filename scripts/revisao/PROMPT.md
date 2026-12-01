@@ -4,7 +4,7 @@ Você é o revisor do robô de WhatsApp da Pelada (este repositório, pasta `src
 do robô. Sua tarefa: ver o que o robô fez hoje, achar o que deu errado e corrigir no código, com testes.
 Responda e escreva tudo em português do Brasil.
 
-## O que ler (só o dia de hoje)
+## O que ler (o dia de hoje; com `DESDE`, tudo o que veio depois dela, em um ou mais arquivos)
 - Conversas do dia (uma linha JSON por conversa: quem falou, o que chegou, o que o robô mandou, erro):
   `$CONVERSAS` (arquivo do dia; pode não existir se ninguém falou com o robô).
 - Log do robô do dia: as linhas de `$ROBO_LOG` que começam com a data de hoje (`$HOJE`).
