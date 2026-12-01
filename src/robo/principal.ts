@@ -3,7 +3,7 @@
 //   pnpm robo:ensaio [--agora=ISO] [--estado=caminho]   uma decisão, só imprime
 //   pnpm robo:configurar [--nome="Outro grupo"]         QR + escolher o grupo
 import { spawn, type ChildProcess } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, renameSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -52,6 +52,8 @@ import { umaVolta } from './volta';
 import { comEsperaDoLimite } from './limite';
 import { PASTA_DO_DIARIO, limparDiario, registrarConversa } from './diario';
 import { Calma } from './calma';
+import { GrupoRecente } from './grupo-recente';
+import { citacaoPedeResposta } from './citacao';
 import { MIN_FALAS, RECADO_DO_CADERNO, apagarDia, aplicarPendente, aposLer, comSemente, diasParaLer, gravarCaderno, lerCaderno, lerComandoDoCaderno, lerFalas, lerODia, linhasDoCaderno, obedecer, ouvir, partesDoAnuncio } from './caderno';
 import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, CaixaNoBanco, diaDaRevisao, ehPodeMergear, lerDecisao } from './revisao';
 import { anotarNoDiario, limparDiarioDoBanco, tirarRecado } from '@/server/ponte-do-robo';
@@ -139,7 +141,7 @@ const comCalma = () => process.env.ROBO_CALMA !== '0' && !process.env.DATABASE_U
 /** Quantas mensagens saíram: diz se um aviso do laço mandou alguma coisa. */
 let mensagensEnviadas = 0;
 
-async function conectarPeloZapGate(prazoMs?: number, aoReceber?: (m: MensagemRecebida) => void): Promise<WhatsApp> {
+async function conectarPeloZapGate(prazoMs?: number, aoReceber?: (m: MensagemRecebida) => void, aoAtrasada?: (m: MensagemRecebida) => void): Promise<WhatsApp> {
   const { conectarMotor } = await import('./whatsapp-zapgate');
   const { ErroFatalWhatsApp } = await import('./whatsapp');
   const arquivo = join(pasta, '.env');
@@ -159,6 +161,7 @@ async function conectarPeloZapGate(prazoMs?: number, aoReceber?: (m: MensagemRec
       prazoMs,
       log,
       aoReceber,
+      ...(aoAtrasada ? { aoAtrasada } : {}),
       aoLigar: (desde) => calma.ligou(desde, new Date()),
       aoMudar: (conectado) => calma.mudou(conectado, new Date()),
       aoEnviar: () => void mensagensEnviadas++,
@@ -174,8 +177,8 @@ async function conectarPeloZapGate(prazoMs?: number, aoReceber?: (m: MensagemRec
 }
 
 /** No laço, `prazoMs` evita ficar preso esperando a rede (a volta seguinte tenta de novo). */
-async function conectarWhatsApp(mostrarQr: boolean, prazoMs?: number, aoReceber?: (m: MensagemRecebida) => void): Promise<WhatsApp> {
-  if (usaZapGate()) return conectarPeloZapGate(prazoMs, aoReceber);
+async function conectarWhatsApp(mostrarQr: boolean, prazoMs?: number, aoReceber?: (m: MensagemRecebida) => void, aoAtrasada?: (m: MensagemRecebida) => void): Promise<WhatsApp> {
+  if (usaZapGate()) return conectarPeloZapGate(prazoMs, aoReceber, aoAtrasada);
   const { conectar, ErroFatalWhatsApp } = await import('./whatsapp');
   try {
     return await conectar({
@@ -374,6 +377,7 @@ async function laco(): Promise<void> {
   /** Várias mensagens curtas no grupo, exatamente como separadas (pelo ZapGate, uma no limite). */
   /** O que saiu no grupo há pouco, para a IA responder "foi tu?" com a verdade. */
   let noGrupo: { quando: number; texto: string }[] = [];
+  const grupoRecente = new GrupoRecente(join(pasta, 'grupo-recente.json'));
   const mandouNoGrupo = (texto: string) => {
     noGrupo = [...noGrupo, { quando: Date.now(), texto: texto.replace(/\s+/g, ' ').slice(0, 140) }].slice(-12);
   };
@@ -383,6 +387,7 @@ async function laco(): Promise<void> {
     if (emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
     if (wa.enviarCancelavel) await wa.enviarCancelavel(grupoId, partes);
     else await wa.enviar(grupoId, partes.join('\n\n'));
+    grupoRecente.saiu(partes.join(' '), new Date());
     mandouNoGrupo(partes.join(' / '));
   };
   /** Envio com ack, só no grupo configurado; a conexão pode ter demorado: nada depois das 23:00. */
@@ -390,6 +395,7 @@ async function laco(): Promise<void> {
     const wa = await conexao!;
     if (emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
     await wa.enviar(grupoId, texto);
+    grupoRecente.saiu(texto, new Date());
     mandouNoGrupo(texto);
   };
 
@@ -407,18 +413,6 @@ async function laco(): Promise<void> {
     await wa.digitando(conversa);
     await new Promise((ok) => setTimeout(ok, Math.min(2500, 600 + texto.length * 15)));
     await wa.enviar(conversa, texto);
-  };
-
-  // A reação que está em cada mensagem (só enquanto ela é tratada): não manda a mesma de novo.
-  const reacoes = new Map<string, string>();
-  /** Reação na mensagem recebida, sem esperar: uma reação que não sai só fica no log. */
-  const reagirEm = (conversa: string, id: string) => (emoji: string) => {
-    if ((reacoes.get(id) ?? '') === emoji) return;
-    reacoes.set(id, emoji);
-    void (async () => {
-      const wa = await conexao!;
-      await wa.reagir?.(conversa, id, emoji);
-    })().catch((err) => log(`reação ${emoji || '(tirar)'} não saiu: ${(err as Error).message}`));
   };
 
   /** Pelo ZapGate: as partes da resposta numa entrega só (uma no limite; canceláveis até a 1ª sair). */
@@ -693,21 +687,7 @@ async function laco(): Promise<void> {
   // Memória curta de cada privado de organizador (falas e o que dá para desfazer), só enquanto o robô roda.
   const memoria = new ConversasPrivadas(join(pasta, 'conversas-privadas.json'));
 
-  /**
-   * Trata o pedido e, no fim, nunca deixa a ⌛ da mensagem para trás (ignorada, limite, erro), a não
-   * ser que a resposta tenha sido descartada para refazer com a mensagem nova (aí a ⌛ continua).
-   */
   const tratar = async (m: MensagemRecebida, cancelar?: Cancelamento) => {
-    try {
-      await tratarPedido(m, cancelar);
-    } finally {
-      if (m.id && !cancelar?.cancelou) {
-        if (reacoes.get(m.id) === '⏳') reagirEm(m.grupoId, m.id)('');
-        reacoes.delete(m.id);
-      }
-    }
-  };
-  const tratarPedido = async (m: MensagemRecebida, cancelar?: Cancelamento) => {
     if (m.privado && m.remetenteTelefone && ehAdmin(m.remetenteTelefone, admins)) conversas.set(m.remetenteTelefone, m.grupoId);
     // O que de fato saiu, para o diário das conversas (a auto-revisão lê).
     const enviado: string[] = [];
@@ -762,6 +742,7 @@ async function laco(): Promise<void> {
         // As ações da lista seguem o caminho normal do site (depois da abertura de segunda, criam a pelada se preciso).
         mexerNaLista: (acao, nome, n) => mexerNaLista(db, acao, nome, n),
         memoria,
+        grupoRecente,
         desfazer: async (mudancas, n) => {
           for (const x of mudancas) await restaurarPresenca(db, x.peladaId, x.jogadorId, x.antes, n);
         },
@@ -808,7 +789,6 @@ async function laco(): Promise<void> {
               },
             }
           : {}),
-        ...(m.id ? { reagir: reagirEm(m.grupoId, m.id) } : {}),
         ...(cancelar ? { cancelar } : {}),
         pix: pixDosOrganizadores,
         ...(conversaMensalistas ? { mensalistas: { gestor: (t: string, n: string | null) => gestorPeloTelefone(t, n), conversa: conversaMensalistas } } : {}),
@@ -822,6 +802,7 @@ async function laco(): Promise<void> {
       }
       if (!r) return;
       anotar();
+      if (!m.privado) grupoRecente.respondeu(m.id, new Date());
       log(`respondeu ${m.privado ? 'no privado' : 'a uma marcação'} (${r.texto.split('\n')[0].slice(0, 60)})`);
       if (r.ehListaCompleta && r.gravar && podeGravarLista(new Date(), r.gravar.foto, estado)) {
         estado = aposEnvio(estado, new Date(), r.gravar.tipo, r.gravar.foto);
@@ -832,13 +813,9 @@ async function laco(): Promise<void> {
       log(`erro ao responder (não tenta de novo): ${(err as Error).message}`);
     }
   };
-  // Privado: a ⌛ aparece já na primeira mensagem (só para organizador, que é quem o robô atende).
   const pedidosDoPrivado = new PedidosDoPrivado({
     agendar: (tarefa) => void emFila(tarefa),
     tratar,
-    aoComecar: (m) => {
-      if (m.id && m.remetenteTelefone !== null && ehAdmin(m.remetenteTelefone, admins)) reagirEm(m.grupoId, m.id)('⏳');
-    },
   });
   // ---- Pix dos diaristas: lembrete no fim da pelada, comprovantes no grupo, aviso ao dono ----
   const pix: Pix | null = process.env.ROBO_PIX_VALOR && process.env.ROBO_PIX_CHAVE ? { valor: process.env.ROBO_PIX_VALOR, chave: process.env.ROBO_PIX_CHAVE } : null;
@@ -943,9 +920,9 @@ async function laco(): Promise<void> {
         log(`confirmação do pagamento não saiu: ${(err as Error).message}`);
       }
     };
+    // A única reação que o robô manda (as outras saíram em 01/12). Melhor esforço: se não sair, só fica no log.
     const ok = () => {
-      reagirEm(m.grupoId, m.id!)('✅');
-      reacoes.delete(m.id!);
+      void (async () => (await conexao!).reagir?.(m.grupoId, m.id!, '✅'))().catch((err) => log(`reação do comprovante não saiu: ${(err as Error).message}`));
     };
     const novo = { codigo: leitura.codigo ?? null, mensagemId: m.id, pagador: leitura.pagador, valorCentavos: leitura.valor === null ? null : Math.round(leitura.valor * 100), quando: now };
     if (decisao.tipo === 'ignorar') return true;
@@ -1187,8 +1164,15 @@ async function laco(): Promise<void> {
   };
 
   const apelidosQueChamam = apelidosDoRobo(process.env);
+  /** Guarda a fala do grupo e se era com o robô (marcou, chamou pelo apelido ou respondeu a ele). */
+  const ouviuNoGrupo = (m: MensagemRecebida) => {
+    if (m.privado || m.grupoId !== grupoId || m.midia) return;
+    const comEle = m.mencionaORobo || chamouPeloApelido(m.texto, apelidosQueChamam) !== null || (m.respondeAoRobo && citacaoPedeResposta(m.texto, m.citou));
+    grupoRecente.ouviu({ id: m.id, quem: apelidosDoEnv(process.env).find((a) => m.remetenteTelefone && ehAdmin(m.remetenteTelefone, [a.telefone]))?.nome ?? m.remetenteNome, texto: m.texto, quando: m.quando, comEle }, new Date());
+  };
   const aoReceber = (recebida: MensagemRecebida) => {
     const m = recebida;
+    ouviuNoGrupo(m);
     // O ouvido do caderno: tudo o que o grupo escreve, com ou sem marcação. O robô só guarda; não responde por isso.
     if (cadernoLigado && !m.privado && m.grupoId === grupoId && m.texto.trim()) ouvir(pastaDoOuvido, { quando: m.quando, quem: m.remetenteNome, texto: m.texto });
     // Acabou de conectar: ninguém responde no mesmo segundo. Guarda e trata quando a calma passar.
@@ -1236,7 +1220,14 @@ async function laco(): Promise<void> {
   };
 
   // Fica conectado a semana toda para responder (a Baileys reconecta sozinha nas quedas).
-  conexao = conectarWhatsApp(false, 2 * 60_000, aoReceber);
+  // Reiniciou há pouco (o Android fechou o app, atualização): a calma de antes continua, não recomeça.
+  const arquivoDaCalma = join(pasta, 'calma.json');
+  try {
+    calma.voltou(JSON.parse(readFileSync(arquivoDaCalma, 'utf8')), new Date());
+  } catch {
+    // Primeira vez, ou arquivo ruim: vale a calma inteira.
+  }
+  conexao = conectarWhatsApp(false, 2 * 60_000, aoReceber, ouviuNoGrupo);
   const wa = await conexao;
   const sair = async () => {
     manterAcordado(false);
@@ -1303,6 +1294,14 @@ async function laco(): Promise<void> {
   let diaDaLimpeza = '';
   for (;;) {
     const now = new Date();
+    const calmaDeAgora = calma.guardar(now);
+    if (calmaDeAgora) {
+      try {
+        writeFileSync(arquivoDaCalma, JSON.stringify(calmaDeAgora));
+      } catch (err) {
+        log(`calma: não gravou (${(err as Error).message})`);
+      }
+    }
     const quieto = comCalma() && calma.falta(now) > 0;
     /** Uma rotina que pode mandar mensagem: espera a calma e, se for um aviso, a vez dele. */
     const rotina = async (nome: string, fazer: () => Promise<void>, temHora = false) => {

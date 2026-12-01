@@ -28,6 +28,8 @@ export type OpcoesMotor = {
   log: (linha: string) => void;
   aoFalhar?: (erro: ErroFatalWhatsApp) => void;
   aoReceber?: (mensagem: MensagemRecebida) => void;
+  /** Mensagem atrasada: só para saber que existiu; nunca se responde sozinho. */
+  aoAtrasada?: (mensagem: MensagemRecebida) => void;
   /** Conectou, ao ligar: desde quando (null: não sei). */
   aoLigar?: (conectadoDesde: Date | null) => void;
   /** A conexão caiu ou voltou. */
@@ -196,7 +198,11 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
             }
             const m = lerEventoDoZapGate(evento.data, eu, Date.now() / 1000, ditas);
             if (m) op.aoReceber?.(m);
-            else if (evento.data.text != null) op.log(`mensagem ${evento.data.id} ignorada: chegou atrasada (enviada há mais de 10 min)`);
+            else if (evento.data.text != null) {
+              const atrasada = lerEventoDoZapGate(evento.data, eu, evento.data.timestamp, ditas);
+              if (atrasada) op.aoAtrasada?.(atrasada);
+              op.log(`mensagem ${evento.data.id} ignorada: chegou atrasada (enviada há mais de 10 min)`);
+            }
             break;
           }
           case 'session.state':
@@ -325,8 +331,8 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
       const r = await wa.downloadMedia(id);
       return { bytes: Buffer.from(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? 'application/octet-stream' };
     },
-    // A reação passa pelas mesmas regras do ZapGate (tem limite próprio por hora). Ao reagir ele
-    // também marca a mensagem como lida. Espera só ser aceita na fila, não o ack.
+    // Só o ✅ do comprovante usa isto. Passa pelas mesmas regras do ZapGate (tem limite próprio por hora)
+    // e espera só ser aceita na fila, não o ack.
     async reagir(conversa: string, mensagemId: string, emoji: string): Promise<void> {
       if (fatal) throw fatal;
       try {

@@ -295,7 +295,9 @@ export function lerAcrescimo(texto: string): string | null {
 }
 
 /** "mostra como vai ficar", "manda o texto". */
-export const querVer = (texto: string): boolean => /(?:^| )(?:mostra|como (?:vai ficar|fica|vai sair)|ver (?:o texto|antes|como)|qual (?:o )?texto|manda o texto)(?: |$)/u.test(normalizarNome(texto).replace(/[?!.]+$/u, ''));
+/** "mostra a lista", "mostra quem falta": é a lista mesmo, não a prévia do que vai ao grupo. */
+const QUER_A_LISTA = /(?:^| )(?:lista|mensalistas|quem (?:falta|pagou|ja pagou|deve)|presenca|confirmados)(?: |$)/u;
+export const querVer = (texto: string): boolean => !QUER_A_LISTA.test(normalizarNome(texto).replace(/[?!.,]+/gu, ' ')) && /(?:^| )(?:mostra|como (?:vai ficar|fica|vai sair)|ver (?:o texto|antes|como)|qual (?:o )?texto|manda o texto)(?: |$)/u.test(normalizarNome(texto).replace(/[?!.]+$/u, ''));
 
 /** "não quero mexer agora", "depois vejo isso", "outra hora". */
 export function agoraNao(texto: string): boolean {

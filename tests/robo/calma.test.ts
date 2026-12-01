@@ -47,4 +47,29 @@ describe('Calma', () => {
     expect(c.podeAvisar(mais(1.9))).toBe(false);
     expect(c.podeAvisar(mais(2))).toBe(true);
   });
+  it('o programa reiniciou há pouco: continua a calma de antes, sem recomeçar', () => {
+    const c = new Calma(() => 1);
+    c.voltou({ ultimaVez: mais(-2).getTime(), quietoAte: 0 }, T);
+    c.ligou(T, T);
+    expect(c.falta(T)).toBe(0);
+    const d = new Calma(() => 1);
+    d.voltou({ ultimaVez: mais(-1).getTime(), quietoAte: mais(4).getTime() }, T);
+    d.ligou(T, T);
+    expect(d.falta(T)).toBe(4 * 60_000);
+    // Só vale uma vez: conectar de novo depois de muito tempo fora volta a esperar.
+    d.ligou(mais(60), mais(60));
+    expect(d.falta(mais(60))).toBe(8 * 60_000);
+  });
+  it('fora por 10 minutos ou mais, ou sem saber: a calma inteira', () => {
+    for (const antes of [null, { ultimaVez: mais(-10).getTime(), quietoAte: 0 }, { ultimaVez: mais(5).getTime(), quietoAte: 0 }, { ultimaVez: NaN, quietoAte: 0 }]) {
+      const c = new Calma(() => 0);
+      c.voltou(antes, T);
+      c.ligou(T, T);
+      expect(c.falta(T)).toBe(180_000);
+    }
+    const c = new Calma(() => 0);
+    expect(c.guardar(T)).toEqual({ ultimaVez: T.getTime(), quietoAte: 0 });
+    c.mudou(false, T);
+    expect(c.guardar(mais(1))).toBeNull();
+  });
 });
