@@ -1,8 +1,10 @@
 #!/bin/zsh
-# Revisão noturna do robô (seg/ter/qua 22:00, pelo launchd com.pelada.revisao): o Claude Code lê as
+# Revisão do robô (a cada 30 min, pelo launchd com.pelada.revisao): o Claude Code lê as
 # conversas e o log do dia, corrige com testes num clone só dele e abre no máximo um PR. Sempre termina
 # com ~/Library/Logs/PeladaRobo/revisao/resultado.json, que o robô lê e manda ao dono.
-# Uso: scripts/revisao/rodar.sh
+# Uso: scripts/revisao/rodar.sh               (revê tudo, na hora)
+#      scripts/revisao/rodar.sh --meia-hora   (só das 8h às 22h, com conversa nova e sem PR dela esperando;
+#                                              sem nada a corrigir, não avisa ninguém)
 set -u
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 LOGS="$HOME/Library/Logs/PeladaRobo"
@@ -21,11 +23,22 @@ NO_CELULAR=0
 [[ -f "$DADOS/robo-no-celular" ]] && NO_CELULAR=1
 ponte() { (cd "$(dirname "$PONTE")/../.." && node "$PONTE" "$@"); }
 LIMITE_S=2700 # 45 min
+MEIA_HORA=0
+[[ "${1:-}" == --meia-hora ]] && MEIA_HORA=1
+export BRANCH="revisao/$HOJE-$(TZ=America/Recife date +%H%M)"
 mkdir -p "$REVISAO_DIR"
 
 # O robô só vê resultado.json quando ele já está inteiro (mv é atômico na mesma pasta).
 entregar() {
   mv -f "$1" "$REVISAO_DIR/resultado.json"
+  # De meia em meia hora só vale contar o que precisa do dono: um PR, ou a primeira falha do dia.
+  if (( MEIA_HORA )); then
+    grep -q '"status" *: *"nada"' "$REVISAO_DIR/resultado.json" && { rm -f "$REVISAO_DIR/resultado.json"; return; }
+    if grep -q '"status" *: *"falhou"' "$REVISAO_DIR/resultado.json"; then
+      [[ "$(cat "$REVISAO_DIR/falha-avisada.txt" 2>/dev/null)" == "$HOJE" ]] && { rm -f "$REVISAO_DIR/resultado.json"; return; }
+      echo "$HOJE" > "$REVISAO_DIR/falha-avisada.txt"
+    fi
+  fi
   if (( NO_CELULAR )); then
     ponte por resultado < "$REVISAO_DIR/resultado.json" || echo "$(date '+%F %R') não consegui deixar o resultado no banco para o robô"
   fi
@@ -38,18 +51,23 @@ falhou() {
   exit 1
 }
 
+if (( MEIA_HORA )); then
+  HORA=$(TZ=America/Recife date +%-H)
+  (( HORA >= 8 && HORA < 22 )) || exit 0
+  # Um PR dela esperando o "pode mergear": outra rodada o trocaria por baixo de quem vai aprovar.
+  ABERTOS="$(cd "$(dirname "$0")" && gh pr list --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("revisao/"))] | length')" || { echo "$(date '+%F %R') sem acesso ao GitHub, a revisão fica para a próxima"; exit 0; }
+  (( ABERTOS == 0 )) || exit 0
+fi
+
 # Trava: uma revisão por vez. Uma trava com mais de 2 h é sobra de uma rodada que morreu (reboot, kill).
 [[ -n "$(find "$REVISAO_DIR/rodando" -maxdepth 0 -mmin +120 2>/dev/null)" ]] && rmdir "$REVISAO_DIR/rodando"
 mkdir "$REVISAO_DIR/rodando" 2>/dev/null || { echo "$(date '+%F %R') já tem uma revisão rodando"; exit 0; }
 echo "$(date '+%F %R') revisão de $HOJE começou"
-PROMPT_TEXTO="Valores de hoje: HOJE=$HOJE; CONVERSAS=$CONVERSAS; ROBO_LOG=$ROBO_LOG; GATE_DB=$GATE_DB; REVISAO_DIR=$REVISAO_DIR
+PROMPT_TEXTO="Valores de hoje: HOJE=$HOJE; BRANCH=$BRANCH; CONVERSAS=$CONVERSAS; ROBO_LOG=$ROBO_LOG; GATE_DB=$GATE_DB; REVISAO_DIR=$REVISAO_DIR
 
 $(cat "$PROMPT")" || falhou "não achei as instruções da revisão"
 rm -f "$REVISAO_DIR/saida.json"
-# Revisão nova substitui a pendente: um "pode mergear" depois dela nunca junta o PR de outra noite.
-rm -f "$REVISAO_DIR/pendente.json"
 if (( NO_CELULAR )); then
-  ponte apagar pendente
   # O registro do robô do celular vai para um arquivo à parte; o ZapGate dele não está neste Mac.
   export ROBO_LOG="$LOGS/robo-celular.log"
   export GATE_DB="(não disponível: o ZapGate roda no celular)"
@@ -71,10 +89,20 @@ if (( NO_CELULAR )); then
   done
   mv -f "$ROBO_LOG.novo" "$ROBO_LOG"; rm -f "$ROBO_LOG.dia"
   AGORA="$(TZ=America/Recife date '+%F %R')"
-  PROMPT_TEXTO="Valores de hoje: HOJE=$HOJE; DESDE=$ULTIMA (horário de Recife; o que veio antes já foi revisto); CONVERSAS=$CONVERSAS; ROBO_LOG=$ROBO_LOG; GATE_DB=$GATE_DB; REVISAO_DIR=$REVISAO_DIR
+  PROMPT_TEXTO="Valores de hoje: HOJE=$HOJE; BRANCH=$BRANCH; DESDE=$ULTIMA (horário de Recife; o que veio antes já foi revisto); CONVERSAS=$CONVERSAS; ROBO_LOG=$ROBO_LOG; GATE_DB=$GATE_DB; REVISAO_DIR=$REVISAO_DIR
 
 $(cat "$PROMPT")"
 fi
+
+# Sem conversa nova desde a última rodada que terminou, não há o que rever.
+CONTAGEM="$(cat ${=CONVERSAS} 2>/dev/null | shasum | cut -d' ' -f1)"
+if (( MEIA_HORA )) && { [[ "$(cat "$REVISAO_DIR/vistas.txt" 2>/dev/null)" == "$CONTAGEM" ]] || [[ -z "$(cat ${=CONVERSAS} 2>/dev/null)" ]]; }; then
+  rmdir "$REVISAO_DIR/rodando" 2>/dev/null
+  exit 0
+fi
+# Revisão nova substitui a pendente: um "pode mergear" depois dela nunca junta o PR de outra rodada.
+rm -f "$REVISAO_DIR/pendente.json"
+(( NO_CELULAR )) && ponte apagar pendente
 
 # Clone só da revisão (fora do Desktop: o launchd não entra lá), sempre igual à develop.
 if [[ ! -d "$CLONE/.git" ]]; then
@@ -96,7 +124,7 @@ claude -p "$PROMPT_TEXTO" \
     "Bash(pnpm vitest:*)" "Bash(pnpm tsc:*)" "Bash(pnpm eslint:*)" \
     "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git add:*)" "Bash(git commit:*)" \
     "Bash(git checkout -b revisao/*)" "Bash(git switch -c revisao/*)" "Bash(git push -u origin revisao/*)" \
-    "Bash(gh pr create:*)" "Bash(gh pr view:*)" "Bash(sqlite3 -readonly:*)" "Bash(grep:*)" "Bash(tail:*)" "Bash(head:*)" "Bash(ls:*)" \
+    "Bash(gh pr create:*)" "Bash(gh pr view:*)" "Bash(gh pr list:*)" "Bash(gh pr diff:*)" "Bash(sqlite3 -readonly:*)" "Bash(grep:*)" "Bash(tail:*)" "Bash(head:*)" "Bash(ls:*)" \
   --disallowedTools "Bash(gh pr merge:*)" "Bash(gh api:*)" "Bash(git push origin develop:*)" "Bash(git push origin main:*)" \
     "Read(**/.env*)" "Read(~/.ssh/**)" "Read(~/zapgate-teste/.chave)" "Read(~/Desktop/**)" "Read(~/pelada/**)" &
 PID=$!
@@ -110,7 +138,11 @@ if [[ ! -s "$REVISAO_DIR/saida.json" ]]; then
   if (( CODIGO == 143 )); then falhou "passou de 45 minutos"; fi
   falhou "o Claude Code terminou sem escrever o resultado (código $CODIGO)"
 fi
+RESULTADO="$(cat "$REVISAO_DIR/saida.json")"
 entregar "$REVISAO_DIR/saida.json"
-[[ -n "${AGORA:-}" ]] && grep -qv '"status":"falhou"' "$REVISAO_DIR/resultado.json" && echo "$AGORA" > "$REVISAO_DIR/ultima.txt"
-echo "$(date '+%F %R') revisão terminou: $(cat "$REVISAO_DIR/resultado.json")"
+if ! grep -q '"status" *: *"falhou"' <<< "$RESULTADO"; then
+  [[ -n "${AGORA:-}" ]] && echo "$AGORA" > "$REVISAO_DIR/ultima.txt"
+  echo "$CONTAGEM" > "$REVISAO_DIR/vistas.txt"
+fi
+echo "$(date '+%F %R') revisão terminou: $RESULTADO"
 rmdir "$REVISAO_DIR/rodando" 2>/dev/null
