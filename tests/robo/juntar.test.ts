@@ -19,20 +19,18 @@ const msg = (texto: string, over: Partial<MensagemRecebida> = {}): MensagemReceb
 /** Fila manual: cada tarefa só roda quando o teste manda. */
 function montar(tratar: (m: MensagemRecebida, c: Cancelamento) => Promise<void>) {
   const fila: (() => Promise<void>)[] = [];
-  const comecos: string[] = [];
-  const p = new PedidosDoPrivado({ agendar: (t) => void fila.push(t), tratar, aoComecar: (m) => void comecos.push(m.texto) });
+  const p = new PedidosDoPrivado({ agendar: (t) => void fila.push(t), tratar });
   const rodar = async () => {
     while (fila.length) await fila.shift()!();
   };
-  return { p, fila, comecos, rodar };
+  return { p, fila, rodar };
 }
 
 describe('PedidosDoPrivado', () => {
   it('uma mensagem: trata na hora (sem esperar)', async () => {
     const tratados: string[] = [];
-    const { p, comecos, rodar } = montar(async (m) => void tratados.push(m.texto));
+    const { p, rodar } = montar(async (m) => void tratados.push(m.texto));
     p.receber(msg('lista'));
-    expect(comecos).toEqual(['lista']);
     await rodar();
     expect(tratados).toEqual(['lista']);
   });
@@ -58,7 +56,6 @@ describe('PedidosDoPrivado', () => {
     m.p.receber(msg('fala mano'));
     await m.rodar();
     expect(tratados).toEqual(['fala mano', 'fala mano\nMe manda a lista ai']);
-    expect(m.comecos).toEqual(['fala mano']);
   });
 
   it('a resposta já tinha feito uma ação (não descartou): a mensagem nova vira o próximo pedido', async () => {
@@ -72,7 +69,6 @@ describe('PedidosDoPrivado', () => {
     m.p.receber(msg('tira o João'));
     await m.rodar();
     expect(tratados).toEqual(['tira o João', 'e confirma a Ana']);
-    expect(m.comecos).toEqual(['tira o João', 'e confirma a Ana']);
   });
 
   it('pessoas diferentes não se misturam', async () => {

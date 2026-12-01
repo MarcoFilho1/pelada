@@ -34,7 +34,7 @@ import { INICIO_CANCELADA, montarMensagem } from './mensagem';
 import { emMensagensCurtas } from './persona';
 import { TEXTO_SO_GESTOR, type Gestor, type Mensalistas } from './mensalistas';
 import { interpretarMensalistas, lerNomes, lerResposta, numeroDoMes, querSerMensalista, type Pedido } from './mensalistas-comandos';
-import { ERRO_IA, MODELO_PADRAO, TEXTO_IA_FORA, TEXTO_MAX_MUDANCAS } from './ia';
+import { MODELO_PADRAO, TEXTO_MAX_MUDANCAS } from './ia';
 import { EnvioIncerto, ErroDeLimite } from './limite';
 import { notaValida } from '@/server/jogadores';
 import { daQuarta, ehAdmin, INSTRUCOES_VOTO, MAX_TROCAS, montarProposta, type AnuncioPendente, propostaVencida, TEXTO_SO_ADMIN, votar, type Proposta, type TimesPropostos, type TrocaNosTimes } from './sorteio-zap';
@@ -54,7 +54,7 @@ export type MensagemRecebida = {
   quando: Date;
   /** Conversa privada (não grupo): `grupoId` é a conversa; só os organizadores são atendidos. */
   privado?: boolean;
-  /** Id da mensagem no WhatsApp (para reagir nela); ausente: o robô não reage. */
+  /** Id da mensagem no WhatsApp. */
   id?: string;
   /** Endereço de quem mandou (telefone ou LID), para juntar mensagens quebradas da mesma pessoa. */
   remetente?: string;
@@ -104,12 +104,6 @@ export type ContextoDaResposta = {
   anunciarPartesNoGrupo?: (partes: string[]) => Promise<void>;
   /** A lista mandada no grupo pelo privado vira a "última lista" do grupo (a próxima mostra o que mudou desde ela). */
   listaMandadaNoGrupo?: (gravar: NonNullable<Resposta['gravar']>) => void;
-  /**
-   * Reage na mensagem que chegou (melhor esforço: quem chama não espera nem vê erro). `''` tira a
-   * reação. Usado só nas perguntas à IA: ⌛ enquanto pensa; depois ✅ (fez uma ação), nada (só
-   * respondeu) ou ❌ (deu erro).
-   */
-  reagir?: (emoji: string) => void;
   /** O Pix dos diaristas (só com uma cobrança aberta): a situação e marcar um pagamento na mão. */
   pix?: {
     situacao: () => string | null;
@@ -494,19 +488,15 @@ async function respostaMandar(m: MensagemRecebida, c: ContextoDaResposta): Promi
   return TEXTO_MANDADOS;
 }
 
-/** Como terminou uma pergunta à IA, para a reação final na mensagem. */
-export type Desfecho = 'acao' | 'resposta' | 'erro';
-
-/** A reação que fica na mensagem depois da resposta: ✅ fez algo, nada se só respondeu, ❌ erro. */
-export const REACAO_FINAL: Record<Desfecho, string> = { acao: '✅', resposta: '', erro: '❌' };
-export const REACAO_PENSANDO = '⏳';
+/** Como terminou uma pergunta à IA: fez uma ação (a resposta não pode ser descartada) ou só respondeu. */
+export type Desfecho = 'acao' | 'resposta';
 
 /** Comando que não é nenhum dos prontos: sem IA, a lista de comandos. `desfecho` só quando a IA foi chamada. */
 async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoDaResposta): Promise<{ partes: string[]; desfecho?: Desfecho }> {
   if (!c.ia) return { partes: (m.privado ? TEXTO_AJUDA_PRIVADO_COMPLETA : TEXTO_AJUDA_COMPLETA).split('\n\n') };
   if (!c.freio.podePerguntar()) return { partes: [TEXTO_LIMITE] };
   const marca = { entrouOuConfirmou: false };
-  // Uma ação que rodou sem erro vira ✅ no fim (as de leitura não contam: não estão aqui).
+  // Uma ação rodou sem erro? (as de leitura não contam: não estão aqui)
   let fez = false;
   const acoes = (m.privado ? [...ferramentasDeAcao(m, c, marca), ...ferramentasDoOrganizador(m, c), ...ferramentasDeMensalistas(m, c)] : ferramentasDeAcao(m, c, marca)).map(
     (f): Ferramenta => ({
@@ -518,8 +508,6 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
       },
     }),
   );
-  // A IA leva alguns segundos: a ampulheta mostra logo que a mensagem foi vista.
-  c.reagir?.(REACAO_PENSANDO);
   // No privado, a IA vê as últimas falas: "troca o Caio pelo Jonas" e "desfaz" dependem do que veio antes.
   // No grupo, as últimas coisas que ele respondeu ali (2 horas): "e ele?", "isso", "foi o que tu disse".
   const historico = m.privado ? (m.remetenteTelefone ? c.memoria?.historico(m.remetenteTelefone, m.quando) : undefined) : c.memoria?.historicoDoGrupo(m.quando);
@@ -538,7 +526,7 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
   });
   c.freio.registrarPergunta();
   const partes = Array.isArray(r) ? r : [r];
-  const desfecho: Desfecho = fez ? 'acao' : partes.length === 1 && (partes[0] === ERRO_IA || partes[0] === TEXTO_IA_FORA) ? 'erro' : 'resposta';
+  const desfecho: Desfecho = fez ? 'acao' : 'resposta';
   if (!marca.entrouOuConfirmou) return { partes, desfecho };
   // Entrou ou confirmou alguém: a lista atual vai junto, se a resposta ainda não a trouxe.
   const lista = await listaAtual(m, c);
@@ -1424,13 +1412,12 @@ export const ESPERA_MAXIMA_LIMITE_MS = 10 * 60_000;
 const dormir = (ms: number) => new Promise<void>((ok) => setTimeout(ok, ms));
 
 /**
- * Envia; se o limite de envio (por minuto ou por hora) segurar, põe a ⌛ na mensagem (uma vez) e tenta
+ * Envia; se o limite de envio (por minuto ou por hora) segurar, espera e tenta
  * de novo quando o limite disser, até `ESPERA_MAXIMA_LIMITE_MS` no total. O limite do dia não espera.
  */
 async function enviarEsperandoLimite(
   enviar: () => Promise<void | 'cancelada'>,
   c: ContextoDaResposta,
-  ampulheta: { posta: boolean },
 ): Promise<void | 'cancelada'> {
   let esperou = 0;
   for (;;) {
@@ -1441,10 +1428,6 @@ async function enviarEsperandoLimite(
       // Um pouco além do que o limite pede: a vaga abre de verdade e a próxima tentativa passa.
       const espera = Math.max(5_000, err.esperarMs + 2_000);
       if (esperou + espera > ESPERA_MAXIMA_LIMITE_MS) throw err;
-      if (!ampulheta.posta) {
-        c.reagir?.(REACAO_PENSANDO);
-        ampulheta.posta = true;
-      }
       c.log(`resposta segurada pelo limite (por ${err.tipo}); tenta de novo em ${Math.round(espera / 1000)} s`);
       await (c.esperar ?? dormir)(espera);
       esperou += espera;
@@ -1557,13 +1540,8 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
     return null;
   };
   if (cancelavel?.()) return descartar();
-  // Na pergunta à IA a ampulheta já está na mensagem; num comando, só aparece se o limite segurar.
-  const ampulheta = { posta: desfecho !== undefined };
-  /** A resposta saiu (inteira ou em parte): a reação final e o freio. */
+  /** A resposta saiu (inteira ou em parte): conta no freio. */
   const terminar = (): Resposta => {
-    // Depois da resposta (não antes: o ✅ não pode aparecer com o texto ainda sendo digitado).
-    if (desfecho) c.reagir?.(REACAO_FINAL[desfecho]);
-    else if (ampulheta.posta) c.reagir?.(REACAO_FINAL.resposta);
     c.freio.registrarResposta();
     // Se grava `estado.ultimo` quem decide é o chamador, depois do ack, com `podeGravarLista`.
     return { texto: r.texto, ehListaCompleta: r.gravar !== undefined, gravar: r.gravar };
@@ -1574,16 +1552,16 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
   try {
     if (partes.length > 1 && c.enviarPartes) {
       const enviarPartes = c.enviarPartes;
-      if ((await enviarEsperandoLimite(() => (op ? enviarPartes(partes, op) : enviarPartes(partes)), c, ampulheta)) === 'cancelada') return descartar();
+      if ((await enviarEsperandoLimite(() => (op ? enviarPartes(partes, op) : enviarPartes(partes)), c)) === 'cancelada') return descartar();
     } else {
       for (const [i, parte] of partes.entries()) {
         const enviar = () => (i === 0 && op ? c.enviar(parte, op) : c.enviar(parte));
-        if ((await enviarEsperandoLimite(enviar, c, ampulheta)) === 'cancelada') return descartar();
+        if ((await enviarEsperandoLimite(enviar, c)) === 'cancelada') return descartar();
         enviadas++;
       }
     }
   } catch (err) {
-    // Parte da resposta já chegou (ou pode ter chegado): não é erro para quem pediu (nada de ❌).
+    // Parte da resposta já chegou (ou pode ter chegado): não é erro para quem pediu.
     if (enviadas > 0 || err instanceof EnvioIncerto) {
       // Nenhuma parte confirmada não é "pela metade": o WhatsApp só não confirmou, e ela pode ter saído inteira.
       c.log(
@@ -1594,8 +1572,6 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
       return terminar();
     }
     c.log(`resposta não saiu (não tenta de novo): ${(err as Error).message}`);
-    // Segurada além da espera máxima (ou limite do dia): o ❌ diz que não vai sair, em vez de ⌛ para sempre.
-    if (ampulheta.posta || err instanceof ErroDeLimite) c.reagir?.(REACAO_FINAL.erro);
     return null;
   }
   return terminar();

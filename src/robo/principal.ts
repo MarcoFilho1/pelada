@@ -409,18 +409,6 @@ async function laco(): Promise<void> {
     await wa.enviar(conversa, texto);
   };
 
-  // A reação que está em cada mensagem (só enquanto ela é tratada): não manda a mesma de novo.
-  const reacoes = new Map<string, string>();
-  /** Reação na mensagem recebida, sem esperar: uma reação que não sai só fica no log. */
-  const reagirEm = (conversa: string, id: string) => (emoji: string) => {
-    if ((reacoes.get(id) ?? '') === emoji) return;
-    reacoes.set(id, emoji);
-    void (async () => {
-      const wa = await conexao!;
-      await wa.reagir?.(conversa, id, emoji);
-    })().catch((err) => log(`reação ${emoji || '(tirar)'} não saiu: ${(err as Error).message}`));
-  };
-
   /** Pelo ZapGate: as partes da resposta numa entrega só (uma no limite; canceláveis até a 1ª sair). */
   const enviarPartesNoPrivado = (conversa: string) => async (partes: string[], op?: { cancelavel?: () => boolean }) => {
     const wa = await conexao!;
@@ -693,21 +681,7 @@ async function laco(): Promise<void> {
   // Memória curta de cada privado de organizador (falas e o que dá para desfazer), só enquanto o robô roda.
   const memoria = new ConversasPrivadas(join(pasta, 'conversas-privadas.json'));
 
-  /**
-   * Trata o pedido e, no fim, nunca deixa a ⌛ da mensagem para trás (ignorada, limite, erro), a não
-   * ser que a resposta tenha sido descartada para refazer com a mensagem nova (aí a ⌛ continua).
-   */
   const tratar = async (m: MensagemRecebida, cancelar?: Cancelamento) => {
-    try {
-      await tratarPedido(m, cancelar);
-    } finally {
-      if (m.id && !cancelar?.cancelou) {
-        if (reacoes.get(m.id) === '⏳') reagirEm(m.grupoId, m.id)('');
-        reacoes.delete(m.id);
-      }
-    }
-  };
-  const tratarPedido = async (m: MensagemRecebida, cancelar?: Cancelamento) => {
     if (m.privado && m.remetenteTelefone && ehAdmin(m.remetenteTelefone, admins)) conversas.set(m.remetenteTelefone, m.grupoId);
     // O que de fato saiu, para o diário das conversas (a auto-revisão lê).
     const enviado: string[] = [];
@@ -808,7 +782,6 @@ async function laco(): Promise<void> {
               },
             }
           : {}),
-        ...(m.id ? { reagir: reagirEm(m.grupoId, m.id) } : {}),
         ...(cancelar ? { cancelar } : {}),
         pix: pixDosOrganizadores,
         ...(conversaMensalistas ? { mensalistas: { gestor: (t: string, n: string | null) => gestorPeloTelefone(t, n), conversa: conversaMensalistas } } : {}),
@@ -832,13 +805,9 @@ async function laco(): Promise<void> {
       log(`erro ao responder (não tenta de novo): ${(err as Error).message}`);
     }
   };
-  // Privado: a ⌛ aparece já na primeira mensagem (só para organizador, que é quem o robô atende).
   const pedidosDoPrivado = new PedidosDoPrivado({
     agendar: (tarefa) => void emFila(tarefa),
     tratar,
-    aoComecar: (m) => {
-      if (m.id && m.remetenteTelefone !== null && ehAdmin(m.remetenteTelefone, admins)) reagirEm(m.grupoId, m.id)('⏳');
-    },
   });
   // ---- Pix dos diaristas: lembrete no fim da pelada, comprovantes no grupo, aviso ao dono ----
   const pix: Pix | null = process.env.ROBO_PIX_VALOR && process.env.ROBO_PIX_CHAVE ? { valor: process.env.ROBO_PIX_VALOR, chave: process.env.ROBO_PIX_CHAVE } : null;
@@ -932,7 +901,7 @@ async function laco(): Promise<void> {
       hoje,
       desde: mens?.desde ?? hoje,
     });
-    /** Além do ✅, confirma com uma frase curta (no grupo, ou a quem encaminhou). */
+    /** Confirma com uma frase curta (no grupo, ou a quem encaminhou). */
     const confirmarPagamento = async (quem: string, oque: 'mensalidade' | 'diária') => {
       const frases = [`Caiu, ${quem}, ${oque} confirmada`, `Recebi a ${oque} de ${quem}, valeu`, `Boa ${quem}, ${oque} tá paga`, `Fechou, ${quem}, marquei tua ${oque}`];
       const frase = frases[Math.floor(Math.random() * frases.length)];
@@ -943,15 +912,10 @@ async function laco(): Promise<void> {
         log(`confirmação do pagamento não saiu: ${(err as Error).message}`);
       }
     };
-    const ok = () => {
-      reagirEm(m.grupoId, m.id!)('✅');
-      reacoes.delete(m.id!);
-    };
     const novo = { codigo: leitura.codigo ?? null, mensagemId: m.id, pagador: leitura.pagador, valorCentavos: leitura.valor === null ? null : Math.round(leitura.valor * 100), quando: now };
     if (decisao.tipo === 'ignorar') return true;
     if (decisao.tipo === 'ja_pago') {
       await Mensalidades.guardarJaPago(db, mens!.mes, novo);
-      ok();
       return true;
     }
     if (decisao.tipo === 'recusado') {
@@ -969,7 +933,6 @@ async function laco(): Promise<void> {
         try {
           await Mensalidades.marcarPagas(db, mens!.mes, [decisao.pessoa.jogadorId], { quem: 'comprovante', descricao: `marcar ${decisao.pessoa.nome} como pago (comprovante)`, now, origem: 'comprovante', comprovante: novo });
           await Mensalidades.anotarAviso(db, mens!.mes, 'novidade', now);
-          ok();
           log(`mensalidade de ${decisao.pessoa.nome} paga por comprovante`);
           await confirmarPagamento(decisao.pessoa.nome, 'mensalidade');
           return true;
@@ -988,7 +951,6 @@ async function laco(): Promise<void> {
     const atual = estado.cobranca;
     if (!atual) return true;
     const d = decisao.pessoa;
-    ok();
     if (d && jaPagou(atual, d.jogadorId)) return true;
     const nome = d?.nome ?? m.remetenteNome?.trim() ?? 'alguém';
     estado = {

@@ -1549,103 +1549,30 @@ describe('privado: memória da conversa, troca nos times e desfazer', () => {
   });
 });
 
-describe('reações na mensagem (perguntas à IA)', () => {
-  it('⌛ antes de perguntar; só respondeu: tira a ampulheta depois do envio', async () => {
-    const ordem: string[] = [];
-    const c = ctx({
-      reagir: vi.fn((e: string) => void ordem.push(`reagir ${e}`)),
-      perguntar: vi.fn(async () => {
-        ordem.push('perguntar');
-        return 'O João está na lista.';
-      }),
-      enviar: vi.fn(async () => void ordem.push('enviar')),
-    });
-    await responder(msg('quem vai?'), c);
-    expect(ordem).toEqual(['reagir ⏳', 'perguntar', 'enviar', 'reagir ']);
-  });
-
-  it('a IA fez uma ação: ✅ no fim', async () => {
-    const c = ctx({
-      reagir: vi.fn(),
-      perguntar: vi.fn(async (_t: string, op: { acoes: ReturnType<typeof ferramentasDeAcao> }) => {
-        await op.acoes.find((f) => f.nome === 'remover_jogador')!.executar({ nome: 'Ana' });
-        return 'Feito.';
-      }),
-    });
-    await responder(msg('me tira'), c);
-    expect(c.reagir).toHaveBeenNthCalledWith(1, '⏳');
-    expect(c.reagir).toHaveBeenLastCalledWith('✅');
-  });
-
-  it('ação que falhou não vale ✅', async () => {
-    const c = ctx({
-      reagir: vi.fn(),
-      perguntar: vi.fn(async (_t: string, op: { acoes: ReturnType<typeof ferramentasDeAcao> }) => {
-        await op.acoes.find((f) => f.nome === 'cadastrar_jogadores')!.executar({ pessoas: 'Pedro' }).catch(() => {});
-        return 'Faltou a nota.';
-      }),
-    });
-    await responder(msg('bota o Pedro no sistema aí', { remetenteTelefone: ADMIN }), c);
-    expect(c.reagir).toHaveBeenLastCalledWith('');
-  });
-
-  it('IA com erro, ou a resposta não saiu: ❌', async () => {
-    const erro = ctx({ reagir: vi.fn(), perguntar: vi.fn(async () => ERRO_IA) });
-    await responder(msg('quem vai?'), erro);
-    expect(erro.reagir).toHaveBeenLastCalledWith('❌');
-    const semEnvio = ctx({ reagir: vi.fn(), enviar: vi.fn(async () => Promise.reject(new Error('caiu'))) });
-    await responder(msg('quem vai?'), semEnvio);
-    expect(semEnvio.reagir).toHaveBeenLastCalledWith('❌');
-  });
-
-  it('comando pronto (sem IA) ou limite de perguntas: não reage', async () => {
-    const c = ctx({ reagir: vi.fn() });
-    await responder(msg('lista'), c);
-    await responder(msg('artilheiro'), c);
-    expect(c.reagir).not.toHaveBeenCalled();
-  });
-
-  it('no privado também', async () => {
-    const c = ctx({ reagir: vi.fn() });
-    await responder(msg('como tá a lista?', { privado: true, grupoId: 'conversa', remetenteTelefone: ADMIN, mencionaORobo: false }), c);
-    expect((c.reagir as ReturnType<typeof vi.fn>).mock.calls.map((x) => x[0])).toEqual(['⏳', '']);
-  });
-});
-
 describe('limite de envio do ZapGate segurando a resposta', () => {
   const limite = (tipo: 'minuto' | 'hora' | 'dia', esperarMs = 30_000) => new ErroDeLimite(`limite por ${tipo}`, tipo, esperarMs);
 
-  it('comando segurado: ⌛, espera, manda e tira a ⌛', async () => {
+  it('comando segurado: espera e manda', async () => {
     const esperas: number[] = [];
     const enviar = vi.fn().mockRejectedValueOnce(limite('minuto', 20_000)).mockResolvedValue(undefined);
-    const c = ctx({ reagir: vi.fn(), enviar, esperar: async (ms: number) => void esperas.push(ms) });
+    const c = ctx({ enviar, esperar: async (ms: number) => void esperas.push(ms) });
     const r = await responder(msg('lista'), c);
     expect(r?.texto).toContain(LISTA);
     expect(enviar).toHaveBeenCalledTimes(2);
     expect(esperas).toEqual([22_000]);
-    expect((c.reagir as ReturnType<typeof vi.fn>).mock.calls.map((x) => x[0])).toEqual(['⏳', '']);
   });
 
-  it('pergunta à IA segurada: não repete a ⌛; no fim, a reação de sempre', async () => {
-    const enviar = vi.fn().mockRejectedValueOnce(limite('hora', 60_000)).mockResolvedValue(undefined);
-    const c = ctx({ reagir: vi.fn(), enviar, esperar: async () => {} });
-    await responder(msg('quem vai?'), c);
-    expect((c.reagir as ReturnType<typeof vi.fn>).mock.calls.map((x) => x[0])).toEqual(['⏳', '']);
-  });
 
-  it('espera demais (ou limite do dia): desiste com ❌', async () => {
-    const longo = ctx({ reagir: vi.fn(), enviar: vi.fn(async () => Promise.reject(limite('hora', 3_400_000))), esperar: async () => {} });
+  it('espera demais (ou limite do dia): desiste', async () => {
+    const longo = ctx({ enviar: vi.fn(async () => Promise.reject(limite('hora', 3_400_000))), esperar: async () => {} });
     expect(await responder(msg('lista'), longo)).toBeNull();
-    expect(longo.reagir).toHaveBeenLastCalledWith('❌');
     const enviarSempre = vi.fn(async () => Promise.reject(limite('minuto', 60_000)));
-    const sempre = ctx({ reagir: vi.fn(), enviar: enviarSempre, esperar: async () => {} });
+    const sempre = ctx({ enviar: enviarSempre, esperar: async () => {} });
     expect(await responder(msg('lista'), sempre)).toBeNull();
     expect(enviarSempre.mock.calls.length).toBeGreaterThan(5);
-    expect(sempre.reagir).toHaveBeenLastCalledWith('❌');
-    const dia = ctx({ reagir: vi.fn(), enviar: vi.fn(async () => Promise.reject(limite('dia'))), esperar: async () => {} });
+    const dia = ctx({ enviar: vi.fn(async () => Promise.reject(limite('dia'))), esperar: async () => {} });
     expect(await responder(msg('lista'), dia)).toBeNull();
     expect(dia.enviar).toHaveBeenCalledTimes(1);
-    expect(dia.reagir).toHaveBeenLastCalledWith('❌');
   });
 });
 
@@ -1697,11 +1624,10 @@ describe('privado: 1ª parte cancelada no ZapGate quando chega outra mensagem', 
       chegou = true; // a pessoa escreveu enquanto a 1ª parte "digitava"
       return op?.cancelavel?.() ? ('cancelada' as const) : undefined;
     });
-    const c = ctx({ cancelar, enviar, reagir: vi.fn(), perguntar: vi.fn(async () => ['Oxe, faço um bocado de coisa', 'Quer começar por qual?']) });
+    const c = ctx({ cancelar, enviar, perguntar: vi.fn(async () => ['Oxe, faço um bocado de coisa', 'Quer começar por qual?']) });
     expect(await responder(msg('o que você faz?', PRIV), c)).toBeNull();
     expect(cancelar.cancelou).toBe(true);
     expect(enviar).toHaveBeenCalledTimes(1);
-    expect(c.reagir).not.toHaveBeenCalledWith('❌');
   });
 
   it('só a 1ª parte é cancelável; ação feita pela IA nunca é', async () => {
@@ -1724,25 +1650,23 @@ describe('privado: 1ª parte cancelada no ZapGate quando chega outra mensagem', 
 });
 
 describe('resposta que saiu pela metade', () => {
-  it('a 2ª parte bateu no limite: sem ❌ (a ⌛ sai), e fica no log', async () => {
+  it('a 2ª parte bateu no limite: fica no log', async () => {
     const enviar = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValue(new ErroDeLimite('limite por hora', 'hora', 3_000_000));
-    const c = ctx({ reagir: vi.fn(), enviar, esperar: async () => {}, perguntar: vi.fn(async () => ['Oxe, faço um bocado', 'Quer começar por qual?']) });
+    const c = ctx({ enviar, esperar: async () => {}, perguntar: vi.fn(async () => ['Oxe, faço um bocado', 'Quer começar por qual?']) });
     const r = await responder(msg('o que você faz?', { privado: true, grupoId: 'conversa', remetenteTelefone: ADMIN, mencionaORobo: false }), c);
     expect(r).not.toBeNull();
-    expect((c.reagir as ReturnType<typeof vi.fn>).mock.calls.map((x) => x[0])).toEqual(['⏳', '']);
     expect(c.log).toHaveBeenCalledWith(expect.stringContaining('resposta saiu pela metade (1 de 2 partes)'));
   });
 });
 
 describe('resposta sem confirmação', () => {
-  it('nenhuma parte confirmada: o log não diz "pela metade", e não sai ❌', async () => {
+  it('nenhuma parte confirmada: o log não diz "pela metade"', async () => {
     const enviar = vi.fn().mockRejectedValue(new EnvioIncerto('O servidor do WhatsApp não confirmou a mensagem a tempo; ela pode ter saído.'));
-    const c = ctx({ reagir: vi.fn(), enviar, esperar: async () => {}, perguntar: vi.fn(async () => ['Oxe, faço um bocado', 'Quer começar por qual?']) });
+    const c = ctx({ enviar, esperar: async () => {}, perguntar: vi.fn(async () => ['Oxe, faço um bocado', 'Quer começar por qual?']) });
     const r = await responder(msg('o que você faz?', { privado: true, grupoId: 'conversa', remetenteTelefone: ADMIN, mencionaORobo: false }), c);
     expect(r).not.toBeNull();
     expect(c.log).toHaveBeenCalledWith(expect.stringContaining('resposta sem confirmação do WhatsApp (pode ter saído)'));
     expect(c.log).not.toHaveBeenCalledWith(expect.stringContaining('pela metade'));
-    expect((c.reagir as ReturnType<typeof vi.fn>).mock.calls.map((x) => x[0])).not.toContain('❌');
   });
 });
 
@@ -1779,9 +1703,8 @@ describe('privado com enviarPartes (ZapGate): uma entrega só', () => {
 describe('envio incerto (fila do ZapGate sem confirmação)', () => {
   it('pode ter saído: sem ❌', async () => {
     const enviarPartes = vi.fn(async () => Promise.reject(new EnvioIncerto('sem confirmação')));
-    const c = ctx({ reagir: vi.fn(), enviarPartes, perguntar: vi.fn(async () => ['a', 'b']) });
+    const c = ctx({ enviarPartes, perguntar: vi.fn(async () => ['a', 'b']) });
     await responder(msg('oi', { privado: true, grupoId: 'conversa', remetenteTelefone: ADMIN, mencionaORobo: false }), c);
-    expect(c.reagir).not.toHaveBeenCalledWith('❌');
   });
 });
 

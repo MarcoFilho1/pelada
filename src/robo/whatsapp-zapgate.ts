@@ -325,16 +325,6 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
       const r = await wa.downloadMedia(id);
       return { bytes: Buffer.from(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? 'application/octet-stream' };
     },
-    // A reação passa pelas mesmas regras do ZapGate (tem limite próprio por hora). Ao reagir ele
-    // também marca a mensagem como lida. Espera só ser aceita na fila, não o ack.
-    async reagir(conversa: string, mensagemId: string, emoji: string): Promise<void> {
-      if (fatal) throw fatal;
-      try {
-        await wa.react(conversa, mensagemId, emoji, { wait: 'queued' });
-      } catch (err) {
-        throw new Error(explicarErro(err));
-      }
-    },
     async fechar(): Promise<void> {
       await new Promise<void>((ok) => servidor.close(() => ok()));
     },
