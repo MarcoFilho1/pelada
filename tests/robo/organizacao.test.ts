@@ -99,3 +99,30 @@ describe('a mensagem é com o robô?', () => {
     expect(lerEventoDoZapGate({ ...e, replies_to_me: true } as never, [], T.getTime() / 1000)!.citaOutro).toBeUndefined();
   });
 });
+
+describe('quem pediu continua a conversa (01/12)', () => {
+  const T = new Date('2026-12-01T18:31:37-03:00');
+  const em = (seg: number, texto: string, over = {}) => ({ texto, quando: new Date(T.getTime() + seg * 1000), grupoId: 'o', remetenteTelefone: '5583900000001', remetenteNome: 'Ana', mencionaORobo: false, respondeAoRobo: false, ...over }) as never;
+  const nova = (para: string | null = '5583900000001') => {
+    const c = new ConversaDaOrg();
+    c.disse(['Envio no grupo lembrando Bia, certo?'], T, para);
+    return c;
+  };
+  it('a resposta dela vale do jeito que for', () => {
+    for (const t of ['Manda', 'envia', 'Pode enviar no grupo', 'sim, lembra eles', 'já pode', 'lembra só a Bia']) expect([t, nova().continua(em(9, t))]).toEqual([t, true]);
+  });
+  it('outra pessoa, depois de 3 min, risada, citando outro ou com pergunta no meio: não', () => {
+    expect(nova().continua(em(9, 'Manda', { remetenteTelefone: '5583900000002' }))).toBe(false);
+    expect(nova().continua(em(181, 'Manda'))).toBe(false);
+    expect(nova().continua(em(9, 'kkkkk'))).toBe(false);
+    expect(nova().continua(em(9, 'valeu'))).toBe(false);
+    expect(nova().continua(em(9, 'Manda', { citaOutro: true }))).toBe(false);
+    expect(nova(null).continua(em(9, 'Manda'))).toBe(false);
+    const c = nova();
+    c.ouviu('vai jogar hoje?');
+    expect(c.continua(em(20, 'Manda'))).toBe(false);
+    const d = new ConversaDaOrg();
+    d.disse(['Lembrei lá'], T, '5583900000001');
+    expect(d.continua(em(9, 'Manda'))).toBe(false);
+  });
+});

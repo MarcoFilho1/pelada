@@ -1496,7 +1496,8 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
       if (!p) throw new ErroDeFerramenta('Pedido inválido.');
       // A IA às vezes emenda um lembrete que ninguém pediu: a mensagem precisa falar disso.
       if ((p.tipo === 'lembrar' && !/lembr|cobr|avis|cutuc|chama/iu.test(m.texto)) || (p.tipo === 'abrir' && !/abr|come[cç]|inici|cobr/iu.test(m.texto))) {
-        throw new ErroDeFerramenta('A pessoa não pediu isso agora. Só responda o que ela perguntou.');
+        const noAr = await conversa.textoDaPergunta(gestor.indice, m.quando).catch(() => null);
+        throw new ErroDeFerramenta(noAr ? `A pessoa não pediu isso de novo. A pergunta no ar é: "${noAr}". Se ela concordou ("pode enviar no grupo"), use mensalidade_responder com "sim".` : 'A pessoa não pediu isso agora. Só responda o que ela perguntou.');
       }
       // Pela IA, nada muda sem a pessoa ver o que vai acontecer e confirmar.
       return prontoEmPartes(await conversa.executar(p, gestor, m.quando, { confirmar: altera }), altera ? 'acao' : 'lista');

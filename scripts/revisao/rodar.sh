@@ -54,6 +54,14 @@ falhou() {
 if (( MEIA_HORA )); then
   HORA=$(TZ=America/Recife date +%-H)
   (( HORA >= 8 && HORA < 22 )) || exit 0
+  # O resumo do dia, uma vez, na rodada das 21h (mesmo sem conversa nova ou com PR esperando).
+  if (( HORA == 21 )) && [[ "$(cat "$REVISAO_DIR/resumo-mandado.txt" 2>/dev/null)" != "$HOJE" ]]; then
+    VEZES=$(grep -c "^$HOJE" "$REVISAO_DIR/rodadas.txt" 2>/dev/null); ACHOU=$(grep "^$HOJE" "$REVISAO_DIR/rodadas.txt" 2>/dev/null | awk '{s+=$2} END {print s+0}')
+    NO_AR="$(cd "$(dirname "$0")" && gh pr list --state merged --limit 30 --json number,headRefName --jq '[.[] | select(.headRefName | startswith("revisao/'$HOJE'")) | .number] | join(" ")' 2>/dev/null)"
+    JUNTOS=0; for n in ${=NO_AR}; do JUNTOS=$(( JUNTOS + $(grep "^$HOJE [0-9]* $n\$" "$REVISAO_DIR/rodadas.txt" 2>/dev/null | awk '{s+=$2} END {print s+0}') )); done
+    printf '{"quando":"%s","status":"resumo","vezes":%d,"achou":%d,"noAr":%d}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${VEZES:-0}" "${ACHOU:-0}" "$JUNTOS" > "$REVISAO_DIR/resumo.tmp"
+    entregar "$REVISAO_DIR/resumo.tmp" && echo "$HOJE" > "$REVISAO_DIR/resumo-mandado.txt"
+  fi
   # Um PR dela esperando o "pode mergear": outra rodada o trocaria por baixo de quem vai aprovar.
   ABERTOS="$(cd "$(dirname "$0")" && gh pr list --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("revisao/"))] | length')" || { echo "$(date '+%F %R') sem acesso ao GitHub, a revisão fica para a próxima"; exit 0; }
   (( ABERTOS == 0 )) || exit 0
@@ -143,6 +151,8 @@ entregar "$REVISAO_DIR/saida.json"
 if ! grep -q '"status" *: *"falhou"' <<< "$RESULTADO"; then
   [[ -n "${AGORA:-}" ]] && echo "$AGORA" > "$REVISAO_DIR/ultima.txt"
   echo "$CONTAGEM" > "$REVISAO_DIR/vistas.txt"
+  # Para o resumo do dia: quantas coisas achou e em que PR.
+  python3 -c 'import json,sys; r=json.loads(sys.argv[1]); print(sys.argv[2], len(r.get("problemas") or []), r.get("pr") or 0)' "$RESULTADO" "$HOJE" >> "$REVISAO_DIR/rodadas.txt" 2>/dev/null
 fi
 echo "$(date '+%F %R') revisão terminou: $RESULTADO"
 rmdir "$REVISAO_DIR/rodando" 2>/dev/null

@@ -165,3 +165,14 @@ describe('CaixaDaRevisao', () => {
     expect(existsSync(join(p, 'mergeando.json'))).toBe(false);
   });
 });
+
+describe('resumo do dia', () => {
+  const r = (vezes: number, achou: number, noAr: number) => avisoDaRevisao({ quando: '2026-12-02T00:00:00Z', status: 'resumo', vezes, achou, noAr }, new Date('2026-12-01T21:01:00-03:00'));
+  it('conta as vezes, o que achou e o que está no ar', () => {
+    expect(r(6, 2, 1)).toEqual(['Hoje olhei as conversas 6 vezes, achei 2 coisas, 1 já tá no ar e 1 espera o teu *pode mergear*']);
+    expect(r(1, 1, 1)).toEqual(['Hoje olhei as conversas 1 vez, achei 1 coisa, 1 já tá no ar']);
+    expect(r(3, 2, 0)).toEqual(['Hoje olhei as conversas 3 vezes, achei 2 coisas, 2 esperam o teu *pode mergear*']);
+    expect(r(4, 0, 0)).toEqual(['Hoje olhei as conversas 4 vezes e não achei nada pra arrumar']);
+    expect(r(0, 0, 0)).toEqual(['Hoje não teve conversa nova pra eu olhar']);
+  });
+});
