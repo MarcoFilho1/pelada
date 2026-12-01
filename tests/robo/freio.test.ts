@@ -55,6 +55,6 @@ describe('Freio', () => {
   it('textos', () => {
     expect(LIMITE_PERGUNTAS).toBe(60);
     expect(LIMITE_RESPOSTAS).toBe(10);
-    expect(TEXTO_LIMITE).toBe('🛑 Por hoje acabaram as perguntas livres. Os comandos continuam valendo: mande *ajuda* para ver todos.');
+    expect(TEXTO_LIMITE).toBe('Por hoje já conversei o que dava, mas os comandos funcionam. Manda *ajuda*');
   });
 });

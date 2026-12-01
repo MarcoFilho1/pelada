@@ -50,8 +50,8 @@ export function avisoDaBateria(l: Leitura, avisado: number | null): { avisado: n
 }
 
 export function textoDaBateria(nivel: number): string {
-  if (nivel <= 5) return `🪫 Bateria do celular do robô em ${nivel}%. Ponha para carregar agora: se o aparelho desligar, o robô para.`;
-  return `🔋 Bateria do celular do robô em ${nivel}%. Ponha para carregar: se o aparelho desligar, o robô para.`;
+  if (nivel <= 5) return `Tô com ${nivel}% de bateria, põe pra carregar agora`;
+  return `Meu celular tá com ${nivel}%, põe pra carregar senão eu apago`;
 }
 
 /** Os números de `ROBO_BATERIA_AVISAR` (separados por vírgula), só os dígitos. */

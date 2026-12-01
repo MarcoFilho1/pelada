@@ -23,7 +23,8 @@ import { respostaCadastro } from './cadastro-zap';
 import { mudarNota, textoDasNotas, urlDoSite } from './organizador-zap';
 import { consultar } from './consultas';
 import { ferramentasDeLeitura } from './ferramentas';
-import { fotografar } from './foto';
+import { fotografar, juntarNomes } from './foto';
+import { emMensagensCurtas } from './persona';
 import { Freio } from './freio';
 import { criarCliente, perguntarEmPartes, type UsoDaIA } from './ia';
 import { ConversasPrivadas } from './conversa-privada';
@@ -349,6 +350,12 @@ async function laco(): Promise<void> {
   let conversaMensalistas: Mensalistas | null = null;
   // Uma conexão só, aberta abaixo; mensagens que chegam enquanto ela abre esperam por ela.
   let conexao: Promise<WhatsApp> | null = null;
+  /** Conversa em parágrafos sai em mensagens curtas, numa entrega só; lista, times e ranking saem inteiros. */
+  const enviarSeparado = async (wa: WhatsApp, jid: string, texto: string): Promise<void> => {
+    const partes = emMensagensCurtas(texto);
+    if (partes.length > 1 && wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
+    else await wa.enviar(jid, texto);
+  };
   /**
    * Resumo e lembrete do fim da pelada, no grupo: à noite até as 23:30 (passam do silêncio das
    * 23:00) ou, se não deu, na manhã seguinte até o meio-dia. `ate`: o fim da janela da vez.
@@ -356,7 +363,7 @@ async function laco(): Promise<void> {
   const enviarNoFimDaPelada = async (texto: string, ate: Date) => {
     const wa = await conexao!;
     if (new Date() >= ate) throw new Error('passou da hora; o fim da pelada não sai mais nesta janela');
-    await wa.enviar(grupoId, texto);
+    await enviarSeparado(wa, grupoId, texto);
   };
   /**
    * O app do celular cria este arquivo enquanto tem partida aberta ou partida anotada que ainda não
@@ -467,7 +474,7 @@ async function laco(): Promise<void> {
         }
         // O limite por hora recusou? O aviso espera a vaga e sai depois, em vez de se perder
         // (os avisos já saem em segundo plano: esperar aqui não segura a resposta de ninguém).
-        await comEsperaDoLimite(() => wa.enviar(jid, texto), {
+        await comEsperaDoLimite(() => enviarSeparado(wa, jid, texto), {
           aoEsperar: (tipo, ms) => log(`aviso a um organizador segurado pelo limite (por ${tipo}); tenta de novo em ${Math.round(ms / 1000)} s`),
         });
       } catch (err) {
@@ -488,7 +495,7 @@ async function laco(): Promise<void> {
     diaDoAvisoDaIa = hoje;
     // `exceto` = os outros organizadores: o aviso vai só para o dono, que é quem cuida da chave.
     void avisarOrganizadores(
-      `⚠️ A IA do robô parou: ${motivo}. Os comandos continuam funcionando; as perguntas livres respondem que a conversa está de folga. Confira o crédito e o limite de gasto da chave da Anthropic.`,
+      `Minha parte de conversa parou: ${motivo}\n\nOs comandos ainda funcionam, dá uma olhada no crédito da chave`,
       admins.slice(1),
     ).catch(() => {});
   };
@@ -776,7 +783,7 @@ async function laco(): Promise<void> {
         notas: () => textoDasNotas(db),
         linkAnotar: async (quem, n) => {
           const r = await criarLinkAnotador(db, quem, n);
-          return r.ok ? { url: `${urlSite}/anotar/${r.chave}`, data: r.data } : { erro: '📅 A lista da próxima quarta ainda não abriu; o link de anotar sai quando ela abrir.' };
+          return r.ok ? { url: `${urlSite}/anotar/${r.chave}`, data: r.data } : { erro: 'A lista só abre segunda, aí sai o link de anotar' };
         },
         mudarNota: (nome, nota) => mudarNota(db, nome, nota),
         urlSite,
@@ -1038,7 +1045,7 @@ async function laco(): Promise<void> {
     const c = estado.cobranca;
     if (!pix || !horaDoLembreteDiario(c, now)) return;
     if (now.getTime() - ligadoEm < ESPERA_DEPOIS_DE_LIGAR_MS) return;
-    await (await conexao!).enviar(grupoId, await natural(textoDoLembreteDiario(c, pix), 'grupo', quemFalta(c).map((d) => d.nome)));
+    await enviarSeparado(await conexao!, grupoId, await natural(textoDoLembreteDiario(c, pix), 'grupo', quemFalta(c).map((d) => d.nome)));
     estado = { ...estado, cobranca: aposLembrar(estado.cobranca ?? c, now) };
     gravar(estado);
     log(`lembrete diário do Pix mandado (faltam ${quemFalta(c).length})`);
@@ -1052,7 +1059,7 @@ async function laco(): Promise<void> {
       const destino = await enderecoDoDono();
       if (!destino) throw new Error('o número do dono (ROBO_DONO) não tem WhatsApp');
       conversaMensalistas?.falouOutraCoisa();
-      await (await conexao!).enviar(destino, textoParaODono(c));
+      await enviarSeparado(await conexao!, destino, textoParaODono(c));
       estado = { ...estado, cobranca: { ...c, avisarDonoEm: null } };
       log('aviso do Pix mandado ao dono da pelada');
       // A cópia (para quem acompanha) não atrasa nem desfaz o aviso: falha só fica no log.
@@ -1079,33 +1086,33 @@ async function laco(): Promise<void> {
     situacao: () => (cobrancaAtiva(estado.cobranca, new Date()) ? textoParaODono(estado.cobranca) : null),
     marcar: (nome: string, now: Date) => {
       const c = estado.cobranca;
-      if (!cobrancaAtiva(c, now)) return 'Não tem cobrança de Pix aberta agora.';
+      if (!cobrancaAtiva(c, now)) return 'Não tem Pix pra cobrar agora';
       const d = casarDiarista(c, [nome]);
       if (!d) return `Não achei ${nome} entre os diaristas: ${c.diaristas.map((x) => x.nome).join(', ')}.`;
-      if (jaPagou(c, d.jogadorId)) return `${d.nome} já estava marcado como pago.`;
+      if (jaPagou(c, d.jogadorId)) return `${d.nome} já tava marcado`;
       estado = { ...estado, cobranca: registrarPagamento(c, { jogadorId: d.jogadorId, nome: d.nome, quando: now.toISOString(), mensagemId: 'manual' }, now) };
       gravar(estado);
       log(`pagamento do Pix marcado na mão: ${d.nome}`);
-      return `✅ ${d.nome} marcado como pago.`;
+      return `Marquei ${d.nome}`;
     },
     todosPagaram: (now: Date) => {
       const c = estado.cobranca;
-      if (!cobrancaAtiva(c, now)) return 'Não tem cobrança de Pix aberta agora.';
+      if (!cobrancaAtiva(c, now)) return 'Não tem Pix pra cobrar agora';
       const faltavam = quemFalta(c);
-      if (!faltavam.length) return 'Todo mundo já estava marcado como pago.';
+      if (!faltavam.length) return 'Todo mundo já tava marcado';
       estado = { ...estado, cobranca: marcarTodos(c, now) };
       gravar(estado);
       log(`Pix: um organizador disse que todos pagaram (${faltavam.length} marcado(s) na mão)`);
-      return `✅ Marquei como pago: ${faltavam.map((d) => d.nome).join(', ')}. Não mando mais lembrete desta pelada.`;
+      return `Marquei ${juntarNomes(faltavam.map((d) => d.nome))}, e não lembro mais dessa pelada`;
     },
     pararLembretes: (now: Date) => {
       const c = estado.cobranca;
-      if (!cobrancaAtiva(c, now)) return 'Não tem cobrança de Pix aberta agora.';
-      if (c.semLembrete) return 'Os lembretes do Pix desta pelada já estavam parados.';
+      if (!cobrancaAtiva(c, now)) return 'Não tem Pix pra cobrar agora';
+      if (c.semLembrete) return 'Já tinha parado de lembrar dessa pelada';
       estado = { ...estado, cobranca: semLembretes(c) };
       gravar(estado);
       log('Pix: um organizador mandou parar os lembretes diários');
-      return '🔕 Parei os lembretes do Pix desta pelada. Comprovante mandado no grupo continua valendo.';
+      return 'Parei de lembrar dessa pelada, mas comprovante no grupo ainda vale';
     },
   };
 

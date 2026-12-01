@@ -11,7 +11,7 @@ import { listarJogadores } from '@/server/jogadores';
 import { participantesPadrao, pendentesDaLista, salvarTimesDefinitivos } from '@/server/times';
 import { juntarNomes } from './foto';
 
-export const TEXTO_SO_ADMIN = '🔐 Só os organizadores podem sortear pelo WhatsApp.';
+export const TEXTO_SO_ADMIN = 'Sorteio é só com os organizadores';
 
 /** A proposta vale por 60 minutos (ou até outra a substituir). */
 export const VALIDADE_MS = 60 * 60_000;
@@ -58,7 +58,7 @@ export function avisoDeDuplas(times: TimeSorteado[], separar: Separar): string |
   const nome = new Map(times.flatMap((t) => t.jogadores.map((j) => [j.id, j.nome] as const)));
   const juntas = duplasJuntas(times, separar).map(([a, b]) => `${nome.get(a)} e ${nome.get(b)}`);
   if (!juntas.length) return undefined;
-  return `${juntas.map((d) => `⚠️ ${d} estão no mesmo time (dupla separada).`).join('\n')}\nSó vocês, organizadores, veem este aviso.`;
+  return `${juntas.map((d) => `${d} caíram no mesmo time, e essa dupla é separada`).join('\n')}\nSó vocês, organizadores, veem isso`;
 }
 
 /** Forma única do número: só dígitos, sem 55 e sem o 9 extra do celular depois do DDD. */
@@ -85,7 +85,7 @@ export function ehAdmin(telefone: string, admins: string[]): boolean {
 
 /** Textos de erro do site que mandam recarregar a página viram algo que faz sentido no WhatsApp. */
 export function paraWhatsApp(texto: string): string {
-  return `⚠️ ${texto.replace(/Recarregue a página\./g, 'Tente de novo.')}`;
+  return texto.replace(/Recarregue a página\./g, 'Tenta de novo').replace(/\.$/u, '');
 }
 
 export const EMOJI_COR: Record<string, string> = { branco: '⚪', preto: '⚫', verde: '🟢', amarelo: '🟡', azul: '🔵', laranja: '🟠' };
@@ -104,14 +104,14 @@ export function blocosDosTimes(times: TimeSorteado[]): string {
 }
 
 /** Linha da proposta quando algum time tem COMPLETE (sem ela, o COMPLETE parece um nome errado). */
-export const TEXTO_COMPLETE = '➕ COMPLETE é vaga sem jogador (faltou gente para fechar 4 por time). Dá para pôr alguém no lugar pelo site.';
+export const TEXTO_COMPLETE = 'COMPLETE é vaga sem ninguém, dá pra pôr alguém pelo site';
 
 /** Linha da proposta com quem está na lista sem confirmar e ficou fora do sorteio. */
 export const textoDeFora = (nomes: string[]) =>
-  `⏳ Fora do sorteio por não ${nomes.length > 1 ? 'terem' : 'ter'} confirmado: ${juntarNomes(nomes)}.`;
+  `${juntarNomes(nomes)} ${nomes.length > 1 ? 'ficaram fora porque não confirmaram' : 'ficou fora porque não confirmou'}`;
 
 export const INSTRUCOES_VOTO =
-  '✅ Gostou? Responda *sim* para aprovar: aí eu mando para os outros organizadores, e os times valem quando mais um deles confirmar. Não gostou? *sortear* de novo troca a proposta. Vale por 60 minutos.';
+  'Gostou? Responde *sim* que eu mando pros outros organizadores, e vale quando mais um confirmar\n\nSe não gostou, manda *sortear* de novo. Vale por 60 minutos';
 
 /** Times confirmados e salvos, esperando quem propôs mandar no grupo (com *mandar*). */
 export type AnuncioPendente = { texto: string; quemPropos: string; quemProposNome: string; peladaId: number; criadoEm: Date };
@@ -135,7 +135,7 @@ export function montarProposta(
   t: TimesPropostos,
 ): Proposta {
   const blocos = blocosDosTimes(t.times);
-  const titulo = `${origem === 'sorteio' ? '🎲 Times sorteados' : '📥 Times importados'} por ${quem.nome}${t.data ? ` para quarta, ${diaMes(t.data)}` : ''}:`;
+  const titulo = origem === 'sorteio' ? `Sorteei${t.data ? ` pra quarta, ${diaMes(t.data)}` : ''}, pedido de ${quem.nome}` : `Peguei os times que ${quem.nome} mandou${t.data ? `, quarta, ${diaMes(t.data)}` : ''}`;
   return {
     origem,
     quemPropos: quem.telefone,
@@ -183,7 +183,7 @@ export async function peladaDaSemana(db: DB, now: Date): Promise<{ id: number; d
   return p ?? null;
 }
 
-export const TEXTO_SEM_PELADA_DA_SEMANA = '📅 A lista da próxima quarta ainda não abriu. Sortear e importar ficam disponíveis quando ela abrir (segunda).';
+export const TEXTO_SEM_PELADA_DA_SEMANA = 'A lista só abre segunda, aí dá pra sortear';
 
 /**
  * Sorteia os times da noite (mesma regra do site: `times` times, cada um completado com COMPLETE até 4) sem gravar
@@ -199,7 +199,7 @@ export async function sortearTimesDaNoite(
   const p = await peladaDaSemana(db, now);
   if (!p) return { erro: TEXTO_SEM_PELADA_DA_SEMANA };
   const participantes = await participantesPadrao(db, p.id, now, incluirPendentes);
-  if (participantes.length < 2) return { erro: '👥 Poucos confirmados para sortear.' };
+  if (participantes.length < 2) return { erro: 'Tem pouca gente confirmada pra sortear' };
   const deFora = incluirPendentes ? [] : await pendentesDaLista(db, p.id, now);
   const separar = await paresSeparados(db);
   const sorteados = sortearDaNoite(participantes, times, rng, separar);
@@ -219,20 +219,20 @@ function problemasDaPrevia(previa: Previa): string {
   const linhas: string[] = [];
   for (const n of previa.times.flatMap((t) => t.nomes)) {
     if (n.tipo === 'nao_achei') linhas.push(`- "${n.escrito}": não achei${n.sugestao ? `. Você quis dizer ${n.sugestao}?` : '.'}`);
-    else if (n.tipo === 'varios') linhas.push(`- "${n.escrito}": serve para ${n.opcoes.join(', ')}. Mande o nome inteiro.`);
-    else if (n.repetido) linhas.push(`- ${n.jogador.nome} aparece mais de uma vez.`);
+    else if (n.tipo === 'varios') linhas.push(`- "${n.escrito}": tem ${juntarNomes(n.opcoes)}, manda o nome inteiro`);
+    else if (n.repetido) linhas.push(`- ${n.jogador.nome} aparece mais de uma vez`);
   }
-  return `🤔 Não deu para importar:\n${[...new Set(linhas)].join('\n')}\nCorrija e mande *importar* com os times de novo.`;
+  return `Não consegui ler esses:\n${[...new Set(linhas)].join('\n')}\n\nArruma e manda *importar* de novo`;
 }
 
 /** Os times colados (o formato do "Importar times" do site), com os nomes casados aos jogadores ativos. Não grava nada. */
 export async function importarTimesColados(db: DB, now: Date, texto: string): Promise<TimesPropostos | { erro: string }> {
   const p = await peladaDaSemana(db, now);
   if (!p) return { erro: TEXTO_SEM_PELADA_DA_SEMANA };
-  if (texto.length > TAM_MAX_TEXTO_COLADO) return { erro: '🤔 Texto grande demais para importar.' };
+  if (texto.length > TAM_MAX_TEXTO_COLADO) return { erro: 'Esse texto tá grande demais pra importar' };
   const ativos = (await listarJogadores(db, { incluirInativos: false })).map((j) => ({ id: j.id, nome: j.nome, nota: j.nota }));
   const r = previaDosTimes(texto, ativos);
-  if (!r.ok) return { erro: `🤔 ${r.erro}` };
+  if (!r.ok) return { erro: r.erro };
   if (!r.previa.pronto) return { erro: problemasDaPrevia(r.previa) };
   const times = r.previa.times.map((t) => {
     const jogadores = t.nomes.flatMap((n) => (n.tipo === 'ok' ? [n.jogador] : []));
@@ -253,7 +253,7 @@ export async function salvarProposta(db: DB, now: Date, proposta: Proposta): Pro
       const hoje = new Set((await participantesPadrao(db, proposta.peladaId, now, proposta.comPendentes === true)).map((j) => j.id));
       const propostos = proposta.elencos.flat();
       if (hoje.size !== propostos.length || !propostos.every((id) => hoje.has(id))) {
-        return { erro: '🔄 A lista mudou desde o sorteio. Peça *sortear* de novo.' };
+        return { erro: 'A lista mudou depois do sorteio, pede *sortear* de novo' };
       }
     }
     await salvarTimesDefinitivos(db, proposta.peladaId, proposta.elencos, proposta.completes, now);
@@ -285,10 +285,10 @@ export async function trocarNaProposta(
   const achar = (texto: string): { id: number; nome: string } | { erro: string } => {
     const r = acharJogador(texto, nosTimes);
     if (r && 'jogador' in r) return r.jogador;
-    if (r) return { erro: `🤔 Tem mais de um jogador com esse nome nos times: ${r.varios.map((j) => j.nome).join(', ')}. Mande o nome inteiro.` };
+    if (r) return { erro: `Nos times tem ${juntarNomes(r.varios.map((j) => j.nome))}, ${r.varios.length === 2 ? 'qual dos dois' : 'qual deles'}?` };
     const fora = acharJogador(texto, todos);
-    if (fora && 'jogador' in fora) return { erro: `🤔 ${fora.jogador.nome} não está nos times. Para pôr alguém de fora, mude a lista e sorteie de novo.` };
-    return { erro: `🤔 ${texto.trim().slice(0, 30)} não está nos times.` };
+    if (fora && 'jogador' in fora) return { erro: `${fora.jogador.nome} não tá nos times, pra pôr alguém de fora muda a lista e sorteia de novo` };
+    return { erro: `${texto.trim().slice(0, 30)} não tá nos times` };
   };
   const feitas: string[] = [];
   for (const t of trocas.slice(0, MAX_TROCAS)) {
@@ -298,10 +298,10 @@ export async function trocarNaProposta(
     if ('erro' in b) return b;
     const ta = elencos.findIndex((e) => e.includes(a.id));
     const tb = elencos.findIndex((e) => e.includes(b.id));
-    if (ta === tb) return { erro: `🤔 ${a.nome} e ${b.nome} já estão no mesmo time.` };
+    if (ta === tb) return { erro: `${a.nome} e ${b.nome} já tão no mesmo time` };
     elencos[ta][elencos[ta].indexOf(a.id)] = b.id;
     elencos[tb][elencos[tb].indexOf(b.id)] = a.id;
-    feitas.push(`${a.nome} ↔ ${b.nome}`);
+    feitas.push(`${a.nome} por ${b.nome}`);
   }
   const times: TimeSorteado[] = elencos.map((ids, i) => {
     const jogadores = ids.map((id) => porId.get(id)!);

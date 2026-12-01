@@ -13,9 +13,9 @@ import {
   TAM_MAX_NOME_PEDIDO,
   interpretarPrivado,
   TEXTO_AJUDA,
-  TEXTO_AJUDA_PERGUNTA,
+  TEXTO_AJUDA_COMPLETA,
   TEXTO_AJUDA_PRIVADO,
-  TEXTO_AJUDA_PRIVADO_IA,
+  TEXTO_AJUDA_PRIVADO_COMPLETA,
   TEXTO_NOME_COMPRIDO,
   type AcaoNaLista,
   type Comando,
@@ -30,12 +30,14 @@ import { ErroDeFerramenta, semParametros, TextoPronto, type Ferramenta, type Par
 import { fotografar, haMudanca, juntarNomes, mudancas, type FotoDaLista } from './foto';
 import { LIMITE_RESPOSTAS, TEXTO_LIMITE, TEXTO_MUITA_GENTE, type Freio } from './freio';
 import { dentroDaJanela } from './janela';
-import { montarMensagem } from './mensagem';
+import { INICIO_CANCELADA, montarMensagem } from './mensagem';
+import { emMensagensCurtas } from './persona';
 import { TEXTO_SO_GESTOR, type Gestor, type Mensalistas } from './mensalistas';
 import { interpretarMensalistas, lerNomes, lerResposta, numeroDoMes, querSerMensalista, type Pedido } from './mensalistas-comandos';
 import { ERRO_IA, MODELO_PADRAO, TEXTO_IA_FORA, TEXTO_MAX_MUDANCAS } from './ia';
 import { EnvioIncerto, ErroDeLimite } from './limite';
-import { daQuarta, ehAdmin, MAX_TROCAS, montarProposta, type AnuncioPendente, propostaVencida, TEXTO_SO_ADMIN, votar, type Proposta, type TimesPropostos, type TrocaNosTimes } from './sorteio-zap';
+import { notaValida } from '@/server/jogadores';
+import { daQuarta, ehAdmin, INSTRUCOES_VOTO, MAX_TROCAS, montarProposta, type AnuncioPendente, propostaVencida, TEXTO_SO_ADMIN, votar, type Proposta, type TimesPropostos, type TrocaNosTimes } from './sorteio-zap';
 
 export type MensagemRecebida = {
   grupoId: string;
@@ -216,30 +218,30 @@ export function calvinhoDoEnv(env: Record<string, string | undefined>): string[]
 /** Apelido carinhoso do Jonas no grupo: brincadeira, não ofensa (nunca "careca"). */
 export const PREFIXOS_CALVINHO: Partial<Record<Comando['tipo'], string[]>> = {
   lista: [
-    '😎 Pra você, calvinho, a lista brilhando igual sua cabeça:',
-    '📋 Aqui, calvo! Lista fresquinha:',
-    '✨ Saindo a lista pro meu calvinho favorito:',
-    '🔦 Nem precisei de lanterna, a cabeça do calvinho iluminou a lista:',
+    'Pra você, calvinho, a lista brilhando igual sua cabeça:',
+    'Aqui, calvo! Lista fresquinha:',
+    'Saindo a lista pro meu calvinho favorito:',
+    'Nem precisei de lanterna, a cabeça do calvinho iluminou a lista:',
   ],
-  falta: ['🕵️ Fiscalizando pro calvinho:', '⏳ O calvinho quer saber quem tá enrolando:', '👀 O calvinho tá de olho, hein? Ainda faltam:'],
-  fila: ['📝 O calvinho de olho na fila:', '📝 Fila pro meu calvo favorito:', '🧐 O calvinho conferindo quem tá esperando:'],
-  times: ['👕 Se prepara, calvinho, os times são esses:', '👕 Já passa o protetor, calvo! Os times de hoje:', '👕 Calvinho, confere se caiu no time bom:'],
-  artilheiro: ['⚽ Os goleadores pro calvinho conferir:', '⚽ Olha quem tá balançando a rede, calvo:', '⚽ Calvinho, cabeçada não conta se escorregar, viu? Os artilheiros:'],
-  garcom: ['🎯 Os garçons da pelada, calvinho:', '🎯 Quem mais deu passe, calvo:', '🎯 Calvinho, aprende com eles a tocar a bola:'],
-  ranking: ['🏆 O ranking pro meu calvinho favorito:', '🏆 Será que o calvo tá no pódio? Confere:', '🏆 Calvinho, segura a emoção. O ranking:'],
-  ajuda: ['🤖 Fala, calvinho! Os comandos são esses:', '🤖 Às ordens, calvo! É só pedir:'],
-  sortear: ['🍀 Sorteando com a sorte do calvinho:', '🎩 O calvinho pediu, eu sorteio:', '🍀 Esfreguei a cabeça do calvinho pra dar sorte:'],
-  adicionar: ['🫡 Pode deixar, calvinho!', '😎 Feito, chefe calvinho!', '🫡 Às ordens, calvo!'],
-  confirmar: ['🫡 Pode deixar, calvinho!', '😎 O calvinho mandou, eu confirmei!', '🫡 Anotado, calvo!'],
-  remover: ['🫡 Feito, calvinho.', '😢 O calvinho mandou tirar, eu tirei.'],
-  anotar: ['📝 O calvinho liberou a caneta!', '📝 Anota direitinho os gols do calvinho, hein:'],
-  cadastrar: ['🆕 O calvinho trazendo reforço!', '🆕 Contratações do calvinho chegando:', '🆕 O olheiro calvinho achou mais gente:'],
+  falta: ['Fiscalizando pro calvinho:', 'O calvinho quer saber quem tá enrolando:', 'O calvinho tá de olho, hein? Ainda faltam:'],
+  fila: ['O calvinho de olho na fila:', 'Fila pro meu calvo favorito:', 'O calvinho conferindo quem tá esperando:'],
+  times: ['Se prepara, calvinho, os times são esses:', 'Já passa o protetor, calvo! Os times de hoje:', 'Calvinho, confere se caiu no time bom:'],
+  artilheiro: ['Os goleadores pro calvinho conferir:', 'Olha quem tá balançando a rede, calvo:', 'Calvinho, cabeçada não conta se escorregar, viu? Os artilheiros:'],
+  garcom: ['Os garçons da pelada, calvinho:', 'Quem mais deu passe, calvo:', 'Calvinho, aprende com eles a tocar a bola:'],
+  ranking: ['O ranking pro meu calvinho favorito:', 'Será que o calvo tá no pódio? Confere:', 'Calvinho, segura a emoção. O ranking:'],
+  ajuda: ['Fala, calvinho! Os comandos são esses:', 'Às ordens, calvo! É só pedir:'],
+  sortear: ['Sorteando com a sorte do calvinho:', 'O calvinho pediu, eu sorteio:', 'Esfreguei a cabeça do calvinho pra dar sorte:'],
+  adicionar: ['Pode deixar, calvinho!', 'Feito, chefe calvinho!', 'Às ordens, calvo!'],
+  confirmar: ['Pode deixar, calvinho!', 'O calvinho mandou, eu confirmei!', 'Anotado, calvo!'],
+  remover: ['Feito, calvinho.', 'O calvinho mandou tirar, eu tirei.'],
+  anotar: ['O calvinho liberou a caneta!', 'Anota direitinho os gols do calvinho, hein:'],
+  cadastrar: ['O calvinho trazendo reforço!', 'Contratações do calvinho chegando:', 'O olheiro calvinho achou mais gente:'],
 };
-export const PREFIXO_NAO_ENTENDI = '🤔 Não entendi, calvinho. Os comandos são esses:';
-export const SALVOS_CALVINHO = ['🏆 Times definitivos salvos! Valeu, calvinho 😎', '🏆 Salvo! Times escolhidos a dedo pelo calvinho ✨', '🏆 Times definitivos salvos! Agora é só brilhar, calvo 💡'];
+export const PREFIXO_NAO_ENTENDI = 'Não entendi, calvinho. Os comandos são esses:';
+export const SALVOS_CALVINHO = ['Times definitivos salvos! Valeu, calvinho 😎', 'Salvo! Times escolhidos a dedo pelo calvinho ✨', 'Times definitivos salvos! Agora é só brilhar, calvo 💡'];
 
 /** Mudança feita pelo Jonas em outra pessoa: só quando mudou e o texto já não brinca com ele (ação nele mesmo). */
-const mudouSemBrincadeira = (texto: string) => /^[✅📝👋]/u.test(texto) && !/calv/iu.test(texto.split('\n\n')[0]);
+const mudouSemBrincadeira = (texto: string) => texto.includes('(pedido por ') && !/calv/iu.test(texto.split('\n\n')[0]);
 
 /** Quem mandou é o Jonas? Pelo telefone, se o número está configurado e veio; senão, pelo primeiro nome do WhatsApp. */
 function remetenteEhJonas(m: MensagemRecebida, c: ContextoDaResposta): boolean {
@@ -255,13 +257,13 @@ function comBrincadeira(cmd: Comando, texto: string, c: ContextoDaResposta): str
   if (!variantes) return texto;
   // Erro, "não tem nada" e aviso de cancelamento ficam sérios.
   const ok =
-    cmd.tipo === 'lista' ? !texto.startsWith('🌧️')
-    : cmd.tipo === 'times' ? texto.startsWith('👕 Times de hoje:')
-    : cmd.tipo === 'artilheiro' || cmd.tipo === 'garcom' || cmd.tipo === 'ranking' ? /^[⚽🎯🏆] \S+ \(/u.test(texto)
+    cmd.tipo === 'lista' ? !texto.startsWith(INICIO_CANCELADA)
+    : cmd.tipo === 'times' ? texto.startsWith('Os times de hoje\n')
+    : cmd.tipo === 'artilheiro' || cmd.tipo === 'garcom' || cmd.tipo === 'ranking' ? texto.includes('🥇')
     : cmd.tipo === 'sortear' ? c.proposta.atual?.texto === texto
     : cmd.tipo === 'adicionar' || cmd.tipo === 'confirmar' || cmd.tipo === 'remover' ? mudouSemBrincadeira(texto)
-    : cmd.tipo === 'cadastrar' ? texto.startsWith('✅ Cadastr')
-    : cmd.tipo === 'anotar' ? texto.startsWith('📝 Link para anotar as partidas')
+    : cmd.tipo === 'cadastrar' ? texto.startsWith('Cadastrei')
+    : cmd.tipo === 'anotar' ? texto.startsWith('Pra anotar as partidas')
     : true;
   return ok ? `${sortear(variantes)}\n${texto}` : texto;
 }
@@ -277,11 +279,11 @@ export function podeGravarLista(now: Date, foto: FotoDaLista, estado: EstadoDoRo
   return tipo === null || tipo === 'rodada' || tipo === 'pendentes';
 }
 
-export const STATUS_SEM_ATUALIZACAO = '🔄 Status: sem nenhuma atualização.';
+export const STATUS_SEM_ATUALIZACAO = 'Não mudou nada desde a última';
 
 /**
  * `lista`: sempre a lista completa. Sem mudança desde a última lista do robô, o cabeçalho é
- * "Status: sem nenhuma atualização." (e não vira a última lista); senão, o cabeçalho das mudanças.
+ * "Não mudou nada desde a última" (e não vira a última lista); senão, o cabeçalho das mudanças.
  */
 async function respostaLista(m: MensagemRecebida, c: ContextoDaResposta): Promise<Omit<Resposta, 'ehListaCompleta'>> {
   const lista = await c.lerLista(m.quando);
@@ -305,17 +307,17 @@ async function respostaLista(m: MensagemRecebida, c: ContextoDaResposta): Promis
   return { texto: montarMensagem(tipo, lista, foto, anterior), gravar: { tipo, foto } };
 }
 
-export const TEXTO_SO_ADMIN_IMPORTAR = '🔐 Só os organizadores podem importar times.';
-export const TEXTO_IMPORTAR_NO_PRIVADO = '📥 Importar times é pelo privado do robô (só organizadores).';
-export const TEXTO_SO_ADMIN_CONFIRMA = '🔐 Só os organizadores confirmam os times.';
-export const TEXTO_SEM_PROPOSTA = '🤔 Não tem times esperando confirmação.';
-export const TEXTO_PROPOSTA_VENCIDA = '⌛ Essa proposta venceu. Peça *sortear* (ou *importar*) de novo.';
-export const TEXTO_TIMES_INDEFINIDOS = '👕 Os times de hoje ainda não foram definidos.';
-export const TEXTO_SALVOS = '🏆 Times confirmados e salvos no site (a tela de partidas já libera).';
-export const PERGUNTA_MANDAR = '📣 Quer que eu mande os times no grupo? Responda *mandar* quando quiser.';
-export const TEXTO_SEM_ANUNCIO = '🤔 Não tem times confirmados esperando para ir ao grupo.';
-export const TEXTO_MANDADOS = '📣 Mandei os times no grupo!';
-export const TEXTO_MANDAR_NO_PRIVADO = '📣 Mandar os times no grupo é pelo privado do robô.';
+export const TEXTO_SO_ADMIN_IMPORTAR = 'Importar times é só com os organizadores';
+export const TEXTO_IMPORTAR_NO_PRIVADO = 'Importar times é no meu privado, só com os organizadores';
+export const TEXTO_SO_ADMIN_CONFIRMA = 'Quem confirma os times são os organizadores';
+export const TEXTO_SEM_PROPOSTA = 'Não tem times esperando confirmação';
+export const TEXTO_PROPOSTA_VENCIDA = 'Esses times venceram, pede *sortear* ou *importar* de novo';
+export const TEXTO_TIMES_INDEFINIDOS = 'Ainda não definimos os times de hoje';
+export const TEXTO_SALVOS = 'Salvei os times no site';
+export const PERGUNTA_MANDAR = 'Quer que eu mande no grupo? Responde *mandar*';
+export const TEXTO_SEM_ANUNCIO = 'Não tem times confirmados esperando pra ir pro grupo';
+export const TEXTO_MANDADOS = 'Mandei os times lá';
+export const TEXTO_MANDAR_NO_PRIVADO = 'Pra mandar os times no grupo, me chama no privado';
 
 /** Tem proposta esperando votos (e ainda valendo)? */
 export const temPropostaPendente = (c: ContextoDaResposta, now: Date) => c.proposta.atual !== null && !propostaVencida(c.proposta.atual, now);
@@ -361,7 +363,7 @@ async function proporTimes(origem: Proposta['origem'], r: TimesPropostos | { err
 function textoParaConfirmar(p: Proposta): string {
   const titulo = p.texto.split('\n\n')[0];
   const corpo = `${titulo}\n\n${p.blocos}${p.aviso ? `\n\n${p.aviso}` : ''}`;
-  return `✅ ${p.quemProposNome} aprovou estes times. Responda *sim* para confirmar: com o seu, eles ficam salvos no site.\n\n${corpo}`;
+  return `${p.quemProposNome} aprovou esses times, responde *sim* que eu salvo no site\n\n${corpo}`;
 }
 
 async function respostaSortear(m: MensagemRecebida, c: ContextoDaResposta, times: QtdDeTimes, incluirPendentes = false): Promise<string> {
@@ -372,7 +374,7 @@ async function respostaSortear(m: MensagemRecebida, c: ContextoDaResposta, times
 
 /** O que a IA recebe quando pede o sorteio sem dizer o que fazer com quem não confirmou: ela pergunta antes. */
 export const perguntaPendentes = (nomes: string[]) =>
-  `⏳ ${juntarNomes(nomes)} ${nomes.length > 1 ? 'estão' : 'está'} na lista e ainda não ${nomes.length > 1 ? 'confirmaram' : 'confirmou'}. ` +
+  `${juntarNomes(nomes)} ${nomes.length > 1 ? 'estão' : 'está'} na lista e ainda não ${nomes.length > 1 ? 'confirmaram' : 'confirmou'}. ` +
   'Nada foi sorteado: pergunte ao organizador se o sorteio é com ou sem quem não confirmou e, com a resposta, chame pedir_sorteio de novo com quem_nao_confirmou.';
 
 /** "Mandar a lista no grupo" pelo privado: a lista de sempre (com o que mudou desde a última do grupo). */
@@ -384,7 +386,7 @@ async function respostaMandarLista(m: MensagemRecebida, c: ContextoDaResposta): 
   if (r.gravar) c.listaMandadaNoGrupo?.(r.gravar);
   return TEXTO_LISTA_MANDADA;
 }
-export const TEXTO_LISTA_MANDADA = '📣 Mandei a lista no grupo.';
+export const TEXTO_LISTA_MANDADA = 'Mandei a lista lá';
 
 /** importar + times colados: só organizadores e só no privado (no grupo, os times vazariam antes dos votos). */
 async function respostaImportar(texto: string, m: MensagemRecebida, c: ContextoDaResposta): Promise<string> {
@@ -406,7 +408,7 @@ async function respostaSim(m: MensagemRecebida, c: ContextoDaResposta, jonas: bo
   if (!tel || !ehAdmin(tel, c.admins)) return TEXTO_SO_ADMIN_CONFIRMA;
   const propos = ehAdmin(tel, [p.quemPropos]);
   if (!propos && !p.votos.some((v) => ehAdmin(v, [p.quemPropos])) && !propostaVencida(p, m.quando)) {
-    return `⏳ ${p.quemProposNome} ainda não aprovou esses times. Quando aprovar, eu te mando para confirmar.`;
+    return `${p.quemProposNome} ainda não aprovou, quando aprovar eu te mando`;
   }
   const { proposta, resultado } = votar(p, tel, m.quando);
   const nome = quemPediu(m);
@@ -416,28 +418,28 @@ async function respostaSim(m: MensagemRecebida, c: ContextoDaResposta, jonas: bo
       esperarDe(m, c, { tipo: 'sortear', incluirPendentes: p.comPendentes === true });
       return m.privado && p.origem === 'sorteio' ? 'Esses times venceram (valiam 60 minutos). Quer que eu sorteie de novo?' : TEXTO_PROPOSTA_VENCIDA;
     case 'ja_votou':
-      return `👍 Você já confirmou. Falta ${resultado.faltam} organizador confirmar.`;
+      return `Tu já confirmou, falta ${resultado.faltam}`;
     case 'contou':
       c.proposta.atual = proposta;
       // Quem propôs aprovou: agora sim os outros recebem os times para confirmar.
       if (propos) {
         await avisarOutros(c, textoParaConfirmar(proposta), [tel]);
-        return `✅ Aprovado! Mandei para os outros organizadores; falta ${resultado.faltam} confirmar. Quando confirmarem eu te pergunto se mando no grupo`;
+        return `Beleza, mandei pros outros e falta ${resultado.faltam} confirmar\n\nQuando confirmarem eu te pergunto se mando no grupo`;
       }
-      await avisarOutros(c, `✅ ${nome} confirmou os times. Falta ${resultado.faltam}: responda *sim* para confirmar.`, [tel], [nome]);
-      return `✅ Confirmado! Falta ${resultado.faltam} organizador confirmar.`;
+      await avisarOutros(c, `${nome} confirmou, falta ${resultado.faltam}. Responde *sim*`, [tel], [nome]);
+      return `Confirmado, falta ${resultado.faltam}`;
     case 'fechou': {
       // A proposta acaba antes de salvar: um "sim" atrasado não salva duas vezes.
       c.proposta.atual = null;
       const salvo = await c.salvar(m.quando, proposta);
       if ('erro' in salvo) {
-        const texto = `${salvo.erro}\nOs times não foram salvos.`;
+        const texto = `${salvo.erro}\n\nOs times não foram salvos`;
         await avisarOutros(c, texto, [tel]);
         return texto;
       }
       // Nada vai ao grupo sozinho (pedido do usuário): quem propôs decide quando, com *mandar*.
       c.anuncio.atual = {
-        texto: `🏆 Times${proposta.data ? daQuarta(proposta.data) : ' da noite'}:\n\n${proposta.blocos}`,
+        texto: `Os times${proposta.data ? daQuarta(proposta.data) : ' da noite'}\n\n${proposta.blocos}`,
         quemPropos: proposta.quemPropos,
         quemProposNome: proposta.quemProposNome,
         peladaId: proposta.peladaId,
@@ -445,13 +447,13 @@ async function respostaSim(m: MensagemRecebida, c: ContextoDaResposta, jonas: bo
       };
       const votouQuemPropos = ehAdmin(tel, [proposta.quemPropos]);
       const outros = menosQuemPropos(c, proposta.quemPropos).filter((a) => !ehAdmin(tel, [a]));
-      if (!votouQuemPropos) await avisarOutros(c, `🏆 ${nome} confirmou e os times estão salvos no site.\n${PERGUNTA_MANDAR}`, menosQuemPropos(c, proposta.quemPropos), [nome]);
+      if (!votouQuemPropos) await avisarOutros(c, `${nome} confirmou e salvei os times no site\n\n${PERGUNTA_MANDAR}`, menosQuemPropos(c, proposta.quemPropos), [nome]);
       if (outros.length) {
-        await avisarOutros(c, `🏆 Times confirmados e salvos no site. ${proposta.quemProposNome} decide quando mandar no grupo.`, c.admins.filter((a) => !outros.includes(a)), [proposta.quemProposNome]);
+        await avisarOutros(c, `Salvei os times no site, ${proposta.quemProposNome} decide quando mandar no grupo`, c.admins.filter((a) => !outros.includes(a)), [proposta.quemProposNome]);
       }
       const salvos = jonas && m.privado ? SALVOS_CALVINHO[Math.floor((c.rng ?? Math.random)() * SALVOS_CALVINHO.length)] : TEXTO_SALVOS;
-      if (!votouQuemPropos) return `${salvos}\n${proposta.quemProposNome} decide quando mandar no grupo.`;
-      return m.privado ? `${salvos}\n${PERGUNTA_MANDAR}` : `${salvos}\nMande *mandar* no meu privado para eu postar os times aqui.`;
+      if (!votouQuemPropos) return `${salvos}\n\n${proposta.quemProposNome} decide quando mandar no grupo`;
+      return m.privado ? `${salvos}\n\n${PERGUNTA_MANDAR}` : `${salvos}\n\nManda *mandar* no meu privado que eu posto os times aqui`;
     }
   }
 }
@@ -464,9 +466,9 @@ async function respostaTimes(m: MensagemRecebida, c: ContextoDaResposta): Promis
   const p = c.proposta.atual;
   if (timesEmSegredo(c, m.quando)) {
     if (!m.privado) return TEXTO_TIMES_INDEFINIDOS;
-    if (p && temPropostaPendente(c, m.quando)) return `⏳ Times esperando confirmação (${p.votos.length} de 2):\n\n${p.texto}`;
+    if (p && temPropostaPendente(c, m.quando)) return `Esses tão esperando confirmação, ${p.votos.length} de 2\n\n${p.texto}`;
     const a = c.anuncio.atual!;
-    return `✅ Times salvos, esperando ${a.quemProposNome} mandar no grupo:\n\n${a.texto}`;
+    return `Esses tão salvos, esperando ${a.quemProposNome} mandar no grupo\n\n${a.texto}`;
   }
   return c.consultar('times', m.quando);
 }
@@ -478,15 +480,15 @@ async function respostaMandar(m: MensagemRecebida, c: ContextoDaResposta): Promi
   if (!m.privado) return TEXTO_MANDAR_NO_PRIVADO;
   const a = c.anuncio.atual;
   if (!a) return TEXTO_SEM_ANUNCIO;
-  if (!ehAdmin(tel, [a.quemPropos])) return `🔐 Só ${a.quemProposNome}, que propôs os times, manda no grupo.`;
+  if (!ehAdmin(tel, [a.quemPropos])) return `Quem manda esses no grupo é ${a.quemProposNome}, que propôs`;
   try {
     await c.anunciarNoGrupo(a.texto);
   } catch (err) {
     c.log(`anúncio dos times no grupo não saiu: ${(err as Error).message}`);
-    return '😕 Não consegui mandar no grupo agora. Tente *mandar* de novo daqui a pouco.';
+    return 'Não consegui mandar agora, tenta *mandar* de novo daqui a pouco';
   }
   c.anuncio.atual = null;
-  await avisarOutros(c, `📣 ${a.quemProposNome} mandou os times no grupo.`, [tel], [a.quemProposNome]);
+  await avisarOutros(c, `${a.quemProposNome} mandou os times no grupo`, [tel], [a.quemProposNome]);
   return TEXTO_MANDADOS;
 }
 
@@ -499,7 +501,7 @@ export const REACAO_PENSANDO = '⏳';
 
 /** Comando que não é nenhum dos prontos: sem IA, a lista de comandos. `desfecho` só quando a IA foi chamada. */
 async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoDaResposta): Promise<{ partes: string[]; desfecho?: Desfecho }> {
-  if (!c.ia) return { partes: [m.privado ? TEXTO_AJUDA_PRIVADO : TEXTO_AJUDA] };
+  if (!c.ia) return { partes: (m.privado ? TEXTO_AJUDA_PRIVADO_COMPLETA : TEXTO_AJUDA_COMPLETA).split('\n\n') };
   if (!c.freio.podePerguntar()) return { partes: [TEXTO_LIMITE] };
   const marca = { entrouOuConfirmou: false };
   // Uma ação que rodou sem erro vira ✅ no fim (as de leitura não contam: não estão aqui).
@@ -581,6 +583,7 @@ async function mudarNotaDe(nome: string, nota: number, m: MensagemRecebida, c: C
   const feito = await c.mudarNota(nome, nota, m.quando);
   const sugerido = feito.mudou ? null : nomeSugerido(feito.texto);
   if (sugerido) esperarDe(m, c, { tipo: 'nota', nome: sugerido, nota });
+  else if (!notaValida(nota)) esperarDe(m, c, { tipo: 'nota_certa', nome });
   return feito;
 }
 
@@ -604,6 +607,10 @@ async function responderEspera(e: Espera, m: MensagemRecebida, c: ContextoDaResp
   if (e.tipo === 'notas_do_cadastro') {
     const notas = lerNotasQueFaltavam(m.texto, e.nomes);
     return notas ? (await respostaCadastrar(notas, false, m, c)).texto : null;
+  }
+  if (e.tipo === 'nota_certa') {
+    const [certa] = lerNotasQueFaltavam(m.texto, [e.nome]) ?? [];
+    return certa ? (await mudarNotaDe(e.nome, certa.nota, m, c)).texto : null;
   }
   if (r === 'nao' || r === 'depois') return 'Beleza, deixei como tá';
   if (r !== 'sim') return null;
@@ -650,13 +657,17 @@ async function respostaCadastrar(pessoas: PessoaPedida[], excedeu: boolean, m: M
   if (!m.remetenteTelefone || !ehAdmin(m.remetenteTelefone, c.admins)) return { texto: TEXTO_SO_ADMIN_CADASTRO, mudou: false };
   // Sem nota ninguém é cadastrado: o robô pede a nota de quem veio sem ela.
   const comNota = pessoas.filter((p) => p.nota !== null);
+  // Nota fora da régua: quem cadastra pergunta a certa, e a resposta segue dali.
+  const notaErrada = comNota.filter((p) => !notaValida(p.nota!)).map((p) => p.nome);
   const semNota = pessoas.filter((p) => p.nota === null).map((p) => p.nome);
   const feito = comNota.length ? await c.cadastrar(comNota, m.quando) : { texto: '', mudou: false };
   const linhas = feito.texto ? feito.texto.split('\n') : [];
   if (feito.mudou) linhas[0] = `${linhas[0]} (pedido por ${quemPediu(m)})`;
   if (semNota.length) {
     linhas.push(m.privado ? (semNota.length === 1 ? `Qual a nota de ${semNota[0]}? Pode mandar só o número` : `Qual a nota de ${juntarNomes(semNota)}? Pode mandar só os números, nessa ordem`) : pedirNotas(semNota));
-    esperarDe(m, c, { tipo: 'notas_do_cadastro', nomes: semNota });
+    esperarDe(m, c, { tipo: 'notas_do_cadastro', nomes: [...notaErrada, ...semNota] });
+  } else if (notaErrada.length) {
+    esperarDe(m, c, { tipo: 'notas_do_cadastro', nomes: notaErrada });
   } else if (feito.mudou && m.privado) {
     const novos = comNota.map((p) => p.nome);
     linhas.push(`Quer que eu ponha ${juntarNomes(novos)} na lista de quarta?`);
@@ -981,7 +992,7 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
         // Da última para a primeira: se o mesmo jogador mudou duas vezes, vale a foto mais antiga.
         await c.desfazer([...mudancas].reverse(), m.quando);
         const nomes = [...new Set(mudancas.map((x) => x.nome))];
-        return new TextoPronto(`↩️ Desfeito: ${juntarNomes(nomes)} ${nomes.length > 1 ? 'voltaram' : 'voltou'} como estava.\n\n${await listaAtual(m, c)}`, 'acao');
+        return new TextoPronto(`Voltei ${juntarNomes(nomes)} como ${nomes.length > 1 ? 'tavam' : 'tava'}\n\n${await listaAtual(m, c)}`, 'acao');
       },
     },
     {
@@ -1006,7 +1017,7 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
           c.log(`aviso no grupo não saiu: ${(err as Error).message}`);
           throw new ErroDeFerramenta('Não consegui mandar no grupo agora (entre 23h e 8h o robô não manda nada no grupo). Nada foi mandado.');
         }
-        return '📣 Aviso mandado no grupo.';
+        return 'Mandei o aviso lá';
       },
     },
     {
@@ -1030,7 +1041,7 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
         if (!c.pix) return 'Não tem cobrança de Pix aberta agora.';
         const texto = c.pix.marcar(nome.trim(), m.quando);
         // Com o nome, a fala da IA que só repete o pagamento não sai junto com o texto pronto.
-        return new TextoPronto(texto, 'acao', undefined, /marcado como pago/u.test(texto) ? [nome.trim()] : []);
+        return new TextoPronto(texto, 'acao', undefined, /^Marquei |já tava marcado/u.test(texto) ? [nome.trim()] : []);
       },
     },
     {
@@ -1080,9 +1091,9 @@ export function lerTrocas(texto: string): TrocaNosTimes[] {
     .slice(0, MAX_TROCAS);
 }
 
-export const TEXTO_SEM_TIMES_PARA_TROCAR = '🤔 Não tem times esperando aprovação para trocar. Peça um sorteio novo.';
+export const TEXTO_SEM_TIMES_PARA_TROCAR = 'Não tem times esperando aprovação pra trocar, pede um sorteio novo';
 export const TEXTO_NADA_PARA_DESFAZER =
-  '🤔 Não tenho mudança na lista para desfazer: só dá para desfazer o que eu mudei por esta conversa, nos últimos 30 minutos.';
+  'Não tem nada pra desfazer, só alcanço o que mudei aqui nos últimos 30 minutos';
 
 /** Troca jogadores de time na proposta esperando aprovação. Só quem propôs; a aprovação dele (e as outras) recomeça. */
 async function respostaTrocar(trocas: TrocaNosTimes[], m: MensagemRecebida, c: ContextoDaResposta): Promise<{ texto: string; antes: Proposta } | { erro: string }> {
@@ -1090,22 +1101,22 @@ async function respostaTrocar(trocas: TrocaNosTimes[], m: MensagemRecebida, c: C
   if (!tel || !ehAdmin(tel, c.admins) || !c.trocarNosTimes) return { erro: TEXTO_SO_ADMIN };
   const p = c.proposta.atual;
   if (!p || propostaVencida(p, m.quando)) return { erro: TEXTO_SEM_TIMES_PARA_TROCAR };
-  if (!ehAdmin(tel, [p.quemPropos])) return { erro: `🔐 Só ${p.quemProposNome}, que propôs os times, troca jogadores. Você pode sortear de novo.` };
-  if (!trocas.length) return { erro: '🤔 Não entendi quem troca com quem. Mande assim: Caio por Jonas.' };
+  if (!ehAdmin(tel, [p.quemPropos])) return { erro: `Quem troca nesses times é ${p.quemProposNome}, que propôs. Tu pode sortear de novo` };
+  if (!trocas.length) return { erro: 'Não peguei quem troca com quem, manda assim: Caio por Jonas' };
   const r = await c.trocarNosTimes(p, trocas, m.quando);
   if ('erro' in r) return r;
   c.proposta.atual = r.proposta;
   // Quem propôs já tinha aprovado: os outros receberam os times antigos e precisam saber que mudou.
   if (p.votos.some((v) => ehAdmin(v, [p.quemPropos]))) {
-    await avisarOutros(c, `🔁 ${p.quemProposNome} trocou jogadores nos times que eu mandei, então aqueles não valem mais. Quando ele aprovar os novos, eu mando para você confirmar.`, [tel], [p.quemProposNome]);
+    await avisarOutros(c, `${p.quemProposNome} mudou os times, então os de antes não valem. Quando aprovar eu te mando`, [tel], [p.quemProposNome]);
   }
   const corpo = r.proposta.aviso ? `${r.proposta.texto}\n\n${r.proposta.aviso}` : r.proposta.texto;
-  return { texto: `🔁 Troquei: ${r.feitas.join(', ')}.\n\n${corpo}`, antes: p };
+  return { texto: `Troquei ${juntarNomes(r.feitas)}\n\n${corpo}`, antes: p };
 }
 
-export const TEXTO_SO_ADMIN_ANOTAR = '🔐 Só os organizadores podem gerar o link de anotar.';
+export const TEXTO_SO_ADMIN_ANOTAR = 'O link de anotar é só com os organizadores';
 /** "de quarta, 18/11" (sem data, "da pelada"). */
-const inicioLinkAnotar = (data?: string) => `📝 Link para anotar as partidas${data ? ` de quarta, ${diaMes(data)}` : ' da pelada'}:`;
+const inicioLinkAnotar = (data?: string) => `Pra anotar as partidas${data ? ` de quarta, ${diaMes(data)}` : ' da pelada'}:`;
 /** O link vence às 3h do dia seguinte à pelada. */
 function validadeDoLink(data?: string): string {
   if (!data) return 'Vale até as 3h da manhã depois da pelada';
@@ -1203,7 +1214,7 @@ function confirmaOsTimes(m: MensagemRecebida, c: ContextoDaResposta): boolean {
   return PALAVRAS_DE_APROVAR.has(normalizarNome(m.texto).replace(/[.,;:!?]+$/u, '').trim());
 }
 
-const TEXTO_MENSALISTAS_FORA = '😕 Não consegui ver os mensalistas agora. Tenta daqui a pouco';
+const TEXTO_MENSALISTAS_FORA = 'Não consegui ver os mensalistas agora, tenta daqui a pouco';
 
 /** Quem mandou cuida dos mensalistas? (só no privado, pelo telefone) */
 function gestorDe(m: MensagemRecebida, c: ContextoDaResposta): Gestor | null {
@@ -1398,7 +1409,7 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
 }
 
 /** Comandos que não mudam nada: podem ser descartados e refeitos (a pergunta, só se a IA não agiu). */
-const SO_LEITURA = new Set<Comando['tipo']>(['lista', 'notas', 'site', 'falta', 'fila', 'ajuda', 'artilheiro', 'garcom', 'ranking', 'times', 'pergunta', 'recusa']);
+const SO_LEITURA = new Set<Comando['tipo']>(['lista', 'notas', 'site', 'falta', 'fila', 'ajuda', 'ajuda_completa', 'artilheiro', 'garcom', 'ranking', 'times', 'pergunta', 'recusa']);
 
 /** Quanto, no total, uma resposta espera o limite de envio liberar antes de desistir. */
 export const ESPERA_MAXIMA_LIMITE_MS = 10 * 60_000;
@@ -1462,9 +1473,13 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
     case 'fila':
       r = { texto: respostaFila(await c.lerLista(m.quando)) };
       break;
-    case 'ajuda': {
-      const [ajuda, dica] = m.privado ? [TEXTO_AJUDA_PRIVADO, TEXTO_AJUDA_PRIVADO_IA] : [TEXTO_AJUDA, TEXTO_AJUDA_PERGUNTA];
-      r = { texto: c.ia ? `${ajuda}\n\n${dica}` : ajuda };
+    case 'ajuda':
+    case 'ajuda_completa': {
+      // Sem as perguntas livres, "fala normal" não vale: vai a lista de comandos.
+      const curta = cmd.tipo === 'ajuda' && c.ia;
+      const ajuda = m.privado ? (curta ? TEXTO_AJUDA_PRIVADO : TEXTO_AJUDA_PRIVADO_COMPLETA) : curta ? TEXTO_AJUDA : TEXTO_AJUDA_COMPLETA;
+      r = { texto: ajuda };
+      emPartes = ajuda.split('\n\n');
       break;
     }
     case 'sortear':
@@ -1518,7 +1533,12 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
   if (!r.gravar && mostrada) r = { ...r, gravar: { tipo: 'rodada', foto: mostrada } };
 
   // Brincadeira com quem pede, só quando é o Jonas (o "sim" já trocou o texto lá em cima).
-  if (cmd.tipo !== 'sim' && remetenteEhJonas(m, c)) r = { ...r, texto: comBrincadeira(cmd, r.texto, c) };
+  if (cmd.tipo !== 'sim' && remetenteEhJonas(m, c)) {
+    const texto = comBrincadeira(cmd, r.texto, c);
+    // Já em mensagens separadas: a brincadeira é a primeira.
+    if (emPartes && texto !== r.texto) emPartes = [texto.slice(0, texto.length - r.texto.length).trim(), ...emPartes];
+    r = { ...r, texto };
+  }
 
   // Chegou mais mensagem da pessoa: se nada foi feito, a resposta sai depois, com tudo junto. Vale
   // até a 1ª parte sair (o ZapGate cancela a mensagem enquanto ela "lê" ou "digita").
@@ -1541,7 +1561,7 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
     // Se grava `estado.ultimo` quem decide é o chamador, depois do ack, com `podeGravarLista`.
     return { texto: r.texto, ehListaCompleta: r.gravar !== undefined, gravar: r.gravar };
   };
-  const partes = emPartes ?? [r.texto];
+  const partes = (emPartes ?? emMensagensCurtas(r.texto)).flatMap((p) => (p.includes(INSTRUCOES_VOTO) ? emMensagensCurtas(p, INSTRUCOES_VOTO) : [p]));
   const op = cancelavel ? { cancelavel } : undefined;
   let enviadas = 0;
   try {

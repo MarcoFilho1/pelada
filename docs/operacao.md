@@ -135,7 +135,7 @@ Quando alguém marca o número do robô com @ no grupo configurado, ele responde
 
 Comandos (escritos depois da marcação, com ou sem acento e maiúscula):
 
-- `@robô lista` (ou só `@robô`): sempre a lista completa da semana. No começo vem o que mudou desde a última lista que ele mandou; se nada mudou, a primeira linha é "🔄 Status: sem nenhuma atualização.".
+- `@robô lista` (ou só `@robô`): sempre a lista completa da semana. No começo vem o que mudou desde a última lista que ele mandou; se nada mudou, a primeira linha é "Não mudou nada desde a última".
 - `@robô falta confirmar` (ou `quem falta`): quem ainda não confirmou.
 - `@robô fila`: a fila de espera.
 - `@robô ajuda`: a lista de comandos.

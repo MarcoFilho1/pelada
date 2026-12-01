@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ClienteIA } from '@/robo/ia';
 import { limpar, naturalizar, serve, trechosFixos } from '@/robo/natural';
 
-const AVISO = '✅ Pepe confirmou os times. Falta 1: responda *sim* para confirmar.';
+const AVISO = 'Pepe confirmou, falta 1. Responde *sim*';
 const PIX = '⏳ Pix da pelada de 25/11: faltam Caio e João Pedro\nR$ 15,00 pra chave pix@exemplo.com\nManda o comprovante aqui no grupo';
 
 const cliente = (resposta: string | Error | Promise<never>) =>

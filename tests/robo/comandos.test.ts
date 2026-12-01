@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  TEXTO_AJUDA,
+  TEXTO_AJUDA, TEXTO_AJUDA_COMPLETA,
   TEXTO_SO_3_OU_4,
   TEXTO_NOME_COMPRIDO,
   interpretar,
@@ -72,8 +72,8 @@ describe('interpretar', () => {
 
   it('nome com mais de 40 caracteres: recusa sem repetir o texto', () => {
     const longo = 'a'.repeat(41);
-    expect(interpretar(`adicionar ${longo}`)).toEqual({ tipo: 'recusa', texto: '🤔 Nome muito comprido.' });
-    expect(interpretar(`remover ${'b'.repeat(5000)}`)).toEqual({ tipo: 'recusa', texto: '🤔 Nome muito comprido.' });
+    expect(interpretar(`adicionar ${longo}`)).toEqual({ tipo: 'recusa', texto: 'Esse nome tá grande demais, manda mais curto' });
+    expect(interpretar(`remover ${'b'.repeat(5000)}`)).toEqual({ tipo: 'recusa', texto: 'Esse nome tá grande demais, manda mais curto' });
     expect(interpretar(`confirmar ${'c'.repeat(40)}`)).toEqual({ tipo: 'confirmar', nome: 'c'.repeat(40) });
   });
 
@@ -92,27 +92,31 @@ describe('interpretar', () => {
 describe('respostas fixas', () => {
   it('falta: pendentes da principal', () => {
     const e = estado([it_('Ana', true, 1), it_('Bia', false, 2), it_('Caio', false, 3), it_('Davi', false, 4)]);
-    expect(respostaFalta(e)).toBe('⏳ Ainda não confirmaram: Bia, Caio e Davi.');
+    expect(respostaFalta(e)).toBe('Falta Bia, Caio e Davi confirmar');
   });
   it('falta: um só', () => {
-    expect(respostaFalta(estado([it_('Ana', false)]))).toBe('⏳ Ainda não confirmaram: Ana.');
+    expect(respostaFalta(estado([it_('Ana', false)]))).toBe('Falta Ana confirmar');
   });
   it('falta: todos confirmaram', () => {
-    expect(respostaFalta(estado([it_('Ana', true)]))).toBe('🙌 Todo mundo da lista já confirmou!');
-    expect(respostaFalta(estado([]))).toBe('🙌 Todo mundo da lista já confirmou!');
+    expect(respostaFalta(estado([it_('Ana', true)]))).toBe('Todo mundo confirmou');
+    expect(respostaFalta(estado([]))).toBe('Todo mundo confirmou');
   });
   it('fila numerada', () => {
     const e = estado([], [it_('X', false, 1), it_('Y', false, 2)]);
-    expect(respostaFila(e)).toBe('📝 Fila:\n1. X\n2. Y');
+    expect(respostaFila(e)).toBe('Na fila tá assim:\n1. X\n2. Y');
   });
   it('fila vazia', () => {
-    expect(respostaFila(estado([]))).toBe('📝 Ninguém na fila.');
+    expect(respostaFila(estado([]))).toBe('Não tem ninguém na fila');
   });
-  it('ajuda cita todos os comandos, em texto simples', () => {
+  it('ajuda curta são mensagens curtas e diz como ver tudo', () => {
+    for (const p of TEXTO_AJUDA.split('\n\n')) expect(p).not.toContain('\n');
+    expect(TEXTO_AJUDA).toContain('*ajuda completa*');
+    expect(interpretar('ajuda completa')).toEqual({ tipo: 'ajuda_completa' });
+  });
+  it('ajuda completa cita todos os comandos', () => {
     for (const c of ['lista', 'falta confirmar', 'fila', 'sortear', 'adicionar', 'confirmar', 'remover', 'artilheiro', 'garçom', 'ranking', 'times']) {
-      expect(TEXTO_AJUDA).toContain(c);
+      expect(TEXTO_AJUDA_COMPLETA).toContain(c);
     }
-    expect(TEXTO_AJUDA).not.toMatch(/[*_~`]/);
   });
 });
 
@@ -183,11 +187,11 @@ describe('interpretar: sortear em 3 ou 4 times', () => {
 
 describe('TEXTO_AJUDA', () => {
   it('lembra do sorteio em 3 times', () => {
-    expect(TEXTO_AJUDA).toContain('(ou sortear 3 times)');
+    expect(TEXTO_AJUDA_COMPLETA).toContain('(ou *sortear 3 times*)');
   });
 
   it('avisa que aceita até 3 nomes', () => {
-    expect(TEXTO_AJUDA.match(/até 3 nomes: A, B e C/g)).toHaveLength(3);
+    expect(TEXTO_AJUDA_COMPLETA.match(/até 3 nomes/g)).toHaveLength(3);
   });
 });
 

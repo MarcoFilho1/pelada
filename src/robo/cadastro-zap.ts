@@ -7,9 +7,9 @@ import { juntarNomes } from './foto';
 export type PessoaPedida = { nome: string; nota: number | null };
 
 export const MAX_CADASTROS_POR_MENSAGEM = 10;
-export const TEXTO_COMO_CADASTRAR = '🤔 Mande assim: cadastrar Caio - 2,5, João - 3';
-export const TEXTO_SO_ADMIN_CADASTRO = '🔐 Só os organizadores podem cadastrar jogadores pelo WhatsApp.';
-export const TEXTO_MAX_CADASTROS = `Só cadastro até ${MAX_CADASTROS_POR_MENSAGEM} pessoas por mensagem.`;
+export const TEXTO_COMO_CADASTRAR = 'Manda assim: *cadastrar Caio - 2,5, João - 3*';
+export const TEXTO_SO_ADMIN_CADASTRO = 'Cadastro é só com os organizadores';
+export const TEXTO_MAX_CADASTROS = `Cadastro até ${MAX_CADASTROS_POR_MENSAGEM} por vez, manda o resto em outra`;
 
 // Número com ponto ou vírgula decimal colada ("2.5", "2,5"); "2, 5" são dois números.
 const NUMERO = /(\d+(?:[.,]\d+)?)(?!\d)/gu;
@@ -73,7 +73,7 @@ export function pedirNotas(nomes: string[]): string {
     .slice(0, 2)
     .map((n, i) => `${n} - ${i === 0 ? '2,5' : '3'}`)
     .join(', ');
-  return `✍️ Faltou a nota de ${juntarNomes(nomes)}. Mande de novo com a nota, assim: *cadastrar ${exemplo}*`;
+  return `Faltou a nota de ${juntarNomes(nomes)}, manda de novo assim: *cadastrar ${exemplo}*`;
 }
 
 const notaZap = (n: number) => n.toFixed(1).replace('.', ',');
@@ -82,11 +82,10 @@ const notaZap = (n: number) => n.toFixed(1).replace('.', ',');
 export function respostaCadastro(r: ResultadoDoCadastro): { texto: string; mudou: boolean } {
   const linhas: string[] = [];
   if (r.criados.length) {
-    const nomes = juntarNomes(r.criados.map((c) => `${c.nome} (${notaZap(c.nota)})`));
-    linhas.push(r.criados.length === 1 ? `✅ Cadastrado: ${nomes}.` : `✅ Cadastrados: ${nomes}.`);
+    linhas.push(`Cadastrei ${juntarNomes(r.criados.map((c) => `${c.nome} com ${notaZap(c.nota)}`))}`);
   }
-  if (r.jaExistiam.length) linhas.push(`👍 Já ${r.jaExistiam.length === 1 ? 'estava cadastrado' : 'estavam cadastrados'}: ${juntarNomes(r.jaExistiam)}.`);
-  for (const n of r.notaInvalida) linhas.push(`⚠️ Nota inválida para ${n.nome}: ${String(n.nota).replace('.', ',')}. Use de 0 a 5, de 0,5 em 0,5.`);
-  if (r.nomeComprido.length) linhas.push(`⚠️ Nome muito comprido: ${r.nomeComprido.length} ${r.nomeComprido.length === 1 ? 'pessoa' : 'pessoas'} não cadastrada${r.nomeComprido.length === 1 ? '' : 's'}.`);
+  if (r.jaExistiam.length) linhas.push(`${juntarNomes(r.jaExistiam)} já ${r.jaExistiam.length === 1 ? 'tava cadastrado' : 'tavam cadastrados'}`);
+  if (r.notaInvalida.length) linhas.push(`A nota vai de 0 a 5, de meio em meio. Qual a de ${juntarNomes(r.notaInvalida.map((n) => n.nome))}?`);
+  if (r.nomeComprido.length) linhas.push(`${r.nomeComprido.length === 1 ? 'Um nome ficou de fora porque tá grande' : `${r.nomeComprido.length} nomes ficaram de fora porque tão grandes`} demais, manda mais curto`);
   return { texto: linhas.join('\n') || TEXTO_COMO_CADASTRAR, mudou: r.criados.length > 0 };
 }
