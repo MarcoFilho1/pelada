@@ -147,6 +147,8 @@ export type ContextoDaResposta = {
   sigilo?: boolean;
   /** Conta no grupo de organização (em segundo plano). Ausente: não tem grupo. */
   contarNaOrg?: (texto: string) => void;
+  /** Esta mensagem ficou sem resposta (a auto-revisão precisa ver). */
+  ficouSem?: (motivo: string) => void;
   /** Recado no privado de outro organizador; `null`: não achei essa pessoa entre eles. */
   recadoAoOrganizador?: { achar(nome: string, quemPede: string): string | null; mandar(nome: string, quemPede: string, partes: string[]): Promise<void> };
   /** O que se falou no grupo e o que ficou sem resposta (para o organizador pedir). */
@@ -864,7 +866,7 @@ export function ferramentasDeAcao(m: MensagemRecebida, c: ContextoDaResposta, ma
       ? [
           {
             nome: 'quero_ser_mensalista',
-            descricao: 'Põe QUEM ESTÁ FALANDO na fila de vaga de mensalista. Só quando a própria pessoa pedir. Devolve o texto para o grupo.',
+            descricao: 'Põe QUEM ESTÁ FALANDO nos mensalistas (se há vaga neste mês; senão, na fila). Só quando a própria pessoa pedir, do jeito que for. Só vale quando ela pagar. Devolve o texto para o grupo.',
             parametros: semParametros,
             altera: true,
             executar: async () => new TextoPronto(await c.mensalistas!.conversa.interessadoPeloNome(jogadorDoRemetente(m, c) ?? m.remetenteNome ?? '', m.quando), 'acao'),
@@ -875,7 +877,7 @@ export function ferramentasDeAcao(m: MensagemRecebida, c: ContextoDaResposta, ma
       ? [
           {
             nome: 'sair_dos_mensalistas',
-            descricao: 'QUEM ESTÁ FALANDO disse que não quer mais ser mensalista (ou não neste mês). Não tira na hora: avisa quem cuida, que confirma. "joga": ele disse que vai jogar a pelada da semana mesmo assim (como diarista); "nao_joga": disse que não vai jogar; vazio se não disse.',
+            descricao: 'QUEM ESTÁ FALANDO disse que não quer mais ser mensalista (ou não neste mês). Tira na hora, se a pessoa não pagou o mês; se pagou, quem cuida confirma. "joga": ele disse que vai jogar a pelada da semana mesmo assim (como diarista); "nao_joga": disse que não vai jogar; vazio se não disse.',
             parametros: comTextos({ presenca: '"joga", "nao_joga" ou vazio.' }),
             altera: true,
             executar: async (args: unknown) => {
@@ -1344,7 +1346,9 @@ export async function responder(m: MensagemRecebida, c: ContextoDaResposta): Pro
   // Sem marcação, só respondendo à mensagem do robô: o "sim" com proposta guardada ou o que for conversa com ele.
   const soCitou = !m.mencionaORobo;
   if (soCitou && !(m.respondeAoRobo && ((cmd.tipo === 'sim' && c.proposta.atual) || citacaoPedeResposta(m.texto, m.citou)))) {
-    return m.respondeAoRobo ? ignorada(m, c, 'resposta ao robô que não pede resposta') : null;
+    if (!m.respondeAoRobo) return null;
+    c.ficouSem?.('ignorada: resposta ao robô que não pede resposta');
+    return ignorada(m, c, 'resposta ao robô que não pede resposta');
   }
   // Acabaram as perguntas do dia: quem só citou não precisa ouvir isso.
   if (soCitou && cmd.tipo === 'pergunta' && (!c.ia || !c.freio.podePerguntar())) return ignorada(m, c, 'resposta ao robô sem pergunta livre disponível');
@@ -1789,6 +1793,7 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
       return terminar();
     }
     c.log(`resposta não saiu (não tenta de novo): ${(err as Error).message}`);
+    c.ficouSem?.(`a resposta não saiu: ${(err as Error).message}`);
     // O mesmo texto acabou de ir: calado, parece que travou.
     if (m.privado && /duplicate_content/.test((err as Error).message)) {
       try {

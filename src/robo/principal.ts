@@ -793,6 +793,7 @@ async function laco(): Promise<void> {
     // A resposta sai fora da vez: o "digitando" desta conversa não segura a decisão das outras.
     const enviarDaqui = m.privado ? enviarNoPrivado(m.grupoId) : enviarNoGrupo;
     const enviarPartesDaqui = m.privado ? enviarPartesNoPrivado(m.grupoId) : (partes: string[]) => enviarPartesNoGrupo(partes);
+    let semResposta: string | null = null;
     const ditoNaOrg: string[] = [];
     const saiuNaOrg = (partes: string[], r: unknown) => {
       if (!m.org || r === 'cancelada') return;
@@ -858,6 +859,7 @@ async function laco(): Promise<void> {
         memoria,
         editarLista: (lista) => listasVivas.trocar(grupoId, lista, new Date()),
         recadoAoOrganizador,
+        ficouSem: (motivo) => void (semResposta = motivo),
         grupoRecente,
         desfazer: async (mudancas, n) => {
           for (const x of mudancas) await restaurarPresenca(db, x.peladaId, x.jogadorId, x.antes, n);
@@ -916,7 +918,11 @@ async function laco(): Promise<void> {
         estado = { ...estado, proposta: paraGuardar(proposta.atual), anuncio: anuncioParaGuardar(anuncio.atual) };
         gravar(estado);
       }
-      if (!r) return;
+      if (!r) {
+        // Sem resposta também vai ao diário: é o que mais precisa de revisão.
+        if (semResposta) anotar(semResposta);
+        return;
+      }
       anotar();
       if (!m.privado) grupoRecente.respondeu(m.id, new Date());
       log(`respondeu ${m.org ? 'no grupo de organização' : m.privado ? 'no privado' : 'a uma marcação'} (${r.texto.split('\n')[0].slice(0, 60)})`);
