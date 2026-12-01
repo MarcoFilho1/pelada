@@ -1,3 +1,4 @@
+import { textoWhatsApp } from '@/domain/copiarLista';
 import type { EstadoDaSemana } from '@/server/presencas';
 import { decidir, type EstadoDoRobo } from './agenda';
 import { aposEnvio } from './estado';
@@ -8,6 +9,8 @@ export type DepsDaVolta = {
   lerLista: (now: Date) => Promise<EstadoDaSemana>;
   /** Resolve só com o envio confirmado pelo WhatsApp. */
   enviar: (texto: string) => Promise<void>;
+  /** A lista que está no grupo passa a mostrar esta, no lugar; `false`: não deu, manda uma nova. */
+  editarLista?: (lista: string) => Promise<boolean>;
   /** `false`: a lista está segurada (os mensalistas do mês ainda não foram acertados). */
   podeMandar?: () => Promise<boolean>;
   gravar: (estado: EstadoDoRobo) => void;
@@ -33,7 +36,8 @@ export async function umaVolta(now: Date, estado: EstadoDoRobo, d: DepsDaVolta):
       d.log(`lista segurada até acertar os mensalistas (${tipo})`);
       return estado;
     }
-    await d.enviar(montarMensagem(tipo, lista, foto, estado.ultimo?.foto ?? null));
+    if (tipo === 'rodada' && d.editarLista && (await d.editarLista(textoWhatsApp(lista, lista.data)))) d.log('lista do grupo em dia, sem reenviar');
+    else await d.enviar(montarMensagem(tipo, lista, foto, estado.ultimo?.foto ?? null));
     novo = aposEnvio(estado, now, tipo, foto);
     d.log(`enviada: ${tipo}`);
   } catch (err) {

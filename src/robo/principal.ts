@@ -55,6 +55,9 @@ import { Calma } from './calma';
 import { Contadores } from './contadores';
 import { GrupoRecente } from './grupo-recente';
 import { Seguradas } from './seguradas';
+import { ListasVivas, listaNoTexto } from './listas-vivas';
+import { listaDosMensalistas } from './lista-mensalistas';
+import { textoWhatsApp } from '@/domain/copiarLista';
 import { citacaoPedeResposta } from './citacao';
 import { MIN_FALAS, RECADO_DO_CADERNO, apagarDia, aplicarPendente, aposLer, comSemente, diasParaLer, gravarCaderno, lerCaderno, lerComandoDoCaderno, lerFalas, lerODia, linhasDoCaderno, obedecer, ouvir, partesDoAnuncio } from './caderno';
 import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, CaixaNoBanco, diaDaRevisao, ehPodeMergear, lerDecisao } from './revisao';
@@ -142,6 +145,8 @@ const calma = new Calma();
 const comCalma = () => process.env.ROBO_CALMA !== '0' && !process.env.DATABASE_URL?.startsWith('pglite:');
 /** Quantas mensagens saíram: diz se um aviso do laço mandou alguma coisa. */
 let mensagensEnviadas = 0;
+/** O que saiu pelo ZapGate, com os ids (para editar a lista depois). */
+let saidas: ((conversa: string, textos: string[], ids: string[]) => void) | null = null;
 
 async function conectarPeloZapGate(prazoMs?: number, aoReceber?: (m: MensagemRecebida) => void, aoAtrasada?: (m: MensagemRecebida) => void): Promise<WhatsApp> {
   const { conectarMotor } = await import('./whatsapp-zapgate');
@@ -167,6 +172,7 @@ async function conectarPeloZapGate(prazoMs?: number, aoReceber?: (m: MensagemRec
       aoLigar: (desde) => calma.ligou(desde, new Date()),
       aoMudar: (conectado) => calma.mudou(conectado, new Date()),
       aoEnviar: () => void mensagensEnviadas++,
+      aoSair: (conversa, textos, ids) => saidas?.(conversa, textos, ids),
       aoFalhar: (e) => {
         log(e.message);
         process.exit(1);
@@ -333,6 +339,16 @@ async function laco(): Promise<void> {
   // Um cliente da Anthropic para o robô todo; a chave nunca vai para o log.
   const clienteIA = ia ? criarCliente(ia.chave) : null;
   const contadores = new Contadores(join(pasta, 'contadores.json'));
+  const listasVivas = new ListasVivas(
+    contadores,
+    async (conversa, id, texto) => {
+      const wa = await conexao!;
+      if (!wa.editar) throw new Error('este caminho não edita');
+      await wa.editar(conversa, id, texto);
+    },
+    log,
+  );
+  saidas = (conversa, textos, ids) => listasVivas.saiu(conversa, textos, ids, new Date());
   const freio = new Freio(() => new Date(), { ler: () => contadores.ler('perguntas'), gravar: (v) => contadores.gravar('perguntas', v) });
   // Horários de segunda (lista e bom dia) do .env do robô.
   configurarSegunda(process.env);
@@ -790,6 +806,7 @@ async function laco(): Promise<void> {
         // As ações da lista seguem o caminho normal do site (depois da abertura de segunda, criam a pelada se preciso).
         mexerNaLista: (acao, nome, n) => mexerNaLista(db, acao, nome, n),
         memoria,
+        editarLista: (lista) => listasVivas.trocar(grupoId, lista, new Date()),
         recadoAoOrganizador,
         grupoRecente,
         desfazer: async (mudancas, n) => {
@@ -1349,6 +1366,24 @@ async function laco(): Promise<void> {
   log(`Robô ligado. Vai mandar em: ${nomeDoGrupo(estado)}. Estado em ${arquivoEstado}.`);
   log(`Respostas: ${ia ? `IA ligada (${ia.modelo})` : 'IA desligada'}; ${admins.length} admin(s) para sortear.`);
 
+  /** Alguém entrou, saiu ou pagou: as listas mandadas há pouco mudam no lugar, sem mensagem nova. */
+  const atualizarListas = async (now: Date) => {
+    if (emSilencio(now)) return;
+    for (const viva of listasVivas.abertas(now)) {
+      const presenca = viva.tipo.startsWith('presenca:');
+      const lista = presenca ? await estadoDaSemanaSemCriar(db, now) : null;
+      const texto = lista ? textoWhatsApp(lista, lista.data) : await listaDosMensalistas(db, mesDaVez(now), now);
+      // Virou a semana ou o mês: a lista antiga fica como estava.
+      if (listaNoTexto(texto)?.tipo !== viva.tipo || listaNoTexto(texto)?.lista === viva.texto) continue;
+      if (!(await listasVivas.trocar(viva.conversa, texto, now))) continue;
+      // O grupo já viu esta: a rodada da meia hora não a manda de novo.
+      if (lista && viva.conversa === grupoId && estado.ultimo) {
+        estado = { ...estado, ultimo: { ...estado.ultimo, foto: fotografar(lista) } };
+        gravar(estado);
+      }
+    }
+  };
+
   /**
    * O resumo do fim da pelada (22:35–22:40): destaques da noite e depois as tabelas gerais, uma
    * mensagem cada. Espera a partida em andamento terminar (até as 22:55) e a anotação feita no app
@@ -1429,6 +1464,7 @@ async function laco(): Promise<void> {
       if (apagados.length) log(`diário: apagados ${apagados.length} dia(s) com mais de 7 dias`);
     }
     // O fim da pelada tem hora certa: só espera a calma, não a vez entre avisos.
+    if (!quieto) await emFila(() => atualizarListas(now)).catch((err) => log(`listas: ${(err as Error).message}`));
     await rotina('resumo da noite falhou', () => talvezResumo(now), true);
     await rotina('lembrete do Pix falhou', () => talvezLembrete(now), true);
     await rotina('mensalistas', () => talvezMensalistas(now));
@@ -1462,6 +1498,7 @@ async function laco(): Promise<void> {
         estado = await umaVolta(now, estado, {
           lerLista: (n) => estadoDaSemana(db, n),
           enviar: enviarNoGrupo,
+          editarLista: (lista) => listasVivas.trocar(grupoId, lista, new Date()),
           podeMandar,
           gravar: (e) => gravarEstado(arquivoEstado, e),
           log,

@@ -37,6 +37,7 @@ import { TEXTO_SO_GESTOR, type Gestor, type Mensalistas } from './mensalistas';
 import { interpretarMensalistas, lerNomes, lerResposta, simNatural, numeroDoMes, querSerMensalista, type Pedido } from './mensalistas-comandos';
 import { MODELO_PADRAO, TEXTO_MAX_MUDANCAS } from './ia';
 import { EnvioIncerto, ErroDeLimite } from './limite';
+import { listaNoTexto } from './listas-vivas';
 import { notaValida } from '@/server/jogadores';
 import { daQuarta, ehAdmin, INSTRUCOES_VOTO, MAX_TROCAS, montarProposta, type AnuncioPendente, propostaVencida, TEXTO_SO_ADMIN, votar, type Proposta, type TimesPropostos, type TrocaNosTimes } from './sorteio-zap';
 
@@ -133,6 +134,8 @@ export type ContextoDaResposta = {
   mexerNaLista: (acao: AcaoNaLista, nome: string, now: Date) => Promise<{ texto: string; mudou: boolean; mudanca?: Desfazer }>;
   /** Memória curta do privado (falas e o que dá para desfazer); sem ela, cada mensagem vale sozinha. */
   memoria?: ConversasPrivadas;
+  /** Troca no lugar a lista que está no grupo; `false`: não dá, mande uma nova. */
+  editarLista?: (lista: string) => Promise<boolean>;
   /** Recado no privado de outro organizador; `null`: não achei essa pessoa entre eles. */
   recadoAoOrganizador?: { achar(nome: string, quemPede: string): string | null; mandar(nome: string, quemPede: string, partes: string[]): Promise<void> };
   /** O que se falou no grupo e o que ficou sem resposta (para o organizador pedir). */
@@ -1683,6 +1686,13 @@ async function responderComando(cmd: Comando, m: MensagemRecebida, c: ContextoDa
   };
   const partes = (emPartes ?? emMensagensCurtas(r.texto)).flatMap((p) => (p.includes(INSTRUCOES_VOTO) ? emMensagensCurtas(p, INSTRUCOES_VOTO) : [p]));
   const op = cancelavel ? { cancelavel } : undefined;
+  // Entrou ou confirmou: a lista que já está no grupo muda no lugar, em vez de ir outra igual.
+  if (!m.privado && mostrada && c.editarLista) {
+    const i = partes.findIndex((p) => listaNoTexto(p));
+    const lista = i < 0 ? null : listaNoTexto(partes[i])!.lista;
+    const resto = lista === null ? '' : partes[i].trim().slice(0, -lista.length).trim();
+    if (lista !== null && (resto || partes.length > 1) && (await c.editarLista(lista))) partes.splice(i, 1, ...(resto ? [resto] : []));
+  }
   let enviadas = 0;
   try {
     if (partes.length > 1 && c.enviarPartes) {
