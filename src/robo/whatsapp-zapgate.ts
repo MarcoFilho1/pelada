@@ -171,6 +171,12 @@ async function esperarConectado(wa: ZapGate, prazoMs: number | undefined, log: (
   }
 }
 
+/** Um aviso de estado com mais que isto já pode não valer. */
+const AVISO_VELHO_MS = 2 * 60_000;
+/** Tempo para a confirmação do aviso sair antes de o robô parar. */
+const CONFIRMAR_ANTES_MS = 200;
+const avisoVelho = (at: string) => !(Date.now() - new Date(at).getTime() < AVISO_VELHO_MS);
+
 /** Abre o webhook local e espera a sessão conectada no ZapGate. */
 export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
   const wa = new ZapGate({ baseUrl: op.url, apiKey: op.chave, session: op.sessao });
@@ -206,8 +212,22 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
             break;
           }
           case 'session.state':
-            if (PARADOS.has(evento.data.state)) falhar(new ErroFatalWhatsApp(MSG_PARADO[evento.data.state] ?? evento.data.state));
-            else {
+            if (PARADOS.has(evento.data.state)) {
+              // O ZapGate entrega em ordem e repete até confirmar: este aviso pode ser de horas atrás, de
+              // antes de conectarem de novo. Vale o estado de agora; e a confirmação sai antes de parar,
+              // senão o mesmo aviso volta para sempre e as mensagens ficam presas atrás dele.
+              const agora = await wa.status().catch(() => null);
+              const parado = agora ? PARADOS.has(agora.state) : !avisoVelho(evento.at);
+              if (!parado) {
+                op.log(`ZapGate: aviso velho ignorado (${evento.data.state})`);
+                break;
+              }
+              const motivo = MSG_PARADO[agora?.state ?? evento.data.state] ?? evento.data.state;
+              setTimeout(() => falhar(new ErroFatalWhatsApp(motivo)), CONFIRMAR_ANTES_MS);
+            } else if (evento.data.state === 'disconnected' && avisoVelho(evento.at)) {
+              // A queda já passou: não conta como queda de agora.
+              break;
+            } else {
               op.aoMudar?.(evento.data.state === 'connected');
               op.log(`ZapGate: sessão ${evento.data.state}${evento.data.reason ? ` (${evento.data.reason})` : ''}`);
             }
