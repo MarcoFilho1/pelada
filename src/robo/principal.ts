@@ -15,7 +15,7 @@ import { definirEstadoManual, ErroLista, idDaPeladaDaData, peladaExistenteDaSema
 import { partidaEmAndamento } from '@/server/partidas';
 import { rankingsDaNoite } from '@/server/ranking';
 import { decidir, emSilencio } from './agenda';
-import { avisoDaBateria, lerBateria, quemAvisarDaBateria } from './bateria';
+import { type AvisosDaBateria, jaAvisouDaBateria, avisoDaBateria, lerBateria, quemAvisarDaBateria } from './bateria';
 import { aposEnvio, gravarEstado, lerEstado, nomeDoGrupo, pastaDoRobo } from './estado';
 import { criarLinkAnotador } from '@/server/anotador';
 import { cadastrarJogadores } from '@/server/jogadores';
@@ -49,10 +49,12 @@ import { marcaDe } from '@/domain/lista';
 import { fimDePeladaDaVez, paraDeEsperar, textosDoResumo } from './resumo-da-noite';
 import { configurarSegunda, horaDeMandarBomDia, textoDoBomDia } from './segunda';
 import { umaVolta } from './volta';
-import { comEsperaDoLimite } from './limite';
+import { EnvioIncerto, comEsperaDoLimite } from './limite';
 import { PASTA_DO_DIARIO, limparDiario, registrarConversa } from './diario';
 import { Calma } from './calma';
+import { Contadores } from './contadores';
 import { GrupoRecente } from './grupo-recente';
+import { Seguradas } from './seguradas';
 import { citacaoPedeResposta } from './citacao';
 import { MIN_FALAS, RECADO_DO_CADERNO, apagarDia, aplicarPendente, aposLer, comSemente, diasParaLer, gravarCaderno, lerCaderno, lerComandoDoCaderno, lerFalas, lerODia, linhasDoCaderno, obedecer, ouvir, partesDoAnuncio } from './caderno';
 import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, CaixaNoBanco, diaDaRevisao, ehPodeMergear, lerDecisao } from './revisao';
@@ -330,7 +332,8 @@ async function laco(): Promise<void> {
   const urlSite = urlDoSite(process.env);
   // Um cliente da Anthropic para o robô todo; a chave nunca vai para o log.
   const clienteIA = ia ? criarCliente(ia.chave) : null;
-  const freio = new Freio(() => new Date());
+  const contadores = new Contadores(join(pasta, 'contadores.json'));
+  const freio = new Freio(() => new Date(), { ler: () => contadores.ler('perguntas'), gravar: (v) => contadores.gravar('perguntas', v) });
   // Horários de segunda (lista e bom dia) do .env do robô.
   configurarSegunda(process.env);
   // A proposta de times volta do estado depois de um reinício (com os votos e a validade).
@@ -353,11 +356,25 @@ async function laco(): Promise<void> {
   let conversaMensalistas: Mensalistas | null = null;
   // Uma conexão só, aberta abaixo; mensagens que chegam enquanto ela abre esperam por ela.
   let conexao: Promise<WhatsApp> | null = null;
+  /**
+   * O que o robô começa a mandar: sem confirmação a mensagem pode ter saído, e tentar de novo a mandaria
+   * duas vezes. Conta como mandada.
+   */
+  const semRepetir = async (mandar: () => Promise<unknown>): Promise<void> => {
+    try {
+      await mandar();
+    } catch (err) {
+      if (!(err instanceof EnvioIncerto)) throw err;
+      log('mensagem sem confirmação do WhatsApp: pode ter saído, não mando de novo');
+    }
+  };
   /** Conversa em parágrafos sai em mensagens curtas, numa entrega só; lista, times e ranking saem inteiros. */
   const enviarSeparado = async (wa: WhatsApp, jid: string, texto: string): Promise<void> => {
     const partes = emMensagensCurtas(texto);
-    if (partes.length > 1 && wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
-    else await wa.enviar(jid, texto);
+    await semRepetir(async () => {
+      if (partes.length > 1 && wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
+      else await wa.enviar(jid, texto);
+    });
   };
   /**
    * Resumo e lembrete do fim da pelada, no grupo: à noite até as 23:30 (passam do silêncio das
@@ -385,8 +402,7 @@ async function laco(): Promise<void> {
   const enviarPartesNoGrupo = async (partes: string[]) => {
     const wa = await conexao!;
     if (emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
-    if (wa.enviarCancelavel) await wa.enviarCancelavel(grupoId, partes);
-    else await wa.enviar(grupoId, partes.join('\n\n'));
+    await semRepetir(() => (wa.enviarCancelavel ? wa.enviarCancelavel(grupoId, partes) : wa.enviar(grupoId, partes.join('\n\n'))));
     grupoRecente.saiu(partes.join(' '), new Date());
     mandouNoGrupo(partes.join(' / '));
   };
@@ -394,7 +410,7 @@ async function laco(): Promise<void> {
   const enviarNoGrupo = async (texto: string) => {
     const wa = await conexao!;
     if (emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
-    await wa.enviar(grupoId, texto);
+    await semRepetir(() => wa.enviar(grupoId, texto));
     grupoRecente.saiu(texto, new Date());
     mandouNoGrupo(texto);
   };
@@ -437,13 +453,14 @@ async function laco(): Promise<void> {
   // ---- Avisos naturais: a IA reescreve o aviso fixo no jeito do grupo, sem mudar os fatos ----
   // `ROBO_AVISOS_NATURAIS=0` desliga. Sem IA, com a IA parada ou passado o teto do dia, vai o texto fixo.
   const avisosNaturais = process.env.ROBO_AVISOS_NATURAIS !== '0';
-  let naturaisDoDia = { dia: '', quantos: 0 };
+  let naturaisDoDia = contadores.ler<{ dia: string; quantos: number }>('naturais') ?? { dia: '', quantos: 0 };
   const natural = async (texto: string, para: 'grupo' | 'organizador', fixos: string[] = []): Promise<string> => {
     if (!avisosNaturais || !ia || !clienteIA) return texto;
     const hoje = dataDe(new Date());
     if (naturaisDoDia.dia !== hoje) naturaisDoDia = { dia: hoje, quantos: 0 };
     if (naturaisDoDia.quantos >= MAX_NATURAIS_POR_DIA) return texto;
     naturaisDoDia.quantos++;
+    contadores.gravar('naturais', naturaisDoDia);
     const novo = await naturalizar(texto, { cliente: clienteIA, modelo: ia.modelo || 'claude-haiku-5-5', para, fixos, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, aoUsar: registrarUso });
     if (novo === texto) log('aviso natural: a reescrita não serviu ou a IA falhou; foi o texto fixo');
     return novo;
@@ -481,12 +498,11 @@ async function laco(): Promise<void> {
   const registrarUso = (u: UsoDaIA) =>
     log(`IA: ${u.entrada + u.cacheLido + u.cacheGravado} tokens de entrada (${u.cacheLido} lidos do cache), ${u.saida} de saída`);
   // A IA parou de vez (sem crédito, chave recusada): o dono (1º número de ROBO_ADMINS) recebe um aviso por dia.
-  let diaDoAvisoDaIa = '';
   const avisarIaParada = (motivo: string) => {
     log(`ATENÇÃO: a IA parou (${motivo}); os comandos seguem funcionando.`);
     const hoje = dataDe(new Date());
-    if (diaDoAvisoDaIa === hoje || !admins[0]) return;
-    diaDoAvisoDaIa = hoje;
+    if (contadores.ler('avisoDaIa') === hoje || !admins[0]) return;
+    contadores.gravar('avisoDaIa', hoje);
     // `exceto` = os outros organizadores: o aviso vai só para o dono, que é quem cuida da chave.
     void avisarOrganizadores(
       `Minha parte de conversa parou: ${motivo}\n\nOs comandos ainda funcionam, dá uma olhada no crédito da chave`,
@@ -511,8 +527,13 @@ async function laco(): Promise<void> {
     }
     // Entre 23:00 e 08:00 o ZapGate recusa mensagem que o robô começa: o aviso sai de manhã, com o nível da hora.
     if (emSilencio(now)) return;
+    const avisos = contadores.ler<AvisosDaBateria>('bateria');
+    // Já avisei deste degrau há pouco (antes de um reinício): não repete.
+    if (jaAvisouDaBateria(avisos, r.avisado!, now.getTime())) {
+      degrauAvisado = r.avisado;
+      return;
+    }
     const wa = await conexao!;
-    const textoDaBateriaNatural = await natural(r.texto, 'organizador');
     conversaMensalistas?.falouOutraCoisa();
     let saiu = 0;
     let motivo = '';
@@ -520,7 +541,8 @@ async function laco(): Promise<void> {
       try {
         const jid = await conversaDe(numero);
         if (!jid) throw new Error('o número não tem WhatsApp');
-        await wa.enviar(jid, textoDaBateriaNatural);
+        // Palavra por palavra: reescrito, o pedido mudava ("se alguém tiver carregador me avisa").
+        await semRepetir(() => wa.enviar(jid, r.texto!));
         saiu++;
       } catch (err) {
         motivo = (err as Error).message;
@@ -534,6 +556,7 @@ async function laco(): Promise<void> {
     }
     falhaDaBateria = '';
     degrauAvisado = r.avisado;
+    contadores.gravar('bateria', { ...avisos, [String(r.avisado)]: now.getTime() });
     log(`bateria em ${leitura.nivel}%: aviso mandado a ${saiu} de ${avisadosDaBateria.length}`);
   };
 
@@ -551,8 +574,10 @@ async function laco(): Promise<void> {
     const wa = await conexao!;
     const jid = admins[0] ? await conversaDe(admins[0]) : null;
     if (!jid) throw new Error('sem conversa com o dono');
-    if (wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
-    else for (const p of partes) await wa.enviar(jid, p);
+    await semRepetir(async () => {
+      if (wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
+      else for (const p of partes) await wa.enviar(jid, p);
+    });
     memoria.registrarRobo(admins[0], partes, new Date());
   };
   /** A abertura e o fecho de uma fala mudam um pouco a cada vez; o meio (os fatos) vai palavra por palavra. */
@@ -659,6 +684,29 @@ async function laco(): Promise<void> {
     return r.resposta;
   };
 
+  /** O outro organizador pelo nome que ele tem no site (`ROBO_APELIDOS`); nunca quem está pedindo. */
+  const organizadorPeloNome = (nome: string, quemPede: string) => {
+    const outros = apelidosDoEnv(process.env).filter((a) => ehAdmin(a.telefone, admins) && !ehAdmin(a.telefone, [quemPede]));
+    const achado = acharJogador(nome, outros);
+    return achado && 'jogador' in achado ? achado.jogador : null;
+  };
+  const recadoAoOrganizador = {
+    achar: (nome: string, quemPede: string) => organizadorPeloNome(nome, quemPede)?.nome ?? null,
+    mandar: async (nome: string, quemPede: string, partes: string[]) => {
+      if (emSilencio(new Date())) throw new Error('silêncio');
+      const org = organizadorPeloNome(nome, quemPede);
+      const jid = org ? await conversaDe(org.telefone) : null;
+      if (!org || !jid) throw new Error('sem conversa com esse organizador');
+      conversaMensalistas?.falouOutraCoisa();
+      const wa = await conexao!;
+      await semRepetir(async () => {
+        if (wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
+        else for (const p of partes) await wa.enviar(jid, p);
+      });
+      memoria.registrarRobo(org.telefone, partes, new Date());
+    },
+  };
+
   /** "pode mergear" do dono no privado, com revisão pendente: solta o script de merge, que sobrevive ao reinício. */
   const talvezMergear = async (m: MensagemRecebida): Promise<string | null> => {
     if (!m.privado || !m.remetenteTelefone || !admins[0] || !ehAdmin(m.remetenteTelefone, [admins[0]])) return null;
@@ -742,6 +790,7 @@ async function laco(): Promise<void> {
         // As ações da lista seguem o caminho normal do site (depois da abertura de segunda, criam a pelada se preciso).
         mexerNaLista: (acao, nome, n) => mexerNaLista(db, acao, nome, n),
         memoria,
+        recadoAoOrganizador,
         grupoRecente,
         desfazer: async (mudancas, n) => {
           for (const x of mudancas) await restaurarPresenca(db, x.peladaId, x.jogadorId, x.antes, n);
@@ -1121,10 +1170,11 @@ async function laco(): Promise<void> {
           const wa = await conexao!;
           const jid = await conversaDe(numerosDeQuemCuida[i]);
           if (!jid) throw new Error('o número não tem WhatsApp');
-          const enviar = async () => {
-            if (wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
-            else for (const p of partes) await wa.enviar(jid, p);
-          };
+          const enviar = () =>
+            semRepetir(async () => {
+              if (wa.enviarCancelavel) await wa.enviarCancelavel(jid, partes);
+              else for (const p of partes) await wa.enviar(jid, p);
+            });
           const anota = () => memoria.registrarRobo(numerosDeQuemCuida[i], partes, new Date());
           // Só o aviso em segundo plano espera o limite: na fila, a espera seguraria todas as respostas.
           if (!op?.esperar) {
@@ -1176,12 +1226,39 @@ async function laco(): Promise<void> {
     // O ouvido do caderno: tudo o que o grupo escreve, com ou sem marcação. O robô só guarda; não responde por isso.
     if (cadernoLigado && !m.privado && m.grupoId === grupoId && m.texto.trim()) ouvir(pastaDoOuvido, { quando: m.quando, quem: m.remetenteNome, texto: m.texto });
     // Acabou de conectar: ninguém responde no mesmo segundo. Guarda e trata quando a calma passar.
-    const espera = comCalma() ? calma.falta(new Date()) : 0;
-    if (espera > 0) {
-      setTimeout(() => atender(recebida), espera + Math.round(Math.random() * 20_000));
+    if (comCalma() && (!conectou || soltando || calma.falta(new Date()) > 0)) {
+      seguradas.guardar(recebida);
+      agendarSoltura();
       return;
     }
     atender(recebida);
+  };
+  // As seguradas pela calma: no disco, na ordem, e com um respiro entre as do grupo.
+  const seguradas = new Seguradas(join(pasta, 'seguradas.json'));
+  let conectou = false;
+  let soltando = false;
+  let soltura: NodeJS.Timeout | null = null;
+  const agendarSoltura = () => {
+    if (soltura || soltando || !conectou || !seguradas.tem) return;
+    soltura = setTimeout(() => {
+      soltura = null;
+      void soltar().catch((err) => log(`mensagens seguradas: ${(err as Error).message}`));
+    }, calma.falta(new Date()) + 2_000);
+  };
+  const soltar = async () => {
+    if (calma.falta(new Date()) > 0) return agendarSoltura();
+    soltando = true;
+    try {
+      for (let vez = seguradas.proximas(new Date()); vez.length; vez = seguradas.proximas(new Date())) {
+        for (const m of vez) atender(m);
+        // Até a fila terminar esta, e mais um respiro.
+        await emFila(async () => {});
+        if (seguradas.tem) await new Promise((ok) => setTimeout(ok, 15_000 + Math.round(Math.random() * 15_000)));
+      }
+    } finally {
+      soltando = false;
+    }
+    agendarSoltura();
   };
   const atender = (recebida: MensagemRecebida) => {
     let m = recebida;
@@ -1229,6 +1306,8 @@ async function laco(): Promise<void> {
   }
   conexao = conectarWhatsApp(false, 2 * 60_000, aoReceber, ouviuNoGrupo);
   const wa = await conexao;
+  conectou = true;
+  agendarSoltura();
   const sair = async () => {
     manterAcordado(false);
     await wa.fechar().catch(() => {});
