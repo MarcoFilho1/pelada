@@ -104,6 +104,7 @@ export function lerEventoDoZapGate(m: MessageReceived, eu: string[], agoraS = Da
     id: m.id,
     remetente: m.sender,
     ...(midia ? { midia } : {}),
+    ...(m.reply_to && m.replies_to_me !== true ? { citaOutro: true } : {}),
     ...(privado ? { privado: true } : {}),
   };
 }

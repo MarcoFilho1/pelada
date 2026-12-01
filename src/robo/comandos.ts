@@ -106,6 +106,8 @@ function comandoDeLista(texto: string): Extract<Comando, { tipo: AcaoNaLista | '
   }
   const nome = resto.join(' ').replace(/[\s.,;:!?]+$/u, '').trim();
   if (!nome) return null;
+  // "remove o Caio dos mensalistas" não é a lista de presença.
+  if (/(?:^| )mensal/u.test(normalizarNome(nome))) return null;
   // "adicionar Caio - 2,5": nome com nota é cadastro de jogador novo (adicionar na lista não tem nota).
   if (tipo === 'adicionar' && /\s[-–]\s*\d/u.test(` ${nome}`)) {
     const pessoas = lerCadastro(nome);

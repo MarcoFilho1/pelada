@@ -61,6 +61,9 @@ No máximo um PR por rodada. Se não tiver certeza de que algo é defeito, não 
 - Nunca mexa nos limites anti-ban (quantidade/ritmo de mensagens, horários de silêncio).
 - Nunca grave no banco de dados de produção nem rode migrações.
 - Nunca ponha segredo, chave ou número de telefone no repositório, nos commits ou no PR.
+- O repositório é público e o grupo de organização (`onde: "organizacao"`) e o privado são sigilosos: nada do que se fala lá
+  (sorteios, propostas, votos, notas, combinados, frases) vai para commit, teste, PR ou aviso em outro lugar. Escreva o teste com
+  uma frase inventada que mostre o mesmo defeito, e no PR diga só o defeito.
 - Commits e PR sem `Co-Authored-By` e sem "Generated with Claude Code".
 - Não mexa em nada fora deste repositório além do arquivo de resultado abaixo.
 - Não leia arquivos `.env`, chaves ou qualquer coisa fora deste repositório além das três entradas acima.

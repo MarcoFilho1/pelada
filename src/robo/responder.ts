@@ -26,15 +26,18 @@ import { lerAcaoNaPelada, lerNotasQueFaltavam, nomeSugerido, type AcaoNaPelada, 
 import { lerCadastro, MAX_CADASTROS_POR_MENSAGEM, pedirNotas, TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO, type PessoaPedida } from './cadastro-zap';
 import { textoDoSite } from './organizador-zap';
 import type { ConversasPrivadas, Desfazer, Fala } from './conversa-privada';
+import { ORG } from './organizacao';
+import { contaSegredo, DESCONVERSAS, falaDoSorteio, perguntaDeSegredo, perguntaDosTimes } from './sigilo';
 import type { GrupoRecente } from './grupo-recente';
 import { ErroDeFerramenta, semParametros, TextoPronto, type Ferramenta, type Parametros } from './ferramentas';
 import { fotografar, haMudanca, juntarNomes, mudancas, type FotoDaLista } from './foto';
 import { LIMITE_RESPOSTAS, TEXTO_LIMITE, TEXTO_MUITA_GENTE, type Freio } from './freio';
 import { dentroDaJanela } from './janela';
 import { INICIO_CANCELADA, montarMensagem } from './mensagem';
-import { emMensagensCurtas } from './persona';
+import { TEXTO_SEM_TIMES } from './consultas';
+import { emMensagensCurtas, variar } from './persona';
 import { TEXTO_SO_GESTOR, type Gestor, type Mensalistas } from './mensalistas';
-import { interpretarMensalistas, lerNomes, lerResposta, simNatural, numeroDoMes, querSerMensalista, type Pedido } from './mensalistas-comandos';
+import { interpretarMensalistas, lerNomes, lerResposta, simNatural, numeroDoMes, querSerMensalista, pedeParaSairDosMensalistas, type Pedido } from './mensalistas-comandos';
 import { MODELO_PADRAO, TEXTO_MAX_MUDANCAS } from './ia';
 import { EnvioIncerto, ErroDeLimite } from './limite';
 import { listaNoTexto } from './listas-vivas';
@@ -58,6 +61,10 @@ export type MensagemRecebida = {
   privado?: boolean;
   /** Id da mensagem no WhatsApp (para o ✅ do comprovante). */
   id?: string;
+  /** No grupo de organização (vem com `privado`: vale como a conversa de um organizador, partilhada). */
+  org?: boolean;
+  /** Cita a mensagem de outra pessoa (não a do robô). */
+  citaOutro?: boolean;
   /** Endereço de quem mandou (telefone ou LID), para juntar mensagens quebradas da mesma pessoa. */
   remetente?: string;
   /** Foto ou PDF que veio na mensagem (o texto, se houver, é a legenda). */
@@ -117,7 +124,7 @@ export type ContextoDaResposta = {
   };
   /** Mensalistas e mensalidade: quem cuida (pelo telefone) e a conversa. Ausente: desligado. */
   mensalistas?: {
-    gestor: (telefone: string, nome: string | null) => Gestor | null;
+    gestor: (telefone: string, nome: string | null, org?: boolean) => Gestor | null;
     conversa: Pick<Mensalistas, 'tratar' | 'executar' | 'responderPelaIA' | 'textoDaPergunta' | 'mexeuNaLista' | 'interessadoPeloNome' | 'querSairPeloNome' | 'retomar' | 'retomou' | 'perguntouAgora' | 'listaLiberada' | 'quantasPerguntas' | 'respondeu'>;
   };
   /** Privado: descartar a resposta se chegar mais mensagem da pessoa antes dela sair. */
@@ -128,7 +135,7 @@ export type ContextoDaResposta = {
   /** A resposta da IA: um texto ou, em mensagens, a fala e os textos prontos (o privado manda uma por uma). */
   perguntar: (
     texto: string,
-    op: { agora: () => Date; acoes: Ferramenta[]; quem: string; ehJonas: boolean; jogador: string | null; privado: boolean; historico?: Fala[]; contexto?: string; citou?: string },
+    op: { agora: () => Date; acoes: Ferramenta[]; quem: string; ehJonas: boolean; jogador: string | null; privado: boolean; historico?: Fala[]; contexto?: string; citou?: string; org?: boolean },
   ) => Promise<string | string[]>;
   /** adicionar/confirmar/remover pelo nome, com as regras do jogador no site; `mudanca`: como desfazer. */
   mexerNaLista: (acao: AcaoNaLista, nome: string, now: Date) => Promise<{ texto: string; mudou: boolean; mudanca?: Desfazer }>;
@@ -136,6 +143,10 @@ export type ContextoDaResposta = {
   memoria?: ConversasPrivadas;
   /** Troca no lugar a lista que está no grupo; `false`: não dá, mande uma nova. */
   editarLista?: (lista: string) => Promise<boolean>;
+  /** Tem grupo de organização: sorteio, votos e times só acontecem lá (ou no privado), nunca no grupo da pelada. */
+  sigilo?: boolean;
+  /** Conta no grupo de organização (em segundo plano). Ausente: não tem grupo. */
+  contarNaOrg?: (texto: string) => void;
   /** Recado no privado de outro organizador; `null`: não achei essa pessoa entre eles. */
   recadoAoOrganizador?: { achar(nome: string, quemPede: string): string | null; mandar(nome: string, quemPede: string, partes: string[]): Promise<void> };
   /** O que se falou no grupo e o que ficou sem resposta (para o organizador pedir). */
@@ -316,6 +327,7 @@ export const TEXTO_IMPORTAR_NO_PRIVADO = 'Importar times é no meu privado, só 
 export const TEXTO_SO_ADMIN_CONFIRMA = 'Quem confirma os times são os organizadores';
 export const TEXTO_SEM_PROPOSTA = 'Não tem times esperando confirmação';
 export const TEXTO_PROPOSTA_VENCIDA = 'Esses times venceram, pede *sortear* ou *importar* de novo';
+export const TEXTO_TIMES_DEPOIS = 'Os times saem aqui quando os organizadores mandarem';
 export const TEXTO_TIMES_INDEFINIDOS = 'Ainda não definimos os times de hoje';
 export const TEXTO_SALVOS = 'Salvei os times no site';
 export const PERGUNTA_MANDAR = 'Quer que eu mande no grupo? Responde *mandar*';
@@ -360,8 +372,12 @@ async function proporTimes(origem: Proposta['origem'], r: TimesPropostos | { err
   c.anuncio.atual = null;
   // Os outros organizadores só recebem depois que quem propôs aprovar (pedido do usuário).
   // O aviso de dupla separada junta vai só no privado: no grupo a regra não aparece.
-  return m.privado && p.aviso ? `${p.texto}\n\n${p.aviso}` : p.texto;
+  const texto = m.org ? p.texto.replace(FIM_DA_PROPOSTA, 'Gostou? Responde *sim* aqui, e vale quando mais um confirmar') : p.texto;
+  return m.privado && p.aviso ? `${texto}\n\n${p.aviso}` : texto;
 }
+
+/** O convite da proposta no privado, que no grupo de organização diz outra coisa (todos já estão vendo). */
+const FIM_DA_PROPOSTA = /Gostou\? Responde \*sim\* que eu mando pros outros organizadores, e vale quando mais um confirmar/u;
 
 /** O que os outros organizadores recebem quando quem propôs aprova: os times (e o aviso de dupla) para confirmar. */
 function textoParaConfirmar(p: Proposta): string {
@@ -412,7 +428,7 @@ async function respostaSim(m: MensagemRecebida, c: ContextoDaResposta, jonas: bo
   if (!tel || !ehAdmin(tel, c.admins)) return TEXTO_SO_ADMIN_CONFIRMA;
   const propos = ehAdmin(tel, [p.quemPropos]);
   if (!propos && !p.votos.some((v) => ehAdmin(v, [p.quemPropos])) && !propostaVencida(p, m.quando)) {
-    return `${p.quemProposNome} ainda não aprovou, quando aprovar eu te mando`;
+    return m.org ? `Falta ${p.quemProposNome} aprovar primeiro, que pediu o sorteio` : `${p.quemProposNome} ainda não aprovou, quando aprovar eu te mando`;
   }
   const { proposta, resultado } = votar(p, tel, m.quando);
   const nome = quemPediu(m);
@@ -428,6 +444,7 @@ async function respostaSim(m: MensagemRecebida, c: ContextoDaResposta, jonas: bo
       // Quem propôs aprovou: agora sim os outros recebem os times para confirmar.
       if (propos) {
         await avisarOutros(c, textoParaConfirmar(proposta), [tel]);
+        if (m.org) return `Beleza, falta ${resultado.faltam} confirmar aqui`;
         return `Beleza, mandei pros outros e falta ${resultado.faltam} confirmar\n\nQuando confirmarem eu te pergunto se mando no grupo`;
       }
       await avisarOutros(c, `${nome} confirmou, falta ${resultado.faltam}. Responde *sim*`, [tel], [nome]);
@@ -469,12 +486,19 @@ async function respostaSim(m: MensagemRecebida, c: ContextoDaResposta, jonas: bo
 async function respostaTimes(m: MensagemRecebida, c: ContextoDaResposta): Promise<string> {
   const p = c.proposta.atual;
   if (timesEmSegredo(c, m.quando)) {
-    if (!m.privado) return TEXTO_TIMES_INDEFINIDOS;
+    if (!m.privado) return c.sigilo ? TEXTO_TIMES_DEPOIS : TEXTO_TIMES_INDEFINIDOS;
     if (p && temPropostaPendente(c, m.quando)) return `Esses tão esperando confirmação, ${p.votos.length} de 2\n\n${p.texto}`;
     const a = c.anuncio.atual!;
     return `Esses tão salvos, esperando ${a.quemProposNome} mandar no grupo\n\n${a.texto}`;
   }
-  return c.consultar('times', m.quando);
+  const times = await c.consultar('times', m.quando);
+  // Sem times salvos, a resposta no grupo é a mesma que com proposta em andamento: não dá para adivinhar pelo texto.
+  return c.sigilo && !m.privado && times === TEXTO_SEM_TIMES ? TEXTO_TIMES_DEPOIS : times;
+}
+
+/** Os times da vez já estão no grupo (ou no site, sem nada esperando)? */
+async function timesPublicos(m: MensagemRecebida, c: ContextoDaResposta): Promise<boolean> {
+  return !timesEmSegredo(c, m.quando) && (await c.consultar('times', m.quando).catch(() => TEXTO_SEM_TIMES)) !== TEXTO_SEM_TIMES;
 }
 
 /** *mandar*: só quem propôs os times salvos, no privado; aí sim os times vão ao grupo. */
@@ -506,7 +530,8 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
   const marca = { entrouOuConfirmou: false };
   // Uma ação rodou sem erro? (as de leitura não contam: não estão aqui)
   let fez = false;
-  const acoes = (m.privado ? [...ferramentasDeAcao(m, c, marca), ...ferramentasDoOrganizador(m, c), ...ferramentasDeMensalistas(m, c)] : ferramentasDeAcao(m, c, marca)).map(
+  const doGrupo = c.sigilo ? ferramentasDeAcao(m, c, marca).filter((f) => f.nome !== 'pedir_sorteio') : ferramentasDeAcao(m, c, marca);
+  const acoes = (m.privado ? [...ferramentasDeAcao(m, c, marca), ...ferramentasDoOrganizador(m, c), ...ferramentasDeMensalistas(m, c)] : doGrupo).map(
     (f): Ferramenta => ({
       ...f,
       executar: async (args) => {
@@ -518,7 +543,7 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
   );
   // No privado, a IA vê as últimas falas: "troca o Caio pelo Jonas" e "desfaz" dependem do que veio antes.
   // No grupo, as últimas coisas que ele respondeu ali (2 horas): "e ele?", "isso", "foi o que tu disse".
-  const historico = m.privado ? (m.remetenteTelefone ? c.memoria?.historico(m.remetenteTelefone, m.quando) : undefined) : c.memoria?.historicoDoGrupo(m.quando);
+  const historico = m.privado ? (conversaDe(m) ? c.memoria?.historico(conversaDe(m)!, m.quando) : undefined) : c.memoria?.historicoDoGrupo(m.quando);
   const gestor = gestorDe(m, c);
   const contexto = gestor ? await c.mensalistas!.conversa.textoDaPergunta(gestor.indice, m.quando).catch(() => null) : null;
   const r = await c.perguntar(texto, {
@@ -531,15 +556,28 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
     ...(historico?.length ? { historico } : {}),
     ...(contexto ? { contexto } : {}),
     ...(m.citou ? { citou: m.citou } : {}),
+    ...(m.org ? { org: true } : {}),
   });
   c.freio.registrarPergunta();
-  const partes = Array.isArray(r) ? r : [r];
+  let partes = Array.isArray(r) ? r : [r];
+  if (!m.privado && !fez) {
+    const honestas = partes.filter((p) => !DIZ_QUE_MEXEU.test(p));
+    if (honestas.length !== partes.length) c.log('a IA disse que mexeu nos mensalistas sem mexer; essa parte não foi');
+    partes = honestas.length ? honestas : [TEXTO_NAO_MEXI];
+  }
+  // Com o sorteio em segredo, a IA não afirma nem nega nada dele no grupo.
+  if (!m.privado && c.sigilo && partes.some(falaDoSorteio) && !(await timesPublicos(m, c))) {
+    partes = [...new Set(partes.map((p) => (falaDoSorteio(p) ? TEXTO_TIMES_DEPOIS : p)))];
+  }
   const desfecho: Desfecho = fez ? 'acao' : 'resposta';
   if (!marca.entrouOuConfirmou) return { partes, desfecho };
   // Entrou ou confirmou alguém: a lista atual vai junto, se a resposta ainda não a trouxe.
   const lista = await listaAtual(m, c);
   return { partes: partes.some((p) => p.includes(lista)) ? partes : [...partes, lista], desfecho };
 }
+
+/** A conversa, na memória: o telefone do organizador ou o grupo de organização (partilhado). */
+const conversaDe = (m: MensagemRecebida): string | null => (m.org ? ORG : m.remetenteTelefone);
 
 /** Quem pediu, para o "pedido por" (nunca o telefone). */
 const quemPediu = (m: MensagemRecebida) => m.remetenteNome?.trim() || 'alguém';
@@ -574,7 +612,7 @@ async function mudarNaLista(acao: AcaoNaLista, nome: string, m: MensagemRecebida
 
 /** Uma pergunta ao organizador, no privado: a próxima mensagem dele pode ser a resposta. */
 function esperarDe(m: MensagemRecebida, c: ContextoDaResposta, espera: Espera): void {
-  if (m.privado && m.remetenteTelefone && ehAdmin(m.remetenteTelefone, c.admins)) c.memoria?.esperar(m.remetenteTelefone, espera, m.quando);
+  if (m.privado && m.remetenteTelefone && ehAdmin(m.remetenteTelefone, c.admins)) c.memoria?.esperar(conversaDe(m)!, espera, m.quando);
 }
 
 /** Muda a nota; se o robô sugeriu um nome, o "sim" completa. */
@@ -601,7 +639,7 @@ function pedirPelada(acao: AcaoNaPelada, m: MensagemRecebida, c: ContextoDaRespo
 
 /** O recado que a pessoa aprovou. */
 async function mandarRecado(e: Extract<Espera, { tipo: 'recado' }>, m: MensagemRecebida, c: ContextoDaResposta): Promise<string> {
-  c.memoria?.largarRecado(m.remetenteTelefone!);
+  c.memoria?.largarRecado(conversaDe(m)!);
   try {
     await c.recadoAoOrganizador!.mandar(e.para, m.remetenteTelefone!, e.partes);
     return `Mandei pro ${e.para}`;
@@ -747,6 +785,10 @@ export function ferramentasDeAcao(m: MensagemRecebida, c: ContextoDaResposta, ma
     async executar(args) {
       const pedido = lerNome(args);
       if (pedido.length > TAM_MAX_NOME_PEDIDO) throw new ErroDeFerramenta(TEXTO_NOME_COMPRIDO);
+      const t = normalizarNome(m.texto);
+      if (acao === 'remover' && /mensal/u.test(t) && !/quarta|presenca|pelada|semana|lista d[ae] (?:quarta|presenca)/u.test(t)) {
+        throw new ErroDeFerramenta('Nada foi mudado: a pessoa falou dos mensalistas, e esta ferramenta é a lista de presença. Se não ficou claro, pergunte qual das duas.');
+      }
       const feito = await mudarNaLista(acao, pedido, m, c);
       // Não mudou (não achou, já estava, recusa do site): o modelo recebe o texto como erro e explica.
       if (!feito.mudou) throw new ErroDeFerramenta(feito.texto);
@@ -881,6 +923,7 @@ const horaDeRecife = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Recif
 
 /** Um texto escrito no privado vai ao grupo; quem cuida dos mensalistas vê antes (até o robô aprender). */
 async function mandarTextoNoGrupo(texto: string, feito: string, m: MensagemRecebida, c: ContextoDaResposta): Promise<string | TextoPronto> {
+  if (contaSegredo(texto, m.texto)) throw new ErroDeFerramenta('Nada foi mandado: o texto conta coisa que é só dos organizadores (nota, voto, sorteio refeito) e que não foi pedida. Reescreva sem isso.');
   try {
     const partes = texto.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
     const g = gestorDe(m, c);
@@ -932,12 +975,12 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
               'Manda o recado que você mostrou nesta conversa e espera o "certo", mesmo que vocês tenham falado de outra coisa depois. Use SÓ quando a mensagem de agora concorda em mandar, do jeito que for dito. Se a pessoa quer mudar o texto, use mandar_recado_a_organizador com o texto novo; na dúvida, pergunte.',
             parametros: semParametros,
             async executar() {
-              const g = m.remetenteTelefone ? c.memoria?.recado(m.remetenteTelefone, m.quando) : null;
+              const g = conversaDe(m) ? c.memoria?.recado(conversaDe(m)!, m.quando) : null;
               // O recado pedido nesta mesma mensagem ainda não foi visto: nunca sai sem o "certo".
               if (!g || g.de === m) throw new ErroDeFerramenta('Nada foi mandado: não tem recado já mostrado esperando resposta. Para um recado novo, use mandar_recado_a_organizador.');
               if (/(?:^| )(?:nao|n|nn|ainda|depois|espera)(?= |$)/u.test(normalizarNome(m.texto).replace(/[^\p{L}\s]/gu, ' '))) throw new ErroDeFerramenta('Nada foi mandado: a pessoa não disse para mandar agora. Responda, e pergunte se manda.');
               // Um "certo" solto depois de outro assunto pode ser para a outra pergunta.
-              const ultima = c.memoria!.historico(m.remetenteTelefone!, m.quando).filter((f) => f.papel === 'assistant').at(-1)?.texto ?? '';
+              const ultima = c.memoria!.historico(conversaDe(m)!, m.quando).filter((f) => f.papel === 'assistant').at(-1)?.texto ?? '';
               const falaDoRecado = /recado|mand|envi|solta/iu.test(m.texto) || normalizarNome(m.texto).split(/[^\p{L}]+/u).includes(normalizarNome(g.recado.para));
               if (!falaDoRecado && ultima && !/recado|Mando isso pro/iu.test(ultima)) throw new ErroDeFerramenta(`Nada foi mandado: vocês já falaram de outra coisa. Pergunte se é para mandar o recado pro ${g.recado.para}.`);
               return prontoEmPartes([await mandarRecado(g.recado, m, c)], 'acao');
@@ -957,12 +1000,12 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
               if (partes.length > MAX_PARTES_DO_RECADO) throw new ErroDeFerramenta(`O recado tem de caber em ${MAX_PARTES_DO_RECADO} mensagens.`);
               const nome = m.remetenteTelefone ? c.recadoAoOrganizador!.achar(para, m.remetenteTelefone) : null;
               if (!nome) throw new ErroDeFerramenta('Nada foi mandado: só mando recado no privado dos outros organizadores, e essa pessoa não é um deles.');
-              const g = m.remetenteTelefone ? c.memoria?.recado(m.remetenteTelefone, m.quando) : null;
+              const g = conversaDe(m) ? c.memoria?.recado(conversaDe(m)!, m.quando) : null;
               if (g?.de === m && g.recado.para === nome) throw new ErroDeFerramenta('O recado já foi mostrado nesta resposta: espere o "certo".');
               // O mesmo texto de novo o WhatsApp recusa, e a pessoa ficaria sem resposta.
               if (g && g.de !== m && g.recado.para === nome && g.recado.partes.join('\n') === partes.join('\n')) throw new ErroDeFerramenta('Este recado já foi mostrado e espera resposta. Se a pessoa concordou em mandar, use confirmar_recado; se não, pergunte o que mudar.');
               esperarDe(m, c, { tipo: 'recado', para: nome, partes });
-              if (m.remetenteTelefone) c.memoria?.guardarRecado(m.remetenteTelefone, { tipo: 'recado', para: nome, partes }, m, m.quando);
+              if (m.remetenteTelefone) c.memoria?.guardarRecado(conversaDe(m)!, { tipo: 'recado', para: nome, partes }, m, m.quando);
               return prontoEmPartes([`Mando isso pro ${nome}: "${partes.join(' / ')}", certo?`], 'acao');
             },
           } satisfies Ferramenta,
@@ -1071,7 +1114,7 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
         'Desfaz a última mudança na lista que o robô fez por esta conversa (entrada, confirmação ou saída): cada um volta ao lugar e ao estado de antes, e quem tinha subido da fila volta para a fila. Use quando o organizador pedir para desfazer, voltar ou anular o que foi feito na lista. Devolve o texto para a conversa.',
       parametros: semParametros,
       async executar() {
-        const tel = m.remetenteTelefone;
+        const tel = conversaDe(m);
         const mudancas = tel ? c.memoria?.tirarDesfazer(tel, m.quando) : null;
         if (!mudancas?.length || !c.desfazer) throw new ErroDeFerramenta(TEXTO_NADA_PARA_DESFAZER);
         // Da última para a primeira: se o mesmo jogador mudou duas vezes, vale a foto mais antiga.
@@ -1295,7 +1338,9 @@ export async function responder(m: MensagemRecebida, c: ContextoDaResposta): Pro
   if (!c.estadoGrupoId || m.grupoId !== c.estadoGrupoId) return chamou ? ignorada(m, c, 'outro grupo') : null;
   // "sim" a "vc vai quarta?" é a presença, não o voto nos times.
   const daPresenca = m.respondeAoRobo && respondeSeVai(m.texto, m.citou);
-  const cmd: Comando = daPresenca ? { tipo: 'pergunta', texto: m.texto } : interpretar(m.texto);
+  let cmd: Comando = daPresenca ? { tipo: 'pergunta', texto: m.texto } : interpretar(m.texto);
+  // Com o grupo de organização, nada de times se decide aqui: o "sim" é conversa, e o sorteio não sai no grupo.
+  if (c.sigilo && cmd.tipo === 'sim') cmd = { tipo: 'pergunta', texto: m.texto };
   // Sem marcação, só respondendo à mensagem do robô: o "sim" com proposta guardada ou o que for conversa com ele.
   const soCitou = !m.mencionaORobo;
   if (soCitou && !(m.respondeAoRobo && ((cmd.tipo === 'sim' && c.proposta.atual) || citacaoPedeResposta(m.texto, m.citou)))) {
@@ -1315,6 +1360,24 @@ export async function responder(m: MensagemRecebida, c: ContextoDaResposta): Pro
       c.log(`mensalistas: ${(e as Error).message}`);
       return TEXTO_MENSALISTAS_FORA;
     });
+    return responderComando({ tipo: 'pronto', partes: [texto] }, m, c);
+  }
+  if (perguntaDeSegredo(m.texto)) return responderComando({ tipo: 'pronto', partes: [variar('segredo', DESCONVERSAS)] }, m, c);
+  if (c.sigilo && cmd.tipo === 'pergunta' && perguntaDosTimes(m.texto) && !(await timesPublicos(m, c))) return responderComando({ tipo: 'pronto', partes: [TEXTO_TIMES_DEPOIS] }, m, c);
+  if (c.sigilo && cmd.tipo === 'sortear') return responderComando({ tipo: 'pronto', partes: [TEXTO_SO_ADMIN] }, m, c);
+  // "Me tira dos mensalistas" nunca mexe na lista de presença: quem cuida confirma (01/12).
+  const sair = c.mensalistas ? pedeParaSairDosMensalistas(m.texto) : null;
+  if (sair) {
+    const eu = jogadorDoRemetente(m, c) ?? m.remetenteNome ?? '';
+    const daPropria = sair.nome === null || [eu, m.remetenteNome ?? ''].some((n) => n && mesmaPessoa(sair.nome!, n));
+    const organizador = !!m.remetenteTelefone && ehAdmin(m.remetenteTelefone, c.admins);
+    const texto =
+      !daPropria && !organizador
+        ? TEXTO_SO_ORGANIZADOR_TIRA
+        : await c.mensalistas!.conversa.querSairPeloNome(daPropria ? eu : sair.nome!, sair.presenca, m.quando, daPropria ? null : eu).catch((e) => {
+            c.log(`mensalistas: ${(e as Error).message}`);
+            return TEXTO_MENSALISTAS_FORA;
+          });
     return responderComando({ tipo: 'pronto', partes: [texto] }, m, c);
   }
   const r = await responderComando(cmd, m, c);
@@ -1341,12 +1404,19 @@ function confirmaOsTimes(m: MensagemRecebida, c: ContextoDaResposta): boolean {
   return PALAVRAS_DE_APROVAR.has(normalizarNome(m.texto).replace(/[.,;:!?]+$/u, '').trim());
 }
 
+export const TEXTO_NAO_MEXI = 'Nos mensalistas eu não mexi, isso é com os organizadores';
+export const TEXTO_SO_ORGANIZADOR_TIRA = 'Tirar dos mensalistas é só com os organizadores, pede pra eles';
+/** "Rodrigo" e "Rodrigo Lima": o nome dito é o começo do nome de quem falou. */
+const mesmaPessoa = (dito: string, nome: string) => ` ${normalizarNome(nome)} `.startsWith(` ${normalizarNome(dito)} `);
+/** A IA dizendo no grupo que mexeu nos mensalistas: ali ninguém mexe, só se pede a quem cuida. */
+const DIZ_QUE_MEXEU = /(?:tirei|tirado|tirada|removi|removid|botei|coloquei|marquei|tá fora|ta fora|saiu)[^.!?\n]*mensal|mensal[^.!?\n]*(?:tirei|tirado|tirada|removi|removid|botei|coloquei|já saiu|tá fora)/iu;
+
 const TEXTO_MENSALISTAS_FORA = 'Não consegui ver os mensalistas agora, tenta daqui a pouco';
 
 /** Quem mandou cuida dos mensalistas? (só no privado, pelo telefone) */
 function gestorDe(m: MensagemRecebida, c: ContextoDaResposta): Gestor | null {
   if (!m.privado || !m.remetenteTelefone || !c.mensalistas) return null;
-  return c.mensalistas.gestor(m.remetenteTelefone, jogadorDoRemetente(m, c) ?? m.remetenteNome);
+  return c.mensalistas.gestor(m.remetenteTelefone, jogadorDoRemetente(m, c) ?? m.remetenteNome, m.org === true);
 }
 
 /** As partes da resposta, se a mensagem é sobre mensalistas. Banco fora não derruba o resto do privado. */
@@ -1379,7 +1449,7 @@ async function conferirQualLista(m: MensagemRecebida, c: ContextoDaResposta): Pr
   if (!c.mensalistas) return;
   const t = normalizarNome(m.texto);
   if (/(?:^| )(?:presenca|quarta|semana|pelada|jogo|confirmados)(?: |$)/u.test(t) && !/mensal/u.test(t)) return;
-  const falas = m.remetenteTelefone ? (c.memoria?.historico(m.remetenteTelefone, m.quando) ?? []) : [];
+  const falas = conversaDe(m) ? (c.memoria?.historico(conversaDe(m)!, m.quando) ?? []) : [];
   const sobreMensalidade = /mensal|pagando|pagar/u.test(t) || falas.slice(-6).some((f) => /mensalidade|mensalista/iu.test(f.texto));
   if (!sobreMensalidade && (await c.mensalistas.conversa.listaLiberada(m.quando))) return;
   throw new ErroDeFerramenta('Nada foi mandado. Pergunte qual lista ele quer no grupo: a dos mensalistas (com valor e Pix) ou a de presença de quarta? Se for a dos mensalistas, use mensalistas_divulgar.');
@@ -1492,13 +1562,14 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
   const quemCuida = gestorDe(m, c);
   const perguntasAntes = quemCuida ? c.mensalistas!.conversa.quantasPerguntas(quemCuida.indice) : 0;
   // "Quem falta?" no meio da conversa sobre a mensalidade é quem falta pagar.
-  const falas = quemCuida ? (c.memoria?.historico(m.remetenteTelefone, m.quando) ?? []) : [];
+  const conversaDaqui = conversaDe(m)!;
+  const falas = quemCuida ? (c.memoria?.historico(conversaDaqui, m.quando) ?? []) : [];
   const faltaPagar = quemCuida && /^(?:e )?quem falta$/u.test(normalizarNome(m.texto).replace(/[?.!\s]+$/u, '')) && falas.slice(-4).some((f) => /mensalidade|mensalista/iu.test(f.texto));
   // O que o robô tinha perguntado (nome, nota, cancelar…): a resposta curta segue dali.
-  const esperado = c.memoria?.tirarEspera(m.remetenteTelefone, m.quando) ?? null;
+  const esperado = c.memoria?.tirarEspera(conversaDaqui, m.quando) ?? null;
   const doFio = esperado && !simTimes ? await responderEspera(esperado, m, c) : null;
   // O recado respondido sai da espera; sem resposta clara, ele fica para a IA (`confirmar_recado`).
-  if (doFio !== null && esperado?.tipo === 'recado') c.memoria?.largarRecado(m.remetenteTelefone);
+  if (doFio !== null && esperado?.tipo === 'recado') c.memoria?.largarRecado(conversaDaqui);
   const naPelada = doFio === null && c.mudarPelada ? lerAcaoNaPelada(m.texto) : null;
   const doOrganizador = doFio ?? (naPelada ? pedirPelada(naPelada, m, c) : null);
   const deMensalista = doOrganizador !== null
@@ -1511,30 +1582,31 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
   if (doOrganizador !== null) cmd = { tipo: 'pronto', partes: [doOrganizador] };
   else if (deMensalista) cmd = { tipo: 'pronto', partes: deMensalista };
   const r = await responderComando(cmd, m, c);
-  const tel = m.remetenteTelefone;
   const mudancasNaLista = mudancasDaMensagem.get(m) ?? [];
-  c.memoria?.guardarDesfazer(tel, mudancasNaLista, m.quando);
+  c.memoria?.guardarDesfazer(conversaDaqui, mudancasNaLista, m.quando);
+  // Mudou a lista no privado: quem está no grupo de organização fica sabendo.
+  if (!m.org && mudancasNaLista.length && r) c.contarNaOrg?.(`${jogadorDoRemetente(m, c) ?? quemPediu(m)} mexeu na lista pelo privado: ${r.texto.split('\n')[0]}`);
   if (quemCuida && mudancasNaLista.length) c.mensalistas!.conversa.mexeuNaLista(quemCuida.indice);
   if (quemCuida && r) {
     const { conversa } = c.mensalistas!;
     const perguntou = conversa.quantasPerguntas(quemCuida.indice) !== perguntasAntes;
-    conversa.respondeu(quemCuida.indice, perguntasAntes);
+    conversa.respondeu(quemCuida.indice, perguntasAntes, quemCuida.local);
     // Respondeu outro assunto com uma pergunta de mensalidade no ar: ela volta no fim, para o assunto não se perder.
     const pediuAjuda = cmd.tipo === 'ajuda' || cmd.tipo === 'ajuda_completa';
     if (!deMensalista && !perguntou && !pediuAjuda && !/\?\s*$/u.test(r.texto)) {
-      const volta = await conversa.retomar(quemCuida.indice, m.quando).catch(() => null);
+      const volta = await conversa.retomar(quemCuida.indice, m.quando, quemCuida.local).catch(() => null);
       if (volta) {
         try {
           await c.enviar(volta);
-          conversa.retomou(quemCuida.indice);
-          c.memoria?.registrarRobo(tel, [volta], m.quando);
+          conversa.retomou(quemCuida.indice, quemCuida.local);
+          c.memoria?.registrarRobo(conversaDaqui, [volta], m.quando);
         } catch (e) {
           c.log(`retomada não saiu: ${(e as Error).message}`);
         }
       }
     }
   }
-  if (r) c.memoria?.registrar(tel, m.texto, r.texto, m.quando);
+  if (r) c.memoria?.registrar(conversaDaqui, m.org ? `${jogadorDoRemetente(m, c) ?? quemPediu(m)}: ${m.texto}` : m.texto, r.texto, m.quando);
   return r && { ...r, ehListaCompleta: false, gravar: undefined };
 }
 

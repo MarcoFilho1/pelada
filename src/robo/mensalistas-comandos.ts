@@ -270,6 +270,26 @@ function lerPedido(texto: string): Pedido | null {
 }
 
 /** No grupo, depois da marcação: "quero ser mensalista". */
+/**
+ * No grupo: pedido de sair (ou de tirar alguém) dos mensalistas. Nunca é a lista de presença. `nome: null`: a própria
+ * pessoa. `null`: é outra coisa ("não me tira dos mensalistas", pergunta, só comentário).
+ */
+export function pedeParaSairDosMensalistas(texto: string): { nome: string | null; presenca: 'joga' | 'nao_joga' | null } | null {
+  if (texto.includes('?')) return null;
+  const t = normalizarNome(texto).replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/gu, ' ').trim();
+  const lugar = '(?:(?:d[aeo]s?|na|no|pra|para) )?(?:lista )?(?:d[aeo]s? )?(?:mensalistas?|mensalidade|mensal)';
+  const antes = '(?:(?:pode|entao|opa|por favor|ei|boa|mano|vei|bald|baldinho|e|eu|ja|agora|ai) )*';
+  const presenca = /(?:^| )nao (?:vou|jogo|vou jogar)(?: \S+)? quarta|nem (?:jogo|vou) quarta|tambem nao (?:jogo|vou)/u.test(t) ? ('nao_joga' as const) : /mas (?:vou|jogo|quero jogar|vou jogar)|jogo (?:quarta|como diarista)|como diarista/u.test(t) ? ('joga' as const) : null;
+  const eu =
+    new RegExp(`^${antes}(?:me (?:tira|tire|tirar|remove|remova|remover|exclui)|(?:tira|remove) eu) ${lugar}(?: |$)`, 'u').test(t) ||
+    new RegExp(`^${antes}(?:(?:quero|queria|vou|preciso|gostaria de) )?(?:sair|saio|sai) ${lugar}(?: |$)`, 'u').test(t) ||
+    new RegExp(`^${antes}nao (?:quero|vou|posso|consigo)(?: mais)? (?:ser|ficar|continuar|seguir)(?: (?:de|como|sendo))? mensalista(?: |$)`, 'u').test(t) ||
+    new RegExp(`^${antes}(?:cancela|cancele|cancelar) (?:a )?minha (?:mensalidade|vaga de mensalista)(?: |$)`, 'u').test(t);
+  if (eu) return { nome: null, presenca };
+  const outro = new RegExp(`^${antes}(?:tira|tire|tirar|remove|remova|remover) (?:[oa] )?(\\p{L}+(?: \\p{L}+){0,2}?) (?:d[aeo]s? )(?:lista )?(?:d[aeo]s? )?(?:mensalistas?|mensalidade|mensal)(?: |$)`, 'u').exec(t);
+  return outro && !['nao', 'me', 'todo', 'todos', 'quem', 'alguem', 'isso'].includes(outro[1].split(' ')[0]) ? { nome: outro[1], presenca } : null;
+}
+
 export function querSerMensalista(texto: string): boolean {
   return /^(?:eu )?(?:quero|queria|gostaria de|posso) (?:ser|virar) mensalista(?: tambem| tbm)?(?: (?:esse|este|do|no) mes)?$/u.test(normalizarNome(texto).replace(/[\s.,;:!?]+$/u, '').trim());
 }
@@ -371,7 +391,7 @@ function dataNoMeio(t: string, now: Date): string | null {
 /** O valor e a data ditos no meio de um pedido: "o valor é 44 e vai até quarta". */
 export function valorEPrazoNaFrase(texto: string): { valor?: string; ate?: string } {
   const t = normalizarNome(texto).replace(/\s+/gu, ' ');
-  const valor = /(?:valor|mensalidade|custa|custando|por|r\$)(?: (?:e|eh|de|da|do|dos|mensalistas|fica|vai|ser|dezembro|janeiro|r\$))* ?(?:r\$ ?)?(\d{2,3}(?:[.,]\d{1,2})?)(?![\d/]| de \p{L})/u.exec(t)?.[1];
+  const valor = /(?:valor|mensalidade|custa|custando|por|r\$)(?: (?:e|eh|de|da|do|dos|mensalistas|fica|vai|ser|dezembro|janeiro|r\$))* ?(?:r\$ ?)?(\d{2,3}(?:[.,]\d{1,2})?)(?![\d/]| de \p{L})/u.exec(t)?.[1] ?? /(?:^|[ $])(\d{2,3}(?:[.,]\d{1,2})?) (?:reais|conto|contos|pila)(?= |$|[.,!])/u.exec(t)?.[1];
   const ate = /(?:^| )(?:ate|vence(?: n[oa]| em)?|limite(?: e| eh)?)(?: (?:o|a|no|na))? ((?:proxim[ao] )?(?:domingo|segunda|terca|quarta|quinta|sexta|sabado|amanha|hoje|dia \d{1,2}|\d{1,2}\/\d{1,2}))(?= |$|[.,!])/u.exec(t)?.[1] ?? (/(?:^| )sem (?:data|limite|prazo)/u.test(t) ? 'sem data' : undefined);
   return { ...(valor ? { valor } : {}), ...(ate ? { ate } : {}) };
 }

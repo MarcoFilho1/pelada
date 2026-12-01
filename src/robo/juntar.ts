@@ -3,6 +3,7 @@
 // resposta sair, a resposta em andamento é descartada e o pedido é refeito com tudo junto. Se o
 // robô já fez uma ação (tirou alguém da lista, cadastrou), não descarta: termina, e a mensagem nova
 // vira o próximo pedido (assim nada é feito duas vezes). No grupo não junta: cada marcação vale sozinha.
+import type { ForaDaVez } from './fila';
 import type { Cancelamento, MensagemRecebida } from './responder';
 
 /** Os textos em ordem, uma linha cada; a marcação e o "responde ao robô" valem se qualquer uma tiver. */
@@ -21,10 +22,10 @@ export function juntarMensagens(ms: MensagemRecebida[]): MensagemRecebida {
 }
 
 type Opcoes = {
-  /** Põe a tarefa na fila do robô (uma coisa por vez). */
-  agendar: (tarefa: () => Promise<void>) => void;
+  /** Põe a tarefa na fila da conversa; `fora` manda a resposta sem segurar as outras conversas. */
+  agendar: (tarefa: (fora?: ForaDaVez) => Promise<void>, conversa: string) => void;
   /** Trata o pedido; o responder marca `cancelar.cancelou` se descartou a resposta. */
-  tratar: (m: MensagemRecebida, cancelar: Cancelamento) => Promise<void>;
+  tratar: (m: MensagemRecebida, cancelar: Cancelamento, fora?: ForaDaVez) => Promise<void>;
 };
 
 type Conversa = { pendentes: MensagemRecebida[]; rodando: boolean; superada: boolean };
@@ -46,22 +47,23 @@ export class PedidosDoPrivado {
       return;
     }
     this.conversas.set(k, { pendentes: [m], rodando: false, superada: false });
-    this.op.agendar(() => this.processar(k));
+    this.op.agendar((fora) => this.processar(k, fora), m.grupoId);
   }
 
-  private async processar(k: string): Promise<void> {
+  private async processar(k: string, fora?: ForaDaVez): Promise<void> {
     const c = this.conversas.get(k);
     if (!c) return;
     const lote = c.pendentes.splice(0);
+    const conversa = lote[0].grupoId;
     c.rodando = true;
     c.superada = false;
     const cancelar: Cancelamento = { pedido: () => c.superada, cancelou: false };
     try {
-      await this.op.tratar(juntarMensagens(lote), cancelar);
+      await this.op.tratar(juntarMensagens(lote), cancelar, fora);
     } finally {
       c.rodando = false;
       if (cancelar.cancelou) c.pendentes.unshift(...lote);
-      if (c.pendentes.length) this.op.agendar(() => this.processar(k));
+      if (c.pendentes.length) this.op.agendar((f) => this.processar(k, f), conversa);
       else this.conversas.delete(k);
     }
   }
