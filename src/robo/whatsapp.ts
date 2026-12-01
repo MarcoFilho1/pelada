@@ -21,6 +21,8 @@ export interface WhatsApp {
   enviarCancelavel?(conversa: string, texto: string | string[], cancelar?: () => boolean): Promise<'enviada' | 'cancelada'>;
   /** Baixa a foto ou o PDF de uma mensagem recebida. Ausente: este caminho não baixa. */
   baixarMidia?(id: string): Promise<{ bytes: Buffer; mime: string }>;
+  /** Troca o texto de uma mensagem do robô mandada há poucos minutos. Ausente: este caminho não edita. */
+  editar?(conversa: string, mensagemId: string, texto: string): Promise<void>;
   /** Reage na mensagem `mensagemId` da conversa (só o ✅ do comprovante). Ausente: este caminho não reage. */
   reagir?(conversa: string, mensagemId: string, emoji: string): Promise<void>;
   fechar(): Promise<void>;

@@ -2115,6 +2115,30 @@ it('pedir ajuda com uma pergunta de mensalidade no ar não puxa o assunto de vol
   expect(conversa.retomar).toHaveBeenCalledTimes(1);
 });
 
+describe('lista editada no lugar', () => {
+  const entrou = () => ({ mexerNaLista: vi.fn(async () => ({ texto: 'Ana confirmado', mudou: true, mudanca: { peladaId: 1, jogadorId: 1, nome: 'Ana', antes: null } })) });
+  const textos = (c: ReturnType<typeof ctx>) => (c.enviar as unknown as { mock: { calls: [string][] } }).mock.calls.map((x) => x[0]);
+  it('quem confirma não faz a lista ir de novo', async () => {
+    const editarLista = vi.fn(async () => true);
+    const c = ctx({ ...(entrou() as never as object), editarLista });
+    const r = await responder(msg('confirmar Ana'), c);
+    expect(editarLista).toHaveBeenCalledTimes(1);
+    expect(textos(c).join()).toContain('Ana confirmado');
+    expect(textos(c).join()).not.toContain('Interessados pra diarista');
+    expect(r!.ehListaCompleta).toBe(true);
+  });
+  it('sem dar para editar, ou pedindo a lista, ela vai', async () => {
+    const c = ctx({ ...(entrou() as never as object), editarLista: vi.fn(async () => false) });
+    await responder(msg('confirmar Ana'), c);
+    expect(textos(c).join()).toContain('Interessados pra diarista');
+    const editarLista = vi.fn(async () => true);
+    const pede = ctx({ editarLista });
+    await responder(msg('lista'), pede);
+    expect(editarLista).not.toHaveBeenCalled();
+    expect(textos(pede).join()).toContain('Interessados pra diarista');
+  });
+});
+
 describe('grupo da pelada: mensalistas e sigilo', () => {
   const conversa = (over = {}) => ({ querSairPeloNome: vi.fn(async (n: string) => `Beleza ${n}`), ...over });
   const com = (over: Parameters<typeof ctx>[0] = {}, k = conversa()) => ({ k, c: ctx({ mensalistas: { gestor: () => null, conversa: k } as never, ...over }) });

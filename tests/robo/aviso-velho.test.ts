@@ -103,4 +103,23 @@ describe('aviso velho de desconexão', () => {
     await expect(wa.enviar('g@g.us', 'oi')).rejects.toBeInstanceOf(EnvioIncerto);
     await expect(wa.enviarCancelavel!('g@g.us', ['oi', 'tudo'])).rejects.toBeInstanceOf(EnvioIncerto);
   });
+  it('editar manda o texto novo com o id da original; recusado ou sem resposta, avisa quem chamou', async () => {
+    const corpos: { content: { type: string; message_id?: string; body?: string } }[] = [];
+    let status = 200;
+    let resposta = '{"ref":"r","status":"acked","id":"E1"}';
+    gateway.removeAllListeners('request');
+    gateway.on('request', (req, res) => {
+      let t = '';
+      req.on('data', (d) => (t += d)).on('end', () => {
+        corpos.push(JSON.parse(t));
+        res.writeHead(status, { 'Content-Type': 'application/json' }).end(resposta);
+      });
+    });
+    await wa.editar!('g@g.us', 'M1', 'nova');
+    expect(corpos[0].content).toEqual({ type: 'edit', message_id: 'M1', body: 'nova' });
+    [status, resposta] = [409, '{"error":{"code":"not_editable","detail":"x"}}'];
+    await expect(wa.editar!('g@g.us', 'M1', 'nova')).rejects.toThrow('not_editable');
+    [status, resposta] = [503, '{"error":{"code":"no_ack","detail":"x"}}'];
+    await expect(wa.editar!('g@g.us', 'M1', 'nova')).rejects.toBeInstanceOf(EnvioIncerto);
+  });
 });

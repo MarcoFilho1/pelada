@@ -245,6 +245,14 @@ export class ZapGate {
   }
 
   /**
+   * Changes the text of a message this account sent to that chat in the last 14 minutes
+   * (`not_editable` otherwise). Counts as one message for the limits.
+   */
+  edit(to: Address, messageId: string, body: string, options?: SendOptions): Promise<SendResult> {
+    return this.send(to, { type: "edit", message_id: messageId, body }, options);
+  }
+
+  /**
    * Reacts to a message with an emoji (empty string removes the reaction). Only to a recent
    * message this account received in that chat; reactions have their own hourly limit.
    */
