@@ -8,6 +8,12 @@ começando com `- `. Diga o que a pessoa passa a ver ou a poder fazer,
 na voz do robô ("agora eu…"): ele manda as primeiras linhas no privado de quem cuida dele. Mudança que ninguém percebe
 (arrumação interna, teste) não entra.
 
+## 2026-12-02
+
+- No grupo, quem responde a uma mensagem minha com pode me confirmar ou me tira da lista não precisa mais me marcar.
+- Quando eu perguntar quanto é a mensalidade, pode mandar só o número.
+- Se eu perguntar se abro a mensalidade, um sim já basta, e eu mostro tudo antes de abrir.
+
 ## 2026-12-01
 
 - Pode me chamar no fim da frase também: Pode me confirmar, baldinho.

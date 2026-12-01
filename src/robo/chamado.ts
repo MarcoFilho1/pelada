@@ -1,6 +1,8 @@
 // Chamar o robô pelo apelido no grupo ("Bald, me confirma na pelada"), sem precisar marcar. Vale no
 // começo ou no fim da mensagem ("pode me confirmar, baldinho"): no meio, é gente falando dele, não com ele.
 
+import { normalizarNome } from '@/domain/nome';
+
 export const APELIDOS_PADRAO = ['Bald', 'Baldinho'];
 
 /** `ROBO_CHAMADO`: outros apelidos, separados por vírgula, ou `0` para desligar. */
@@ -10,7 +12,16 @@ export function apelidosDoRobo(env: Record<string, string | undefined>): string[
   return lista.length ? lista : APELIDOS_PADRAO;
 }
 
-const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/**
+ * Quem responde a uma mensagem do robô pedindo a própria presença ("pode me confirmar", "me tira da lista")
+ * fala com ele, mesmo sem marcar. Só a frase inteira: "me tira do sério" e "não me confirma" são conversa.
+ */
+export function pedeAPropriaPresenca(texto: string): boolean {
+  const t = normalizarNome(texto).replace(/[^\p{L}\s?]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return /^(?:pode |entao |opa |por favor )*(?:(?:me (?:confirma|confirme|confirmar|bota|bote|botar|coloca|coloque|colocar|poe|adiciona|adicione|adicionar|tira|tire|tirar|remove|remova|remover))|(?:confirma|confirme|confirmar|adiciona|adicionar|remove|remover) eu)(?: (?:na|da|pra|para|de|essa|nessa|dessa) ?(?:a |essa )?(?:lista|pelada|quarta|semana|presenca)(?: feira)?)*(?: (?:ai|la|tbm|tambem|por favor|pf|pfv|mano|vei|po|boy|k{2,}))*$/u.test(t);
+}
+
+const escapar =(s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Antes do apelido, estas palavras mostram que falam DELE ("o gol do Bald", "cadê o Baldinho", "esse é o Bald"). */
 const FALAM_DELE = /(?:^|\s)(?:o|a|os|as|do|da|de|no|na|pro|pra|para|pelo|com|sem|e|ou|é|eh|era|foi|esse|este|aquele|desse|meu|seu|teu|nosso|um|que|igual|tipo|chama|chamado|cad[êe]|chamar|falar|fala|fala com|mais)$/iu;
