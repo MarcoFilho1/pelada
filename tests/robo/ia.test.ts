@@ -562,6 +562,10 @@ describe('pagamento da diária marcado pela IA (30/11)', () => {
 });
 
 describe('o que o robô sabe de cor', () => {
+  it('"foi tu que apagou?": não culpa ninguém nem inventa o motivo (30/11)', () => {
+    expect(SISTEMA).toContain('Você não apaga mensagens');
+    expect(SISTEMA).toContain('nunca chute quem foi');
+  });
   it('o endereço da pelada está nas instruções (25/11: pediram no grupo e ele não sabia)', () => {
     expect(SISTEMA).toContain('Rua Dr. San Juan, 193 - Estados, João Pessoa - PB, CEP 58030-226');
   });
