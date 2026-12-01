@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { lerComprovante, lerResposta } from '@/robo/comprovante';
+import { LeituraIncompleta, lerComprovante, lerResposta } from '@/robo/comprovante';
 import type { ClienteIA } from '@/robo/ia';
 
 describe('lerResposta', () => {
@@ -32,5 +32,42 @@ describe('lerComprovante', () => {
     const c = cliente('');
     expect((await lerComprovante(c.cliente, 'm', Buffer.from('x'), 'video/mp4')).ehComprovante).toBe(false);
     expect(c.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('leitura cortada (01/12: um comprovante sumiu sem aviso)', () => {
+  const JSON_OK = '{"comprovante": true, "pagador": "ANA", "valor": 44, "recebedor": null, "data": "2026-12-01", "codigo": "E123456789"}';
+  const cliente = (...respostas: { texto: string; parou?: string }[]) => {
+    const pedidos: { max_tokens: number }[] = [];
+    return {
+      pedidos,
+      cliente: {
+        messages: {
+          create: async (p: { max_tokens: number }) => {
+            pedidos.push(p);
+            const r = respostas[Math.min(pedidos.length, respostas.length) - 1];
+            return { stop_reason: r.parou ?? 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: r.texto }] };
+          },
+        },
+      } as never,
+    };
+  };
+  const ler = (c: ReturnType<typeof cliente>) => lerComprovante(c.cliente, 'm', Buffer.from('x'), 'image/jpeg');
+  it('dá espaço para o raciocínio e tenta de novo quando vem cortada ou vazia', async () => {
+    for (const ruim of [{ texto: '', parou: 'max_tokens' }, { texto: JSON_OK.slice(0, 50), parou: 'max_tokens' }, { texto: 'não sei' }, { texto: JSON_OK.slice(0, 50) }]) {
+      const c = cliente(ruim, { texto: JSON_OK });
+      expect(await ler(c)).toMatchObject({ ehComprovante: true, pagador: 'ANA', valor: 44 });
+      expect(c.pedidos.map((p) => p.max_tokens)).toEqual([2000, 2000]);
+    }
+  });
+  it('cortada duas vezes é "não li", nunca "não é comprovante"', async () => {
+    const c = cliente({ texto: '', parou: 'max_tokens' });
+    await expect(ler(c)).rejects.toBeInstanceOf(LeituraIncompleta);
+    expect(c.pedidos).toHaveLength(2);
+  });
+  it('uma resposta clara de que não é comprovante não repete', async () => {
+    const c = cliente({ texto: '{"comprovante": false, "pagador": null, "valor": null}' });
+    expect((await ler(c)).ehComprovante).toBe(false);
+    expect(c.pedidos).toHaveLength(1);
   });
 });

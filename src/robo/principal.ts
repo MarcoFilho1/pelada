@@ -940,13 +940,24 @@ async function laco(): Promise<void> {
     const wa = await conexao!;
     if (!wa.baixarMidia) return false;
     const arquivo = await wa.baixarMidia(m.midia.id);
-    const leitura = await lerComprovante(clienteIA, ia.modelo || 'claude-haiku-5-5', arquivo.bytes, m.midia.mime ?? arquivo.mime, registrarUso);
+    let leitura: Awaited<ReturnType<typeof lerComprovante>>;
+    try {
+      leitura = await lerComprovante(clienteIA, ia.modelo || 'claude-haiku-5-5', arquivo.bytes, m.midia.mime ?? arquivo.mime, registrarUso);
+    } catch (err) {
+      // Pode ser um pagamento: quem cuida confere, em vez de o comprovante sumir.
+      log(`comprovante não lido (${(err as Error).message})`);
+      if (!m.privado) await conversaMensalistas?.recado([`${m.remetenteNome ?? 'Alguém'} mandou uma imagem no grupo que eu não consegui ler`, 'Se for comprovante, me diz quem pagou'], now);
+      return false;
+    }
     // Sobre o estado de agora: a leitura demora, e outra coisa pode ter mudado a cobrança no meio.
     if (estado.cobranca && c) {
       estado = { ...estado, cobranca: contarAnalise(estado.cobranca, now) };
       gravar(estado);
     } else olhadasSemCobranca.quantas++;
-    if (!leitura.ehComprovante) return false;
+    if (!leitura.ehComprovante) {
+      log('imagem olhada: não é comprovante');
+      return false;
+    }
     const decisao = decidirComprovante({
       leitura,
       doTelefone: telefoneDoJogador,
@@ -974,7 +985,10 @@ async function laco(): Promise<void> {
       void (async () => (await conexao!).reagir?.(m.grupoId, m.id!, '✅'))().catch((err) => log(`reação do comprovante não saiu: ${(err as Error).message}`));
     };
     const novo = { codigo: leitura.codigo ?? null, mensagemId: m.id, pagador: leitura.pagador, valorCentavos: leitura.valor === null ? null : Math.round(leitura.valor * 100), quando: now };
-    if (decisao.tipo === 'ignorar') return true;
+    if (decisao.tipo === 'ignorar') {
+      log('comprovante de outra coisa: nada a marcar');
+      return true;
+    }
     if (decisao.tipo === 'ja_pago') {
       await Mensalidades.guardarJaPago(db, mens!.mes, novo);
       ok();
