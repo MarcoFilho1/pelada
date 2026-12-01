@@ -923,6 +923,29 @@ describe('responder: marcação ignorada (log) e aviso do limite', () => {
     expect(c.enviar).not.toHaveBeenCalled();
   });
 
+  it.each(['pode me confirmar', 'Me confirma pra quarta', 'me bota na lista aí', 'me tira da pelada por favor', 'confirma eu', 'me confirme kkkk'])(
+    'resposta ao robô pedindo a própria presença ("%s") vale sem marcar (30/11)',
+    async (texto) => {
+      const c = ctx();
+      await responder(msg(texto, { mencionaORobo: false, respondeAoRobo: true }), c);
+      expect(c.perguntar).toHaveBeenCalledTimes(1);
+      expect(c.enviar).toHaveBeenCalled();
+    },
+  );
+
+  it.each(['legal', 'kkkk', 'me tira do sério esse robô', 'me confirma que o Caio vai?', 'eu não pedi pra me tirar', 'não me confirma'])('resposta ao robô que é só conversa ("%s") segue ignorada', async (texto) => {
+    const c = ctx();
+    expect(await responder(msg(texto, { mencionaORobo: false, respondeAoRobo: true }), c)).toBeNull();
+    expect(c.perguntar).not.toHaveBeenCalled();
+    expect(c.enviar).not.toHaveBeenCalled();
+  });
+
+  it('a própria presença pedida sem marcar nem responder ao robô: não é com ele', async () => {
+    const c = ctx();
+    expect(await responder(msg('me confirma', { mencionaORobo: false }), c)).toBeNull();
+    expect(c.enviar).not.toHaveBeenCalled();
+  });
+
   it('mensagem comum do grupo (sem marcar nem citar o robô): nem log', async () => {
     const c = ctx();
     await responder(msg('bora jogar', { mencionaORobo: false }), c);
@@ -1764,6 +1787,10 @@ describe('ferramentas novas do organizador (privado)', () => {
     expect(((await ferramenta(c, 'ver_pagamentos_do_pix').executar({})) as TextoPronto).texto).toBe('💰 Pix da pelada de 18/11');
     expect(((await ferramenta(c, 'marcar_pagamento_do_pix').executar({ nome: 'Bartolomeu' })) as TextoPronto).texto).toBe('✅ Bartolomeu marcado como pago.');
     expect(pix.marcar).toHaveBeenCalledWith('Bartolomeu', expect.any(Date));
+    // Com o nome, a fala da IA que só repete o pagamento sai (30/11: o mesmo aviso chegou duas vezes).
+    expect(((await ferramenta(c, 'marcar_pagamento_do_pix').executar({ nome: 'Bartolomeu' })) as TextoPronto).nomes).toEqual(['Bartolomeu']);
+    const semAchar = ctx({ pix: { ...pix, marcar: vi.fn(() => 'Não achei Xico entre os diaristas: Bartolomeu.') } });
+    expect(((await ferramenta(semAchar, 'marcar_pagamento_do_pix').executar({ nome: 'Xico' })) as TextoPronto).nomes).toEqual([]);
     const sem = ctx();
     expect(await ferramenta(sem, 'ver_pagamentos_do_pix').executar({})).toContain('Não tem cobrança');
     expect(await ferramenta(sem, 'marcar_pagamento_do_pix').executar({ nome: 'X' })).toContain('Não tem cobrança');

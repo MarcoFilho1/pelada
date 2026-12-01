@@ -10,6 +10,7 @@ na voz do robô ("agora eu…"): ele manda as primeiras linhas no privado de que
 
 ## 2026-12-01
 
+- Respondendo a uma mensagem minha, pode me confirmar ou me tira da lista vale sem me marcar.
 - Pode me chamar no fim da frase também: Pode me confirmar, baldinho.
 - Antes de abrir a mensalidade no grupo, combino a data limite com quem manda na pelada (pode ser sem data).
 - Dá pra sair dos mensalistas e jogar a mesma pelada como diarista: as duas listas andam separadas.
