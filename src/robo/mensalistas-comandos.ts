@@ -291,7 +291,9 @@ export function pedeParaSairDosMensalistas(texto: string): { nome: string | null
 }
 
 export function querSerMensalista(texto: string): boolean {
-  return /^(?:eu )?(?:quero|queria|gostaria de|posso) (?:ser|virar) mensalista(?: tambem| tbm)?(?: (?:esse|este|do|no) mes)?$/u.test(normalizarNome(texto).replace(/[\s.,;:!?]+$/u, '').trim());
+  const t = normalizarNome(texto).replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/gu, ' ').trim();
+  if (/^(?:eu )?(?:quero|queria|gostaria de|posso|vou) (?:ser|virar|entrar (?:de|como)) mensalista(?: tambem| tbm)?(?: (?:esse|este|do|no|de|desse|deste) (?:mes|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro))?$/u.test(t)) return true;
+  return /^(?:pode |por favor )?(?:me (?:bota|bote|coloca|coloque|poe|ponha|adiciona|adicione|inclui|add)|(?:bota|coloca|adiciona) eu|(?:quero|vou) entrar) (?:de |como |nos? |na (?:lista )?(?:d[eo]s? )?|na )?mensalistas?(?: tambem| tbm)?(?: (?:esse|este|do|no|de|desse|deste) (?:mes|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro))?$/u.test(t);
 }
 
 /** Todos os comandos, em mensagens curtas, para quem cuida dos mensalistas. */

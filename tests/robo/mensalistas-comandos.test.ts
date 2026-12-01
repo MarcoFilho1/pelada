@@ -75,5 +75,7 @@ it('nomes, datas e pedido no grupo', () => {
   expect(lerNomes('o Caio, a Ana e João Pedro')).toEqual(['Caio', 'Ana', 'João Pedro']);
   const seg = new Date('2026-11-30T12:00:00-03:00');
   expect(['sexta', 'segunda', 'amanhã', 'dia 5', '10/12', '31/02', 'logo'].map((d) => lerData(d, seg))).toEqual(['2026-12-04', '2026-12-07', '2026-12-01', '2026-12-05', '2026-12-10', null, null]);
+  for (const t of ['me bota de mensalista', 'Me adiciona nos mensalistas', 'quero entrar nos mensalistas de dezembro', 'me coloca na lista de mensalistas', 'vou ser mensalista esse mês']) expect([t, querSerMensalista(t)]).toEqual([t, true]);
+  for (const t of ['me bota na lista', 'bota o Caio de mensalista', 'não quero ser mensalista', 'quem é mensalista']) expect([t, querSerMensalista(t)]).toEqual([t, false]);
   expect(['quero ser mensalista', 'Eu quero virar mensalista!', 'quero ser mensalista do Flamengo'].map(querSerMensalista)).toEqual([true, true, false]);
 });

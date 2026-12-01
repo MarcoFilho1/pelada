@@ -864,7 +864,7 @@ export function ferramentasDeAcao(m: MensagemRecebida, c: ContextoDaResposta, ma
       ? [
           {
             nome: 'quero_ser_mensalista',
-            descricao: 'Põe QUEM ESTÁ FALANDO na fila de vaga de mensalista. Só quando a própria pessoa pedir. Devolve o texto para o grupo.',
+            descricao: 'Põe QUEM ESTÁ FALANDO nos mensalistas (se há vaga neste mês; senão, na fila). Só quando a própria pessoa pedir, do jeito que for. Só vale quando ela pagar. Devolve o texto para o grupo.',
             parametros: semParametros,
             altera: true,
             executar: async () => new TextoPronto(await c.mensalistas!.conversa.interessadoPeloNome(jogadorDoRemetente(m, c) ?? m.remetenteNome ?? '', m.quando), 'acao'),
@@ -875,7 +875,7 @@ export function ferramentasDeAcao(m: MensagemRecebida, c: ContextoDaResposta, ma
       ? [
           {
             nome: 'sair_dos_mensalistas',
-            descricao: 'QUEM ESTÁ FALANDO disse que não quer mais ser mensalista (ou não neste mês). Não tira na hora: avisa quem cuida, que confirma. "joga": ele disse que vai jogar a pelada da semana mesmo assim (como diarista); "nao_joga": disse que não vai jogar; vazio se não disse.',
+            descricao: 'QUEM ESTÁ FALANDO disse que não quer mais ser mensalista (ou não neste mês). Tira na hora, se a pessoa não pagou o mês; se pagou, quem cuida confirma. "joga": ele disse que vai jogar a pelada da semana mesmo assim (como diarista); "nao_joga": disse que não vai jogar; vazio se não disse.',
             parametros: comTextos({ presenca: '"joga", "nao_joga" ou vazio.' }),
             altera: true,
             executar: async (args: unknown) => {
