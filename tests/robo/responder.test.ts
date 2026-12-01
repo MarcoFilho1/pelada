@@ -19,7 +19,7 @@ import {
   TEXTO_SO_ADMIN_IMPORTAR,
   TEXTO_TIMES_INDEFINIDOS,
 } from '@/robo/responder';
-import { apelidosDoEnv, calvinhoDoEnv, ferramentasDeMensalistas, ferramentasDoOrganizador, perguntaPendentes, TEXTO_LISTA_MANDADA, lerTrocas, TEXTO_NADA_PARA_DESFAZER, TEXTO_SEM_TIMES_PARA_TROCAR, TEXTO_SO_ADMIN_ANOTAR, ferramentasDeAcao, PREFIXO_NAO_ENTENDI, PREFIXOS_CALVINHO, SALVOS_CALVINHO, configDasRespostas, podeGravarLista, responder, type ContextoDaResposta, type MensagemRecebida } from '@/robo/responder';
+import { apelidosDoEnv, calvinhoDoEnv, ferramentasDeMensalistas, ferramentasDoOrganizador, perguntaPendentes, TEXTO_LISTA_MANDADA, TEXTO_JA_MANDEI, lerTrocas, TEXTO_NADA_PARA_DESFAZER, TEXTO_SEM_TIMES_PARA_TROCAR, TEXTO_SO_ADMIN_ANOTAR, ferramentasDeAcao, PREFIXO_NAO_ENTENDI, PREFIXOS_CALVINHO, SALVOS_CALVINHO, configDasRespostas, podeGravarLista, responder, type ContextoDaResposta, type MensagemRecebida } from '@/robo/responder';
 import { CALVINHO } from '@/robo/lista-zap';
 import { GrupoRecente } from '@/robo/grupo-recente';
 import { ConversasPrivadas } from '@/robo/conversa-privada';
@@ -2031,6 +2031,72 @@ describe('recado a outro organizador', () => {
     await f.executar({ para: 'Pepe', texto: 'oi' });
     expect((await responder(priv('não'), c))!.texto).toBe('Beleza, deixei como tá');
     expect(r.mandar).not.toHaveBeenCalled();
+  });
+  it.each(['Sim, pode enviar', 'manda aí', 'sim, pode mandar pro Pepe', 'isso, manda'])('"%s" também manda (01/12)', async (t) => {
+    const r = recado();
+    const c = ctx({ memoria: new ConversasPrivadas(), recadoAoOrganizador: r });
+    await ferramentasDoOrganizador(priv('x'), c).find((x) => x.nome === 'mandar_recado_a_organizador')!.executar({ para: 'Pepe', texto: 'oi' });
+    expect((await responder(priv(t), c))!.texto).toBe('Mandei pro Pepe');
+    expect(c.perguntar).not.toHaveBeenCalled();
+  });
+  it('o que não é um sim claro vai à IA, que pode confirmar uma vez; "sim, mas" não manda sozinho', async () => {
+    const r = recado();
+    let confirmou: unknown[] = [];
+    const c = ctx({ memoria: new ConversasPrivadas(), recadoAoOrganizador: r, perguntar: vi.fn(async (_t: string, o: { acoes: ReturnType<typeof ferramentasDeAcao> }) => {
+      const f = o.acoes.find((x) => x.nome === 'confirmar_recado')!;
+      confirmou = [await f.executar({}), await f.executar({}).catch((e: Error) => e.message)];
+      return 'ok';
+    }) });
+    const propor = () => ferramentasDoOrganizador(priv('x'), c).find((x) => x.nome === 'mandar_recado_a_organizador')!.executar({ para: 'Pepe', texto: 'oi' });
+    await propor();
+    expect(r.mandar).not.toHaveBeenCalled();
+    await responder(priv('pô, por mim tá massa, solta'), c);
+    expect(confirmou[0]).toMatchObject({ texto: 'Mandei pro Pepe' });
+    expect(confirmou[1]).toContain('Nada foi mandado');
+    expect(r.mandar).toHaveBeenCalledTimes(1);
+    const sem = ferramentasDoOrganizador(priv('oi'), c).find((x) => x.nome === 'confirmar_recado')!;
+    await expect(sem.executar({})).rejects.toThrow('Nada foi mandado');
+  });
+  it('a IA não manda o recado que acabou de criar, nem com um "não" na frase', async () => {
+    const r = recado();
+    const c = ctx({ memoria: new ConversasPrivadas(), recadoAoOrganizador: r });
+    const usar = (m: ReturnType<typeof priv>, nome: string, args = {}) => ferramentasDoOrganizador(m, c).find((x) => x.nome === nome)!.executar(args);
+    const m = priv('fala pro pepe');
+    await usar(m, 'mandar_recado_a_organizador', { para: 'Pepe', texto: 'oi' });
+    await expect(usar(m, 'confirmar_recado')).rejects.toThrow('Nada foi mandado');
+    await expect(usar(m, 'mandar_recado_a_organizador', { para: 'Pepe', texto: 'oi!' })).rejects.toThrow('nesta resposta');
+    await expect(usar(priv('sim, mas não manda ainda'), 'confirmar_recado')).rejects.toThrow('não disse para mandar');
+    await expect(usar(priv('massa'), 'mandar_recado_a_organizador', { para: 'Pepe', texto: 'oi' })).rejects.toThrow('já foi mostrado');
+    expect(r.mandar).not.toHaveBeenCalled();
+    // Outro assunto no meio: o recado continua valendo para a IA.
+    await responder(priv('fila'), c);
+    // O "certo" solto pode ser para a outra pergunta.
+    await expect(usar(priv('certo'), 'confirmar_recado')).rejects.toThrow('outra coisa');
+    expect(await usar(priv('pode mandar o recado'), 'confirmar_recado')).toMatchObject({ texto: 'Mandei pro Pepe' });
+    await expect(usar(priv('manda'), 'confirmar_recado')).rejects.toThrow('Nada foi mandado');
+    expect(r.mandar).toHaveBeenCalledTimes(1);
+  });
+  it('recusado ou vencido, o recado não sai mais', async () => {
+    const r = recado();
+    const c = ctx({ memoria: new ConversasPrivadas(), recadoAoOrganizador: r });
+    const usar = (m: ReturnType<typeof priv>, nome: string, args = {}) => ferramentasDoOrganizador(m, c).find((x) => x.nome === nome)!.executar(args);
+    const m = priv('fala pro pepe');
+    await usar(m, 'mandar_recado_a_organizador', { para: 'Pepe', texto: 'oi' });
+    await responder(priv('não manda não'), c);
+    await expect(usar(priv('manda'), 'confirmar_recado')).rejects.toThrow('Nada foi mandado');
+    await usar(m, 'mandar_recado_a_organizador', { para: 'Pepe', texto: 'oi' });
+    const tarde = { ...priv('manda'), quando: new Date(m.quando.getTime() + 16 * 60_000) };
+    await expect(usar(tarde, 'confirmar_recado')).rejects.toThrow('Nada foi mandado');
+    expect(r.mandar).not.toHaveBeenCalled();
+  });
+  it('texto que acabou de sair: avisa em vez de ficar mudo', async () => {
+    const enviar = vi.fn().mockRejectedValueOnce(new Error('zapgate recusou (duplicate_content): o mesmo texto acabou de ir para esta conversa')).mockResolvedValue(undefined);
+    const c = ctx({ enviar });
+    expect((await responder(priv('fila'), c))!.texto).toBe(TEXTO_JA_MANDEI);
+    expect(enviar).toHaveBeenLastCalledWith(TEXTO_JA_MANDEI);
+    const grupo = ctx({ enviar: vi.fn().mockRejectedValue(new Error('zapgate recusou (duplicate_content)')) });
+    expect(await responder(msg('fila'), grupo)).toBeNull();
+    expect(grupo.enviar).toHaveBeenCalledTimes(1);
   });
   it('no grupo não existe', () => {
     expect(ferramentasDeAcao(msg('oi'), ctx({ recadoAoOrganizador: recado() }), { entrouOuConfirmou: false }).map((x) => x.nome)).not.toContain('mandar_recado_a_organizador');

@@ -1432,7 +1432,7 @@ export class Mensalistas {
     const vista = { ...a, visto: true } as Acao;
     const frase =
       a.acao === 'abrir'
-        ? `Envio no grupo avisando que abriu a mensalidade de ${mesCurto(a.mes)}, ${a.vence === SEM_DATA ? 'sem data limite' : `até ${diaCurto(a.vence!, a.mes)}`}, com o valor, os nomes${this.d.pixChave ? ', a chave Pix' : ''} e pedindo o comprovante, certo?`
+        ? `Envio no grupo avisando que abriu a mensalidade de ${mesCurto(a.mes)}, ${a.vence === SEM_DATA ? 'sem data limite' : `até ${diaCurto(a.vence!, a.mes)}`}, com o valor, os nomes${this.d.pixChave ? ', a chave Pix' : ''} e pedindo o comprovante${a.fora.length ? `, sem ${nomes(a.fora)}` : ''}, certo?`
         : await this.frase(a, now);
     if (g.indice === dono) return this.confirmar(vista, g, now, frase);
     try {
