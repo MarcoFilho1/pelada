@@ -4,7 +4,7 @@ import { jogadores, peladas, presencas } from '@/db/schema';
 import { eq } from 'drizzle-orm';
 import { APRESENTACAO, partesDasNovidades, Mensalistas, type Gestor } from '@/robo/mensalistas';
 import { SEM_DATA } from '@/domain/mensalidade';
-import { COMO_FUNCIONA, interpretarMensalistas, lerPrazo, lerRespostaDaLista, querOsComandos, UM_EXEMPLO, valorSolto, valorEPrazoNaFrase } from '@/robo/mensalistas-comandos';
+import { COMO_FUNCIONA, interpretarMensalistas, lerPrazo, lerRespostaDaLista, pedeParaSairDosMensalistas, querOsComandos, UM_EXEMPLO, valorSolto, valorEPrazoNaFrase } from '@/robo/mensalistas-comandos';
 import { rotinaDosMensalistas } from '@/robo/mensalistas-rotina';
 import * as M from '@/server/mensalidades';
 import { definirMensalistas } from '@/server/mensalistas';
@@ -496,6 +496,7 @@ describe('rotina do mês', () => {
   it('lê o valor e a data no meio da frase, sem inventar', () => {
     expect(valorEPrazoNaFrase('o valor é 44 e vai até quarta')).toEqual({ valor: '44', ate: 'quarta' });
     expect(valorEPrazoNaFrase('a mensalidade de dezembro fica 50,00, limite dia 10')).toEqual({ valor: '50,00', ate: 'dia 10' });
+    expect(valorEPrazoNaFrase('vamos organizar os mensalistas, 44 reais, até quarta')).toEqual({ valor: '44', ate: 'quarta' });
     expect(valorEPrazoNaFrase('por R$ 44 sem data')).toEqual({ valor: '44', ate: 'sem data' });
     for (const t of ['vamos organizar os mensalistas', 'organizar os 16 mensalistas', 'mensalistas do dia 10/12']) expect(valorEPrazoNaFrase(t)).toEqual({});
   });
@@ -893,4 +894,87 @@ it('nenhuma mensagem de mensalistas sai em bloco', async () => {
   expect(tudo.length).toBeGreaterThan(15);
   // A lista dos mensalistas sai inteira, como a de presença; o resto é conversa.
   for (const t of tudo.filter((x) => !/^Mensalistas de /u.test(x))) expect(t).not.toMatch(/\n|^[•\-]/);
+});
+
+describe('grupo de organização: uma pergunta só, e vale onde foi feita', () => {
+  const ORG = 'organizacao';
+  const avisos: { i: number; partes: string[] }[] = [];
+  const comOrg = () => {
+    avisos.length = 0;
+    return new Mensalistas({ db, gestores: 1, dono: 0, org: () => ORG, pixChave: 'chave@pix', enviarGrupo: async (p: string[]) => void grupo.push(...p), enviarGestor: async (i: number, partes: string[]) => void avisos.push({ i, partes }), cobrarDiaria: () => true, naoCobrarDiaria: () => {}, diariaDe: () => null, marcarDiaria: (n: string) => n, log: () => {}, rng: () => 0 } as never);
+  };
+  const ana: Gestor = { indice: 0, nome: 'Ana', local: ORG };
+  const bia: Gestor = { indice: 0, nome: 'Bia', local: ORG };
+  const biaPriv: Gestor = { indice: 0, nome: 'Bia', local: 'privado:1' };
+  it('um pergunta, o outro responde, e ninguém recebe no privado', async () => {
+    const k = comOrg();
+    await k.tratar('Agora vamos organizar os mensalistas. O valor é 44 e vai até quarta', ana, SEG);
+    const r = (await k.tratar('sim, pode abrir', bia, SEG))!.join();
+    expect(r).toContain('Abri a mensalidade de dezembro');
+    expect(grupo.join()).toContain('Mensalistas de dezembro');
+    expect(avisos).toEqual([]);
+  });
+  it('um "sim" no privado não responde à pergunta do grupo: mostra do que se trata e espera', async () => {
+    const k = comOrg();
+    await k.tratar('Agora vamos organizar os mensalistas. O valor é 44 e vai até quarta', ana, SEG);
+    const r = (await k.tratar('sim', biaPriv, SEG))!;
+    expect(r[0]).toBe('Tenho uma pergunta aberta lá no grupo');
+    expect(r.at(-1)).toBe('É sobre isso?');
+    expect(await M.lerMes(db, MES)).toBeNull();
+    // Agora a pergunta é do privado: um "sim" no grupo não age sozinho.
+    expect((await k.tratar('sim', ana, SEG))!.at(-1)).toBe('É sobre isso?');
+    expect(await M.lerMes(db, MES)).toBeNull();
+    expect((await k.tratar('sim', ana, SEG))!.join()).toContain('Abri a mensalidade');
+  });
+  it('o que se muda no privado é contado no grupo, uma vez; no grupo, não se repete', async () => {
+    const k = comOrg();
+    await k.tratar('a mensalidade custa 50', biaPriv, SEG);
+    expect(avisos.map((a) => a.partes.join())).toEqual(['Bia botou a mensalidade de dezembro por R$ 50']);
+    avisos.length = 0;
+    await k.tratar('bota o Davi de mensalista', biaPriv, SEG);
+    await k.tratar('sim', biaPriv, SEG);
+    expect(avisos.filter((a) => a.partes.join().startsWith('Bia:'))).toHaveLength(1);
+    avisos.length = 0;
+    await k.tratar('tira o Davi dos mensalistas', ana, SEG);
+    await k.tratar('sim', ana, SEG);
+    expect(avisos).toEqual([]);
+  });
+  it('um "não" no privado que encerra a pergunta do grupo é contado lá', async () => {
+    const k = comOrg();
+    await k.tratar('Agora vamos organizar os mensalistas. O valor é 44 e vai até quarta', ana, SEG);
+    await k.tratar('sim', biaPriv, SEG);
+    avisos.length = 0;
+    await k.tratar('não', biaPriv, SEG);
+    expect(avisos.map((a) => a.partes[0])[0]).toMatch(/^Bia respondeu que não/);
+  });
+  it('"sim" no privado com o valor esperando no grupo: diz qual é a pergunta', async () => {
+    const k = comOrg();
+    await k.tratar('Agora vamos organizar os mensalistas', ana, SEG);
+    expect((await k.tratar('sim', biaPriv, SEG))![0]).toBe('Tenho uma pergunta aberta lá no grupo');
+  });
+  it('a pergunta do grupo não é retomada no privado', async () => {
+    const k = comOrg();
+    await k.tratar('Agora vamos organizar os mensalistas. O valor é 44', ana, SEG);
+    k.respondeu(0, k.quantasPerguntas(0), ORG);
+    expect(await k.retomar(0, SEG, 'privado:1')).toBeNull();
+    expect(await k.retomar(0, SEG, ORG)).toContain('mensalidade');
+  });
+});
+
+describe('sair dos mensalistas pelo grupo da pelada (01/12)', () => {
+  it('lê o pedido, e o que não é', () => {
+    for (const t of ['me tira dos mensalistas', 'Me remove da lista de mensalistas, por favor', 'não quero mais ser mensalista', 'sai da mensalidade', 'quero sair dos mensalistas', 'vou sair da mensalidade', 'cancela minha mensalidade', 'não vou ser mensalista esse mês']) expect([t, pedeParaSairDosMensalistas(t)?.nome]).toEqual([t, null]);
+    for (const t of ['remove Rodrigo dos mensalistas', 'tira o rodrigo da mensalidade', 'Pode tirar o Rodrigo da lista de mensalistas']) expect([t, pedeParaSairDosMensalistas(t)?.nome]).toEqual([t, 'rodrigo']);
+    for (const t of ['me tira da lista', 'não me tira dos mensalistas', 'remove Rodrigo', 'quem são os mensalistas?', 'me tira dos mensalistas?', 'quero ser mensalista', 'Tira Rodrigo dessa lista']) expect([t, pedeParaSairDosMensalistas(t)]).toEqual([t, null]);
+    expect(pedeParaSairDosMensalistas('me tira dos mensalistas mas vou jogar quarta')).toEqual({ nome: null, presenca: 'joga' });
+  });
+  it('pedido por organizador vira a mesma pergunta, com o nome de quem pediu', async () => {
+    privado = [];
+    expect(await m.querSairPeloNome('Caio', null, SEG, 'Ana')).toBe('Beleza, perguntei pro pessoal da organização');
+    expect(privado[0].partes[0]).toContain('Ana pediu no grupo pra tirar Caio');
+    const antes = privado.length;
+    expect(await m.querSairPeloNome('Caio', null, SEG)).toContain('tô esperando');
+    expect(privado.length).toBe(antes);
+    expect(await m.querSairPeloNome('Zeca', null, SEG, 'Ana')).toContain('Não achei Zeca');
+  });
 });

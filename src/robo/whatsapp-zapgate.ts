@@ -36,6 +36,8 @@ export type OpcoesMotor = {
   aoMudar?: (conectado: boolean) => void;
   /** Uma mensagem saiu. */
   aoEnviar?: () => void;
+  /** O que saiu, com o id de cada mensagem (para editar depois). */
+  aoSair?: (conversa: string, textos: string[], ids: string[]) => void;
 };
 
 /** Quanto um envio espera o ZapGate reconectar depois de uma queda curta. */
@@ -102,6 +104,7 @@ export function lerEventoDoZapGate(m: MessageReceived, eu: string[], agoraS = Da
     id: m.id,
     remetente: m.sender,
     ...(midia ? { midia } : {}),
+    ...(m.reply_to && m.replies_to_me !== true ? { citaOutro: true } : {}),
     ...(privado ? { privado: true } : {}),
   };
 }
@@ -283,6 +286,11 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
     throw err;
   }
 
+  const guardarSaida = (conversa: string, ids: (string | undefined)[], textos: string[]) => {
+    ditas.guardar(ids, textos);
+    op.aoSair?.(conversa, textos, ids.filter((i): i is string => !!i));
+  };
+
   /** Um envio (texto simples ou até 5 partes), acompanhado até sair. */
   const enviarUm = async (conversa: string, envio: string | string[], cancelar?: () => boolean): Promise<'enviada' | 'cancelada'> => {
     if (fatal) throw fatal;
@@ -305,7 +313,7 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
       const st = await wa.message(ref).catch(() => null);
       if (st?.status === 'acked' || st?.status === 'delivered' || st?.status === 'read') {
         op.aoEnviar?.();
-        ditas.guardar(st.parts?.length ? st.parts : [st.id], Array.isArray(envio) ? envio : [envio]);
+        guardarSaida(conversa, st.parts?.length ? st.parts : [st.id], Array.isArray(envio) ? envio : [envio]);
         return 'enviada';
       }
       if (st?.status === 'failed') throw new Error(`zapgate: a mensagem falhou (${(st as { error?: { code?: string } }).error?.code ?? '?'})`);
@@ -329,7 +337,7 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
       // perguntando a mesma coisa); o ZapGate só recusa o mesmo texto para a mesma conversa em 2 min.
       const tentar = async () => {
         const r = await wa.sendText(conversa, texto, { timeoutS: 180 });
-        ditas.guardar(r.parts?.length ? r.parts : [r.id], [texto]);
+        guardarSaida(conversa, r.parts?.length ? r.parts : [r.id], [texto]);
       };
       try {
         await tentar();
@@ -376,6 +384,16 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
     async baixarMidia(id: string): Promise<{ bytes: Buffer; mime: string }> {
       const r = await wa.downloadMedia(id);
       return { bytes: Buffer.from(await r.arrayBuffer()), mime: r.headers.get('content-type') ?? 'application/octet-stream' };
+    },
+    // A lista de presença e a dos mensalistas. O ZapGate conta a edição como uma mensagem nos limites.
+    async editar(conversa: string, mensagemId: string, texto: string): Promise<void> {
+      if (fatal) throw fatal;
+      try {
+        await wa.edit(conversa, mensagemId, texto, { timeoutS: 180 });
+      } catch (err) {
+        if (semResposta(err)) throw new EnvioIncerto(INCERTO);
+        throw new Error(explicarErro(err));
+      }
     },
     // Só o ✅ do comprovante usa isto. Passa pelas mesmas regras do ZapGate (tem limite próprio por hora)
     // e espera só ser aceita na fila, não o ack.

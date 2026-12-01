@@ -38,6 +38,20 @@ describe('uma volta do laço', () => {
     expect(d.gravar).toHaveBeenCalledWith(novo);
   });
 
+  it('mudança na rodada: a lista muda no lugar e conta como mandada; sem dar, manda', async () => {
+    const now = t('2026-11-10T14:00:30');
+    const foto = { dataQuarta: '2026-11-11', estadoManual: null, jogadores: { 1: { nome: 'Ana', onde: 'pendente' as const, tipo: 'M' as const } } };
+    const estado: EstadoDoRobo = { ...vazio, aberturaEnviada: '2026-11-11', ultimo: { quando: t('2026-11-10T13:30:10').toISOString(), rodada: t('2026-11-10T13:30:00').toISOString(), tipo: 'rodada', foto } };
+    const editou = deps({ editarLista: vi.fn(async () => true) });
+    const novo = await umaVolta(now, estado, editou);
+    expect(editou.enviar).not.toHaveBeenCalled();
+    expect(editou.editarLista).toHaveBeenCalledWith(expect.stringMatching(/^Pelada 11\/11 - /));
+    expect(novo.ultimo!.rodada).toBe(t('2026-11-10T14:00:00').toISOString());
+    const naoDeu = deps({ editarLista: vi.fn(async () => false) });
+    await umaVolta(now, estado, naoDeu);
+    expect(naoDeu.enviar).toHaveBeenCalledTimes(1);
+  });
+
   it('lista segurada: não manda nem grava; solta, sai na volta seguinte', async () => {
     const preso = deps({ podeMandar: async () => false });
     expect(await umaVolta(t('2026-11-09T14:00:30'), vazio, preso)).toBe(vazio);
