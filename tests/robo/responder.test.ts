@@ -2268,3 +2268,62 @@ describe('o que ficou sem resposta vai para a auto-revisão', () => {
     expect(ficouSem).not.toHaveBeenCalled();
   });
 });
+
+describe('histórico das diárias, para os organizadores', () => {
+  const diarias = () => ({
+    pelada: vi.fn(async (data: string | null) => (data === '2026-11-25' || data === null ? 'Da pelada de 25/11 pagaram Ana\n\nFalta Bia' : null)),
+    dividas: vi.fn(async () => '25/11: Bia'),
+    cobrancaNoGrupo: vi.fn(async (data: string | null) => (data === '2026-11-18' ? { data, partes: null } : { data: data ?? '2026-11-25', partes: ['Bia, ficou a diária de 25/11', 'R$ 12,00 no Pix chave@pix', 'Manda o comprovante aqui quando pagar'] })),
+    perdoar: vi.fn(async () => 'Pronto, Bia não deve mais a diária de 25/11'),
+    liberar: vi.fn(async () => 'Beleza, Bia pode entrar na lista, mas continua devendo a diária de 25/11'),
+  });
+  const priv = (texto: string) => msg(texto, { privado: true, mencionaORobo: false, remetenteTelefone: ADMIN, grupoId: 'p@s', quando: new Date('2026-12-07T10:00:00-03:00') });
+  const usar = async (c: ReturnType<typeof ctx>, nome: string, args = {}) => ferramentasDoOrganizador(priv('x'), c).find((f) => f.nome === nome)!.executar(args);
+  it('uma pelada passada, quem deve, e sem registro diz que não tem', async () => {
+    const d = diarias();
+    const c = ctx({ diarias: d });
+    expect(await usar(c, 'diaristas_de_uma_pelada', { data: '25/11' })).toMatchObject({ texto: 'Da pelada de 25/11 pagaram Ana\n\nFalta Bia' });
+    expect(await usar(c, 'diaristas_de_uma_pelada', { data: '11/11' })).toContain('Não tenho essa pelada guardada');
+    expect(await usar(c, 'quem_deve_diaria')).toMatchObject({ texto: '25/11: Bia' });
+  });
+  it('sem cobrança aberta, ver os pagamentos mostra a última pelada guardada', async () => {
+    const c = ctx({ diarias: diarias(), pix: { situacao: () => null, marcar: () => '' } });
+    expect(await usar(c, 'ver_pagamentos_do_pix')).toMatchObject({ texto: expect.stringContaining('Da pelada de 25/11') });
+  });
+  it('cobrar no grupo mostra o texto e só manda com o "certo"', async () => {
+    const anunciarPartesNoGrupo = vi.fn(async () => undefined);
+    const c = ctx({ diarias: diarias(), memoria: new ConversasPrivadas(), anunciarPartesNoGrupo });
+    expect(await usar(c, 'cobrar_diarias_no_grupo', {})).toMatchObject({ texto: 'Mando isso no grupo: "Bia, ficou a diária de 25/11 / R$ 12,00 no Pix chave@pix / Manda o comprovante aqui quando pagar", certo?' });
+    expect(anunciarPartesNoGrupo).not.toHaveBeenCalled();
+    expect((await responder(priv('certo'), c))!.texto).toBe('Mandei no grupo');
+    expect(anunciarPartesNoGrupo).toHaveBeenCalledWith(['Bia, ficou a diária de 25/11', 'R$ 12,00 no Pix chave@pix', 'Manda o comprovante aqui quando pagar']);
+    expect(await usar(c, 'cobrar_diarias_no_grupo', { data: '18/11' })).toMatchObject({ texto: 'Da pelada de 18/11 todo mundo pagou' });
+  });
+  it('"não" não manda; perdoar e liberar pedem o nome', async () => {
+    const anunciarPartesNoGrupo = vi.fn(async () => undefined);
+    const c = ctx({ diarias: diarias(), memoria: new ConversasPrivadas(), anunciarPartesNoGrupo });
+    await usar(c, 'cobrar_diarias_no_grupo', {});
+    expect((await responder(priv('não'), c))!.texto).toBe('Beleza, deixei como tá');
+    expect(anunciarPartesNoGrupo).not.toHaveBeenCalled();
+    await expect(usar(c, 'perdoar_diaria', {})).rejects.toThrow('Faltou o nome');
+    expect(await usar(c, 'liberar_quem_deve_diaria', { nome: 'Bia' })).toMatchObject({ texto: expect.stringContaining('pode entrar na lista') });
+  });
+  it('"quem tá devendo diária?" responde sem a IA; no grupo da pelada as ferramentas não existem', async () => {
+    const c = ctx({ diarias: diarias() });
+    expect((await responder(priv('quem tá devendo diária?'), c))!.texto).toBe('25/11: Bia');
+    expect(c.perguntar).not.toHaveBeenCalled();
+    expect(ferramentasDeAcao(msg('oi'), c, { entrouOuConfirmou: false }).map((f) => f.nome)).not.toContain('cobrar_diarias_no_grupo');
+  });
+  it('marcar o Pix espera o histórico (diária antiga)', async () => {
+    const c = ctx({ pix: { situacao: () => null, marcar: async () => 'Marquei Bia na diária de 25/11' } });
+    expect(await usar(c, 'marcar_pagamento_do_pix', { nome: 'Bia' })).toMatchObject({ texto: 'Marquei Bia na diária de 25/11' });
+  });
+});
+
+it('a cobrança de quem deve diária sai como está, sem a IA reescrever (e inventar o Pix)', async () => {
+  const texto = 'Bia ainda tá com a diária de 25/11 em aberto (R$ 12)\n\nÉ só mandar no Pix chave@pix e mandar o comprovante aqui, que entra na lista';
+  const c = ctx({ mexerNaLista: vi.fn(async () => ({ texto, mudou: false, pronto: true })) });
+  const f = ferramentasDeAcao(msg('Bald, me bota na lista', { remetenteNome: 'Bia' }), c, { entrouOuConfirmou: false }).find((x) => x.nome === 'adicionar_jogador')!;
+  expect(await f.executar({ nome: 'eu' })).toMatchObject({ texto, semFala: true });
+});
+
