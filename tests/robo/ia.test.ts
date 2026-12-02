@@ -371,6 +371,24 @@ describe('perguntar (Claude)', () => {
       expect(semTexto).toBe(PROPOSTA);
     });
 
+    it('tirar alguém e sortear juntos: a fala que só repete o que foi feito não sai antes do texto pronto', async () => {
+      const tirar = ferramenta('remover_jogador', async () => new TextoPronto('Tirei Zé da lista (pedido por Zeca)', 'acao', undefined, ['Zé']), { altera: true });
+      const usos = mensagem(
+        [
+          { type: 'tool_use', id: 'r', name: 'remover_jogador', input: { nome: 'Zé' } },
+          { type: 'tool_use', id: 's', name: 'pedir_sorteio', input: {} },
+        ],
+        'tool_use',
+      );
+      const fala = 'Tirei o Zé da lista e sorteei. Os times tão aqui embaixo, esperando o seu sim';
+      const r = await perguntarEmPartes('remove o zé e sorteia', base(falso(usos, texto(fala)).cliente, [tirar, sorteio()]));
+      expect(r).toEqual(['Tirei Zé da lista (pedido por Zeca)', PROPOSTA]);
+      // Com ressalva ou pergunta, a fala traz outra coisa e fica.
+      const comPergunta = 'Tirei o Zé, mas falta um goleiro. Sorteio assim mesmo?';
+      const r2 = await perguntarEmPartes('remove o zé e sorteia', base(falso(usos, texto(comPergunta)).cliente, [tirar, sorteio()]));
+      expect(r2).toEqual([comPergunta, 'Tirei Zé da lista (pedido por Zeca)', PROPOSTA]);
+    });
+
     it('a IA pede 3 times: o `times` chega à ferramenta e o schema vai estrito para a API', async () => {
       const executar = vi.fn(async () => new TextoPronto(PROPOSTA, 'sorteio'));
       const comTimes = {

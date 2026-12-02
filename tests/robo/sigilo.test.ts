@@ -18,7 +18,7 @@ it('contaSegredo: o que a pessoa pediu para dizer pode; o que não pediu, não',
 });
 
 describe('times e sorteio', () => {
-  it.each(['o sorteio já saiu?', 'os times tão equilibrados? mexeram em algo?', 'qual foi o primeiro time que saiu?', 'já tem os times?', 'cadê os times', 'meu time saiu?'])('"%s" é dos times', (t) => expect(perguntaDosTimes(t)).toBe(true));
+  it.each(['o sorteio já saiu?', 'os times tão equilibrados? mexeram em algo?', 'qual foi o primeiro time que saiu?', 'já tem os times?', 'cadê os times', 'meu time saiu?', 'kd os times ?', 'cade os time'])('"%s" é dos times', (t) => expect(perguntaDosTimes(t)).toBe(true));
   it.each(['qual teu time de coração?', 'que time ganhou mais?', 'quantos gols eu tenho?', 'que horas é o jogo?', 'me confirma'])('"%s" não é', (t) => expect(perguntaDosTimes(t)).toBe(false));
   it('a IA não afirma nem nega', () => {
     for (const t of ['Não tem sorteio salvo aqui', 'Ainda não tem time confirmado', 'Sorteei duas vezes']) expect(falaDoSorteio(t)).toBe(true);
