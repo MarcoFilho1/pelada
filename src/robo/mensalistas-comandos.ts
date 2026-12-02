@@ -97,14 +97,14 @@ const DEPOIS = new Set(['agora nao', 'ainda nao', 'espera', 'espera um pouco', '
 
 const comPalavras = (s: string) => new Set(s.split(' '));
 /** Como uma resposta começa quando concorda. */
-const CONCORDA = comPalavras('sim ss s pode certo isso exato beleza blz ok okay fechado fechou manda mande envia envie claro bora perfeito confirmo confirma confirmado aham uhum dale positivo tranquilo');
+const CONCORDA = comPalavras('sim exatamente perfeitamente correto positivamente afirmativo obvio logico ss s pode certo isso exato beleza blz ok okay fechado fechou manda mande envia envie claro bora perfeito confirmo confirma confirmado aham uhum dale positivo tranquilo');
 /** Só para recado: de quem se fala. */
 const DE_QUEM = ['pra', 'pro', 'para', 'ele', 'ela'];
 /**
  * O que pode vir junto sem mudar o sentido ("sim, pode enviar", "manda aí mano"). Outra ação ("pode tirar
  * ele") não: a pergunta pode ser sobre outra coisa.
  */
-const JUNTO = comPalavras('sim ss pode certo certinho isso exato beleza blz ok manda mande mandar envia envie enviar faz fazer abre abrir confirma confirmar ai la agora ja assim mesmo msm mermo entao por favor pf pfv pfvr mano vei boy po irmao cara tranquilo ta bom claro que dale sem problema problemas com certeza vai bora');
+const JUNTO = comPalavras('sim exatamente perfeitamente correto perfeito afirmativo obvio logico exato fechado fechou isso beleza ss pode certo certinho isso exato beleza blz ok manda mande mandar envia envie enviar faz fazer abre abrir confirma confirmar ai la agora ja assim mesmo msm mermo entao por favor pf pfv pfvr mano vei boy po irmao cara tranquilo ta bom claro que dale sem problema problemas com certeza vai bora');
 const RECUSA = comPalavras('nao n nn');
 const JUNTO_DA_RECUSA = comPalavras('nao n nn precisa manda mande mandar envia envie enviar faz fazer abre abrir deixa quieto isso ai la agora ainda assim mano vei boy po obrigado valeu quero pra pro ele ela o a');
 
@@ -120,6 +120,7 @@ export function simNatural(texto: string, nomes: string[] = []): 'sim' | 'nao' |
   // "Agora sim, pode mandar" / "pronto, manda".
   if (p.length > 2 && ['agora', 'entao', 'pronto'].includes(p[0])) p.shift();
   // Uma palavra só: as que bastam já estão na lista fechada; "manda" sozinho só responde a um recado.
+  if (p.length === 1 && /^(?:exatamente|perfeitamente|afirmativo|certinho|logico|obvio)$/.test(p[0])) return 'sim';
   if (p.length === 1) return nomes.length && /^(?:manda|mande|envia|envie)$/.test(p[0]) ? 'sim' : null;
   if (!p.length || p.length > 9) return null;
   if (RECUSA.has(p[0])) return p.every((x) => JUNTO_DA_RECUSA.has(x) || citados.has(x)) ? 'nao' : null;
