@@ -59,8 +59,9 @@ aprovou, faça como ele disse (sem mexer nos limites anti-ban); se não, não tr
 1. Ache a causa raiz no código antes de mexer.
 2. Escreva um teste que falha mostrando o problema (vitest, em `tests/robo/`).
 3. Corrija com a menor mudança possível.
-4. `pnpm vitest run` e `pnpm tsc --noEmit -p .` precisam passar inteiros. Rode sempre em primeiro plano e espere:
-   nada em segundo plano, e nunca termine a sua vez antes de escrever o arquivo de resultado.
+4. `pnpm vitest run tests/robo --maxWorkers=3` e `pnpm tsc --noEmit -p .` precisam passar. A suíte inteira roda no GitHub antes do merge:
+   aqui ela passava dos 45 minutos (02/12). Rode em primeiro plano e espere; nada em segundo plano, e nunca termine a sua vez
+   antes de escrever o arquivo de resultado. Faltando 10 minutos para os 45, pare, commite o que passou e escreva o resultado.
 5. Um commit por problema, numa branch `$BRANCH` (`git checkout -b $BRANCH`). Não faça push nem abra PR: o script faz isso
    depois que você sai, a partir do `saida.json` com status `pronto` (abaixo). Deixe tudo commitado.
 No máximo um PR por rodada. Se não tiver certeza de que algo é defeito, não corrija: não invente problema.
