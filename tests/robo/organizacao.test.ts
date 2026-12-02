@@ -71,6 +71,14 @@ describe('a mensagem é com o robô?', () => {
     expect(ver(msg('sim', { citaOutro: true }), 'Posso abrir?')).toBeNull();
     expect(ver(msg('sim'))).toBeNull();
   });
+  it('votação dos times aberta: o "sim" que cita a marcação de outro organizador é voto (02/12)', () => {
+    const votacao = 'Beleza, falta 1 confirmar aqui';
+    expect(ver(msg('Sim', { citaOutro: true }), votacao)).toBe('Sim');
+    expect(ver(msg('sim!', { citaOutro: true }), 'Gostou? Responde *sim* aqui, e vale quando mais um confirmar')).toBe('sim!');
+    expect(ver(msg('não', { citaOutro: true }), votacao)).toBeNull();
+    expect(ver(msg('sim, chego umas 20h lá', { citaOutro: true }), votacao)).toBeNull();
+    expect(ver(msg('sim', { citaOutro: true }), 'Posso abrir?')).toBeNull();
+  });
   it('responde ao que ele acabou de perguntar, e só ao que a pergunta pede', () => {
     expect(ver(msg('sim, pode mandar'), 'Posso abrir?')).not.toBeNull();
     expect(ver(msg('não'), 'Posso abrir?')).not.toBeNull();
