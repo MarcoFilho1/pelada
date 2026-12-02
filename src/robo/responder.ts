@@ -1161,7 +1161,8 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
       descricao: 'O voto deste organizador nos times propostos (como responder "sim"). Use só quando ele disser que confirma ou aprova os times. Devolve o texto para a conversa.',
       parametros: semParametros,
       async executar() {
-        return new TextoPronto(await respostaSim(m, c, remetenteEhJonas(m, c)), 'acao');
+        // O texto do voto já diz tudo (salvou, quem manda no grupo): a fala da IA só o repetia (02/12: três mensagens).
+        return new TextoPronto(await respostaSim(m, c, remetenteEhJonas(m, c)), 'acao', undefined, [], true);
       },
     },
     {
