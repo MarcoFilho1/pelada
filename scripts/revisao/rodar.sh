@@ -27,6 +27,9 @@ MEIA_HORA=0
 [[ "${1:-}" == --meia-hora ]] && MEIA_HORA=1
 export BRANCH="revisao/$HOJE-$(TZ=America/Recife date +%H%M)"
 mkdir -p "$REVISAO_DIR"
+# O login do Claude Code para tarefas sem ninguém olhando (`claude setup-token`): o token fica num arquivo só do dono.
+TOKEN="$HOME/Library/Application Support/PeladaRobo/claude-token"
+[[ -s "$TOKEN" ]] && export CLAUDE_CODE_OAUTH_TOKEN="$(tr -d '[:space:]' < "$TOKEN")"
 
 # O robô só vê resultado.json quando ele já está inteiro (mv é atômico na mesma pasta).
 entregar() {
@@ -122,7 +125,8 @@ if [[ ! -d "$CLONE/.git" ]]; then
   git clone -q "$(git -C "$HOME/pelada" remote get-url origin)" "$CLONE" || falhou "não consegui clonar o repositório"
 fi
 cd "$CLONE" || falhou "o clone da revisão não abriu"
-git fetch -q origin && git checkout -q develop && git reset -q --hard origin/develop && git clean -qfd || falhou "não consegui atualizar o clone"
+# Uma rodada interrompida (45 min) deixa mudança sem commit: ela já está no PR dela ou se perde de propósito.
+git fetch -q origin && git reset -q --hard && git clean -qfd && git checkout -q -f develop && git reset -q --hard origin/develop && git clean -qfd || falhou "não consegui atualizar o clone"
 # Sem .env de propósito: a revisão não tem como chegar no banco de produção.
 pnpm install --frozen-lockfile --silent || falhou "a instalação das dependências falhou"
 # Tipos que o Next gera (PageProps…): sem eles o tsc falha em páginas que a revisão nem tocou.
