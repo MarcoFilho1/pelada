@@ -1014,14 +1014,22 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
             nome: 'anotar_sugestao',
             altera: true,
             descricao:
-              'Um organizador deu uma ideia, um "feedback" ou pediu uma coisa nova que o robô ainda não faz ("dá pra fazer...", "feedback: ...", "seria bom se..."). Escreva, como você entendeu, o que vai mudar no seu jeito de agir, em 1 ou 2 frases na primeira pessoa ("Entendi que pra cobrar os diaristas eu devo guardar quem jogou e quem pagou, e quem não pagou não entra na próxima lista até pagar"). O robô mostra e espera o "pode"; só depois vai para a próxima revisão. Use também quando reclamarem de um jeito seu de agir que deve mudar. Nunca diga que já fez.',
+              'Um organizador deu uma ideia, um "feedback" ou pediu uma coisa nova que o robô ainda não faz ("dá pra fazer...", "feedback: ...", "seria bom se..."). Escreva, como você entendeu, o que vai mudar no seu jeito de agir, em 1 ou 2 frases na primeira pessoa ("Entendi que pra cobrar os diaristas eu devo guardar quem jogou e quem pagou, e quem não pagou não entra na próxima lista até pagar"). O robô guarda na hora, junto com as palavras de quem pediu, e mostra o que entendeu. Se a pessoa corrigir ("errado, é..."), use de novo com o entendimento novo: as duas vão para a revisão, e a última vale. Use também quando reclamarem de um jeito seu de agir que deve mudar. Nunca diga que já fez.',
             parametros: comTextos({ entendi: 'O que você vai passar a fazer, como entendeu.' }),
             async executar(args) {
               const t = (args as { entendi?: unknown }).entendi;
               if (typeof t !== 'string' || t.trim().length < 15) throw new ErroDeFerramenta('Escreva o que você entendeu, em 1 ou 2 frases.');
               const texto = t.trim().slice(0, 600);
-              esperarDe(m, c, { tipo: 'sugestao', texto });
-              return prontoEmPartes([texto.replace(/[.!]+$/u, ''), 'Anoto pra próxima revisão, pode ser?'], 'acao');
+              // Guarda na hora (02/12: com o "pode ser?", a correção virava outra pergunta e nada era guardado).
+              // As palavras de quem pediu vão junto: a revisão não depende só do que a IA entendeu.
+              const palavras = m.texto.trim().slice(0, 1000);
+              try {
+                await c.guardarSugestao!(`${texto}\n(palavras de quem pediu: "${palavras}")`, jogadorDoRemetente(m, c) ?? quemPediu(m), m.quando);
+              } catch (err) {
+                c.log(`sugestão não foi guardada: ${(err as Error).message}`);
+                throw new ErroDeFerramenta('Não consegui anotar agora; diga que é para tentar de novo daqui a pouco.');
+              }
+              return prontoEmPartes([texto.replace(/[.!]+$/u, ''), 'Anotei pra próxima revisão. Se não for isso, me corrige que eu anoto de novo'], 'acao');
             },
           } satisfies Ferramenta,
         ]

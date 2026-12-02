@@ -2363,24 +2363,35 @@ it('a cobrança de quem deve diária sai como está, sem a IA reescrever (e inve
 
 describe('sugestão para a próxima revisão', () => {
   const priv = (texto: string) => msg(texto, { privado: true, mencionaORobo: false, remetenteTelefone: ADMIN, grupoId: 'p@s' });
-  it('mostra o que entendeu e só guarda com o ok', async () => {
+  it('guarda na hora, com as palavras de quem pediu, e mostra o que entendeu (02/12)', async () => {
     const guardarSugestao = vi.fn(async () => undefined);
     const c = ctx({ memoria: new ConversasPrivadas(), guardarSugestao });
-    const f = ferramentasDoOrganizador(priv('dá pra fazer o bot cobrar quem não pagou'), c).find((x) => x.nome === 'anotar_sugestao')!;
-    const r = await f.executar({ entendi: 'Entendi que quem não pagou a diária não entra na próxima lista até pagar.' });
-    expect(r).toMatchObject({ texto: expect.stringContaining('Anoto pra próxima revisão, pode ser?') });
-    expect(guardarSugestao).not.toHaveBeenCalled();
-    expect((await responder(priv('pode'), c))!.texto).toContain('Anotei, entra na próxima revisão');
-    expect(guardarSugestao).toHaveBeenCalledWith('Entendi que quem não pagou a diária não entra na próxima lista até pagar.', expect.any(String), expect.any(Date));
+    const f = ferramentasDoOrganizador(priv('feedback: quando confirma alguem ele envia duas mensagens'), c).find((x) => x.nome === 'anotar_sugestao')!;
+    const r = await f.executar({ entendi: 'Entendi que ao confirmar alguém eu mando uma mensagem só.' });
+    expect(r).toMatchObject({ texto: expect.stringContaining('Anotei pra próxima revisão') });
+    expect(guardarSugestao).toHaveBeenCalledWith(
+      'Entendi que ao confirmar alguém eu mando uma mensagem só.\n(palavras de quem pediu: "feedback: quando confirma alguem ele envia duas mensagens")',
+      expect.any(String),
+      expect.any(Date),
+    );
   });
-  it('"não" larga; texto curto demais não vai; sem revisão, não existe', async () => {
+  it('a correção vira outra sugestão guardada, sem pergunta no meio', async () => {
+    const guardarSugestao = vi.fn(async () => undefined);
+    const c = ctx({ memoria: new ConversasPrivadas(), guardarSugestao });
+    const f = ferramentasDoOrganizador(priv('Errado, voce deve mandar a lista mas sem mensagens duplicadas'), c).find((x) => x.nome === 'anotar_sugestao')!;
+    await f.executar({ entendi: 'Entendi que ao confirmar eu mando a lista, sem repetir a confirmação.' });
+    expect(guardarSugestao).toHaveBeenCalledTimes(1);
+    expect(guardarSugestao.mock.calls[0][0]).toContain('palavras de quem pediu: "Errado, voce deve mandar a lista');
+  });
+  it('texto curto demais não vai; banco fora avisa; sem revisão, não existe', async () => {
     const guardarSugestao = vi.fn(async () => undefined);
     const c = ctx({ memoria: new ConversasPrivadas(), guardarSugestao });
     const f = ferramentasDoOrganizador(priv('x'), c).find((x) => x.nome === 'anotar_sugestao')!;
     await expect(f.executar({ entendi: 'cobrar' })).rejects.toThrow('1 ou 2 frases');
-    await f.executar({ entendi: 'Entendi que eu devo guardar quem jogou de diarista em cada pelada.' });
-    expect((await responder(priv('não'), c))!.texto).toBe('Beleza, deixei como tá');
     expect(guardarSugestao).not.toHaveBeenCalled();
+    const quebrado = ctx({ memoria: new ConversasPrivadas(), guardarSugestao: vi.fn(async () => { throw new Error('banco fora'); }) });
+    const g = ferramentasDoOrganizador(priv('x'), quebrado).find((x) => x.nome === 'anotar_sugestao')!;
+    await expect(g.executar({ entendi: 'Entendi que eu devo guardar quem jogou de diarista.' })).rejects.toThrow('Não consegui anotar');
     expect(ferramentasDoOrganizador(priv('x'), ctx({})).map((x) => x.nome)).not.toContain('anotar_sugestao');
   });
 });
