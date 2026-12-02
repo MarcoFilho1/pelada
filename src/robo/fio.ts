@@ -10,6 +10,7 @@ export type Espera =
   | { tipo: 'pelada'; acao: AcaoNaPelada }
   | { tipo: 'nota'; nome: string; nota: number }
   | { tipo: 'nota_certa'; nome: string }
+  | { tipo: 'renomear'; de: string; para: string }
   | { tipo: 'lista'; acao: AcaoNaLista; nome: string }
   | { tipo: 'por_na_lista'; nomes: string[] }
   | { tipo: 'notas_do_cadastro'; nomes: string[] }

@@ -53,7 +53,7 @@ export function ehPerguntaOuPedido(texto: string): boolean {
   if (/^(?:eu )?(?:vou|to dentro|tou dentro|to fora|tou fora)(?: (?:na|pra|essa|quarta|jogar|hoje|sim|ir).*)?$/u.test(t)) return true;
   if (/^(?:quem|quando|onde|qual|quais|quantos?|quantas?|que horas|como|cade|por que|porque|pq) /u.test(t)) return true;
   if (/ serio$/u.test(t)) return false;
-  if (/^(?:pode )?(?:me )?(?:manda|mandar|mostra|mostrar|explica|explicar|diz|dizer|confirma|confirmar|bota|botar|coloca|colocar|poe|tira|tirar|adiciona|adicionar|remove|remover|sorteia|sortear|avisa|avisar|lembra|lembrar|troca|trocar|atualiza|atualizar|corrige|corrigir) /u.test(t) && !/^me (?:tira|bota) do /u.test(t)) return true;
+  if (/^(?:pode )?(?:me )?(?:manda|mandar|mostra|mostrar|explica|explicar|diz|dizer|confirma|confirmar|bota|botar|coloca|colocar|poe|tira|tirar|adiciona|adicionar|remove|remover|sorteia|sortear|avisa|avisar|lembra|lembrar|troca|trocar|atualiza|atualizar|corrige|corrigir|mande|mostre|explique|confirme|bote|coloque|ponha|tire|adicione|remova|sorteie|avise|lembre|troque|atualize|corrija) /u.test(t) && !/^me (?:tira|bota|tire|bote) do /u.test(t)) return true;
   const tipo = interpretar(texto).tipo;
   return tipo !== 'pergunta' && tipo !== 'recusa' && tipo !== 'sim';
 }

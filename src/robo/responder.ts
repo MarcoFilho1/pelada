@@ -23,7 +23,7 @@ import {
 } from './comandos';
 import { citacaoPedeResposta, respondeSeVai } from './citacao';
 import { lerAcaoNaPelada, lerNotasQueFaltavam, nomeSugerido, type AcaoNaPelada, type Espera } from './fio';
-import { lerCadastro, MAX_CADASTROS_POR_MENSAGEM, pedirNotas, TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO, type PessoaPedida } from './cadastro-zap';
+import { lerCadastro, MAX_CADASTROS_POR_MENSAGEM, pedirNotas, TEXTO_COMO_CADASTRAR, TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO, type PessoaPedida } from './cadastro-zap';
 import { textoDoSite } from './organizador-zap';
 import type { ConversasPrivadas, Desfazer, Fala } from './conversa-privada';
 import { ORG } from './organizacao';
@@ -178,6 +178,8 @@ export type ContextoDaResposta = {
   notas: (now: Date) => Promise<string>;
   /** Privado: muda a nota de um jogador achado pelo nome. */
   mudarNota: (nome: string, nota: number, now: Date) => Promise<{ texto: string; mudou: boolean }>;
+  /** Privado: troca o nome de um jogador; `conferir` só acha e devolve a pergunta, com o nome achado. */
+  renomear?: (de: string, para: string, conferir: boolean, now: Date) => Promise<{ texto: string; mudou: boolean; nome?: string }>;
   /** Endereço do site (sem a barra do fim), para o `site` do privado. */
   urlSite: string;
   /** Cadastra jogadores novos (quem confere se é organizador é o `responder`). */
@@ -685,6 +687,8 @@ async function responderEspera(e: Espera, m: MensagemRecebida, c: ContextoDaResp
     }
     case 'nota':
       return (await c.mudarNota(e.nome, e.nota, m.quando)).texto;
+    case 'renomear':
+      return c.renomear ? (await c.renomear(e.de, e.para, false, m.quando)).texto : null;
     case 'lista':
       return respostaNaLista(e.acao, [e.nome], false, m, c);
     case 'por_na_lista':
@@ -1079,6 +1083,30 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
         return new TextoPronto(feito.texto, 'acao');
       },
     },
+    ...(c.renomear
+      ? [
+          {
+            nome: 'renomear_jogador',
+            descricao:
+              'Troca o nome de um jogador já cadastrado (a nota e o histórico continuam). Só no privado dos organizadores. Não muda nada: o robô mostra a troca e espera o "sim" do organizador. Use em vez de cadastrar um jogador novo com o nome certo.',
+            parametros: comTextos({ de: 'O nome de agora, como está cadastrado.', para: 'O nome novo, como o organizador escreveu.' }),
+            altera: true,
+            async executar(args: unknown) {
+              const lido = (k: string) => String((args as Record<string, unknown> | null)?.[k] ?? '').trim();
+              const de = lido('de');
+              const para = lido('para');
+              if (de.length > TAM_MAX_NOME_PEDIDO || para.length > TAM_MAX_NOME_PEDIDO) throw new ErroDeFerramenta(TEXTO_NOME_COMPRIDO);
+              const r = await c.renomear!(de, para, true, m.quando);
+              if (r.nome) {
+                esperarDe(m, c, { tipo: 'renomear', de: r.nome, para });
+                return new TextoPronto(r.texto, 'acao');
+              }
+              if (nomeSugerido(r.texto)) return new TextoPronto(r.texto, 'acao');
+              throw new ErroDeFerramenta(r.texto);
+            },
+          } satisfies Ferramenta,
+        ]
+      : []),
     {
       nome: 'link_do_site',
       descricao: 'O endereço do site da pelada e da área dos organizadores. O robô manda o texto sozinho.',
@@ -1679,6 +1707,21 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
   ];
 }
 
+/** Até quando a pergunta livre da IA ("quer que eu cadastre?") ainda espera o "sim". */
+const VALIDADE_PERGUNTA_DA_IA_MS = 10 * 60_000;
+
+/**
+ * A IA acabou de perguntar algo ("Quer que eu faça assim?") sem guardar espera: o "sim" sem times no ar,
+ * ou o "cadastre" sem nome, é a resposta a ela, e segue com a IA (que vê a conversa), não com o comando.
+ */
+function respondeAPerguntaDaIA(cmd: Comando, m: MensagemRecebida, c: ContextoDaResposta): boolean {
+  const curto = (cmd.tipo === 'sim' && !c.proposta.atual) || (cmd.tipo === 'recusa' && cmd.texto === TEXTO_COMO_CADASTRAR);
+  const quem = conversaDe(m);
+  if (!curto || !c.ia || !quem) return false;
+  const ultima = c.memoria?.historico(quem, m.quando, VALIDADE_PERGUNTA_DA_IA_MS).at(-1);
+  return ultima?.papel === 'assistant' && /\?\s*$/u.test(ultima.texto);
+}
+
 async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): Promise<Resposta | null> {
   if (m.remetenteTelefone === null) return ignorada(m, c, 'privado sem telefone (LID)');
   if (!ehAdmin(m.remetenteTelefone, c.admins)) {
@@ -1718,6 +1761,7 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
       : await respostaDeMensalista(m, c);
   if (doOrganizador !== null) cmd = { tipo: 'pronto', partes: [doOrganizador] };
   else if (deMensalista) cmd = { tipo: 'pronto', partes: deMensalista };
+  else if (respondeAPerguntaDaIA(cmd, m, c)) cmd = { tipo: 'pergunta', texto: m.texto };
   const r = await responderComando(cmd, m, c);
   const mudancasNaLista = mudancasDaMensagem.get(m) ?? [];
   c.memoria?.guardarDesfazer(conversaDaqui, mudancasNaLista, m.quando);
