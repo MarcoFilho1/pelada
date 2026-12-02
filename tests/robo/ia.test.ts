@@ -536,13 +536,12 @@ describe('fala que só repete a mudança na lista sai (o texto pronto já diz)',
     expect(await perguntarEmPartes('coloca eu na lista', base(cliente, [entrou()]))).toEqual(['Botei David na lista (pedido por David)']);
   });
 
-  it('o que traz outra coisa fica: saudação, pergunta, ressalva', async () => {
+  it('o que traz outra coisa fica: pergunta, ressalva; o comentário curto sai', async () => {
     const { cliente } = falso(
       chamada('adicionar_jogador', { nome: 'Luciano' }),
       texto('Luciano entrou na lista, Marco.\n\nBom dia, Calvinho! Bora pra pelada de quarta 🙌\n\nMais alguém, Luciano?\n\nLuciano entrou, mas o Pedro não tá cadastrado'),
     );
     expect(await perguntarEmPartes('bota o luciano e o pedro', base(cliente, [entrou('Luciano')]))).toEqual([
-      'Bom dia, Calvinho! Bora pra pelada de quarta 🙌',
       'Mais alguém, Luciano?',
       'Luciano entrou, mas o Pedro não tá cadastrado',
       'Botei Luciano na lista (pedido por Luciano)',
@@ -554,9 +553,43 @@ describe('fala que só repete a mudança na lista sai (o texto pronto já diz)',
     expect(await perguntarEmPartes('me bota', base(cliente, [entrou()]))).toEqual(['Botei David na lista (pedido por David)']);
   });
 
-  it('nome dentro de outra palavra não conta ("Davidson" não é o David)', async () => {
-    const { cliente } = falso(chamada('adicionar_jogador', { nome: 'eu' }), texto('Davidson chega cedo hoje'));
-    expect(await perguntarEmPartes('me bota', base(cliente, [entrou()]))).toEqual(['Davidson chega cedo hoje', 'Botei David na lista (pedido por David)']);
+  it('frase longa fica: traz mais que a mudança', async () => {
+    const longa = 'Davidson, lembra que hoje a quadra abre mais cedo e o portão da frente fica fechado até as oito';
+    const { cliente } = falso(chamada('adicionar_jogador', { nome: 'eu' }), texto(longa));
+    expect(await perguntarEmPartes('me bota', base(cliente, [entrou()]))).toEqual([longa, 'Botei David na lista (pedido por David)']);
+  });
+
+  // 02/12: no grupo, cada confirmação saía com um comentário da IA e o texto pronto, quase iguais.
+  it('o comentário da confirmação sai, mesmo sem o nome ("Agora é só aparecer na quarta kkkk")', async () => {
+    const { cliente } = falso(chamada('adicionar_jogador', { nome: 'Renan' }), texto('Agora é só aparecer na quarta kkkk'));
+    expect(await perguntarEmPartes('sou eu', base(cliente, [entrou('Renan')]))).toEqual(['Botei Renan na lista (pedido por Renan)']);
+  });
+
+  it('pergunta no meio da piada não salva o comentário ("Sem o calvinho hoje? Vai faltar luz kkkk")', async () => {
+    const { cliente } = falso(chamada('adicionar_jogador', { nome: 'Jonas' }), texto('Sem o calvinho hoje? Vai faltar luz no campo kkkk'));
+    expect(await perguntarEmPartes('remover jonas', base(cliente, [entrou('Jonas')]))).toEqual(['Botei Jonas na lista (pedido por Jonas)']);
+  });
+
+  it('"ainda bem" é comentário, não ressalva', async () => {
+    const { cliente } = falso(chamada('adicionar_jogador', { nome: 'Jonas' }), texto('Calvinho de volta, ainda bem kkkk'));
+    expect(await perguntarEmPartes('bota o jonas', base(cliente, [entrou('Jonas')]))).toEqual(['Botei Jonas na lista (pedido por Jonas)']);
+  });
+
+  it('botar e confirmar a mesma pessoa: só a confirmação vai', async () => {
+    const confirmou = ferramenta('confirmar_jogador', vi.fn(async () => new TextoPronto('Jonas confirmado (pedido por Marquinho)', 'acao', undefined, ['Jonas'])), { altera: true });
+    const botou = ferramenta('adicionar_jogador', vi.fn(async () => new TextoPronto('Jonas entrou na lista (pedido por Marquinho)', 'acao', undefined, ['Jonas'])), { altera: true });
+    const { cliente } = falso(chamada('adicionar_jogador', { nome: 'Jonas' }), chamada('confirmar_jogador', { nome: 'Jonas' }), texto('Calvinho de volta, ainda bem kkkk'));
+    expect(await perguntarEmPartes('pode colocar e confirmar jonas', base(cliente, [botou, confirmou]))).toEqual(['Jonas confirmado (pedido por Marquinho)']);
+  });
+
+  it('pessoas diferentes: as duas mudanças vão', async () => {
+    const { cliente } = falso(chamada('adicionar_jogador', { nome: 'Ana' }), chamada('adicionar_jogador', { nome: 'Bia' }), texto('Pronto'));
+    const bota = ferramenta(
+      'adicionar_jogador',
+      vi.fn(async (a: unknown) => new TextoPronto(`Botei ${(a as { nome: string }).nome} na lista`, 'acao', undefined, [(a as { nome: string }).nome])),
+      { altera: true },
+    );
+    expect(await perguntarEmPartes('bota ana e bia', base(cliente, [bota]))).toEqual(['Botei Ana na lista', 'Botei Bia na lista']);
   });
 });
 

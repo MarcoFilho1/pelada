@@ -781,7 +781,8 @@ async function laco(): Promise<void> {
     if (lerDecisao(m.texto)) return 'Anotei, levo pra próxima revisão';
     if (!ehPodeMergear(m.texto)) return null;
     const pr = await caixa.comecarMerge();
-    if (pr === null) return null;
+    // Sem PR esperando, a IA respondia "vou juntar" sem juntar nada.
+    if (pr === null) return 'Não tem PR da revisão esperando o "pode mergear" agora';
     if (noCelular) {
       // Longe do Mac, o robô só deixa o pedido no banco: quem junta é o Mac, que confere a cada 5 minutos.
       log(`revisão: "pode mergear" do dono; pedido de juntar o PR #${pr} deixado para o Mac`);

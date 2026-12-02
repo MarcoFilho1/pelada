@@ -66,8 +66,9 @@ if (( MEIA_HORA )); then
     entregar "$REVISAO_DIR/resumo.tmp" && echo "$HOJE" > "$REVISAO_DIR/resumo-mandado.txt"
   fi
   # Um PR dela esperando o "pode mergear": outra rodada o trocaria por baixo de quem vai aprovar.
-  ABERTOS="$(cd "$(dirname "$0")" && gh pr list --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("revisao/"))] | length')" || { echo "$(date '+%F %R') sem acesso ao GitHub, a revisão fica para a próxima"; exit 0; }
-  (( ABERTOS == 0 )) || exit 0
+  ABERTOS="$(cd "$(dirname "$0")" && gh pr list --state open --json number,headRefName --jq '[.[] | select(.headRefName | startswith("revisao/")) | "#\(.number)"] | join(" ")')" || { echo "$(date '+%F %R') sem acesso ao GitHub, a revisão fica para a próxima"; exit 0; }
+  # Parada sem linha no registro parecia revisão quebrada (02/12): diz por que não rodou.
+  [[ -z "$ABERTOS" ]] || { echo "$(date '+%F %R') revisão parada: o PR $ABERTOS espera o \"pode mergear\""; exit 0; }
 fi
 
 # Trava: uma revisão por vez. Uma trava com mais de 2 h é sobra de uma rodada que morreu (reboot, kill).

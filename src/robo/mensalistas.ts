@@ -153,6 +153,44 @@ const ENTRE_OFERTAS_MS = 2 * 3_600_000;
 
 /** O que vai ao grupo e passa antes por quem manda na pelada. */
 const VAO_AO_GRUPO = new Set<Acao['acao']>(['abrir', 'lembrar', 'divulgar', 'aviso', 'agendar']);
+type Envio = Extract<Acao, { acao: 'lembrar' | 'divulgar' | 'aviso' }>;
+const ehEnvio = (a: Acao): a is Envio => a.acao === 'lembrar' || a.acao === 'divulgar' || a.acao === 'aviso';
+/** O texto livre de um envio: as partes do aviso, ou o "e falando…" da lista e do lembrete. */
+const textoLivre = (a: Envio): string[] => [...(a.acao === 'aviso' ? a.partes : []), ...(a.extra ? a.extra.split('\n') : [])].filter((x) => x.trim());
+/**
+ * Dois envios ao grupo pedidos na mesma mensagem viram um só (02/12: cada prévia apagava a anterior).
+ * A lista dos mensalistas engole o resto (ela já diz quem falta, então o lembrete sai); o lembrete engole
+ * o aviso; dois avisos se somam. O texto livre vira o "e falando…" de quem ficou.
+ */
+export function juntarEnvios(a: Envio, b: Envio): Envio {
+  const visto = b.visto ?? a.visto;
+  const extra = (base: Envio, outro: Envio) => {
+    const linhas = [...(base.extra ? base.extra.split('\n') : []), ...textoLivre(outro)];
+    return linhas.length ? { extra: [...new Set(linhas)].join('\n') } : {};
+  };
+  const com = (x: Envio) => ({ ...x, ...(visto ? { visto } : {}) });
+  if (a.acao === 'aviso' && b.acao === 'aviso') return com({ acao: 'aviso', partes: [...new Set([...a.partes, ...b.partes])], ...(a.extra || b.extra ? { extra: [a.extra, b.extra].filter(Boolean).join('\n') } : {}) });
+  for (const tipo of ['divulgar', 'lembrar'] as const) {
+    const base = b.acao === tipo ? b : a.acao === tipo ? a : null;
+    if (base) {
+      const outro = base === b ? a : b;
+      // Lista e lembrete do mesmo tipo: fica o último, com o texto livre dos dois.
+      return com({ ...base, ...extra(base, outro) } as Envio);
+    }
+  }
+  return com(b);
+}
+/** Sem acento, caixa e pontuação: para não mandar duas vezes a mesma frase na mesma mensagem. */
+const chaveDaFrase = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const semRepetir = (partes: string[], extra: string[]) => {
+  const ja = new Set(partes.map(chaveDaFrase));
+  return extra.filter((x) => {
+    const k = chaveDaFrase(x);
+    if (!k || ja.has(k)) return false;
+    ja.add(k);
+    return true;
+  });
+};
 /** Depois de tantos "certo" seguidos do mesmo tipo, o robô não pergunta mais. */
 export const APRENDE_COM = 3;
 type Previas = Record<string, { seguidas: number; direto?: boolean }>;
@@ -835,6 +873,11 @@ export class Mensalistas {
       if (await this.vaiDireto(this.tipoDaPrevia(acao))) return this.aplicar({ ...acao, visto: true } as Acao, g, now);
       if (g.indice === dono) acao = { ...acao, visto: true } as Acao;
     }
+    // Outro envio ao grupo na mesma mensagem: uma prévia só, para o "certo" mandar tudo numa vez.
+    if (ehEnvio(acao) && !frase && !oferta && !grupo && this.perguntouAgora(g.indice, now)) {
+      const outra = await this.perguntaAberta(g.indice, now);
+      if (outra && !outra.oferta && !outra.grupo && ehEnvio(outra.acao)) acao = juntarEnvios(outra.acao, acao);
+    }
     let texto = frase ?? (await this.frase(acao, now));
     // Outro pedido na mesma mensagem: junta, para o primeiro não se perder. Abrir vai sempre por último, já com as mudanças.
     if ((JUNTAVEIS.has(acao.acao) || acao.acao === 'abrir') && !oferta && !grupo && this.perguntouAgora(g.indice, now)) {
@@ -1039,7 +1082,8 @@ export class Mensalistas {
       case 'divulgar': {
         const m = await M.lerMes(db, a.mes);
         if (!m) return [`A mensalidade de ${mesCurto(a.mes)} ainda não foi aberta`];
-        return (await this.tentarGrupo([...partesDaDivulgacao(m, this.d.pixChave, now, await this.querem(m)), ...(a.extra ? a.extra.split('\n') : [])])) ? feito('Mandei lá no grupo', [], 'mandou os mensalistas no grupo') : this.naoSaiuNoGrupo();
+        const partes = partesDaDivulgacao(m, this.d.pixChave, now, await this.querem(m));
+        return (await this.tentarGrupo([...partes, ...semRepetir(partes, a.extra ? a.extra.split('\n') : [])])) ? feito('Mandei lá no grupo', [], 'mandou os mensalistas no grupo') : this.naoSaiuNoGrupo();
       }
       case 'lembrar': {
         const ok = await this.lembrarNoGrupo(a.mes, now, a.extra);
