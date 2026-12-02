@@ -36,7 +36,7 @@ export function perguntaDosTimes(texto: string): boolean {
   if (/\bsorte(?:io|ios|ou|aram|ar|ado|ados|ando|aste)\b/u.test(t)) return true;
   // Resultado e torcida são resenha.
   if (/ganh|venc|perd|\bgols?\b|coracao|torce|campe|jogador do/u.test(t)) return false;
-  return /\btimes?\b.*\b(?:sai\w*|pronto\w*|definid\w*|equilibrad\w*|mexe\w*|mud\w*|formad\w*|montad\w*|escolhid\w*|quarta|hoje)\b/u.test(t) || /\b(?:qual|quais|cade|tem|ja tem|meu|primeiro|equilibrad\w*|mexe\w*)\b.*\btimes?\b/u.test(t);
+  return /\btimes?\b.*\b(?:sai\w*|pronto\w*|definid\w*|equilibrad\w*|mexe\w*|mud\w*|formad\w*|montad\w*|escolhid\w*|quarta|hoje)\b/u.test(t) || /\b(?:qual|quais|cade|kd|tem|ja tem|meu|primeiro|equilibrad\w*|mexe\w*)\b.*\btimes?\b/u.test(t);
 }
 
 /** A IA afirmando ou negando algo do sorteio. */
