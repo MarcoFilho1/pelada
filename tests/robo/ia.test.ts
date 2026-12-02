@@ -456,6 +456,10 @@ describe('resenha e mensagens em partes', () => {
     expect(await perguntarEmPartes('x', base(cliente))).toEqual([ERRO_IA]);
   });
 
+  it('no dia da pelada ela é "hoje", e não "na quarta" (que soa como a semana que vem)', () => {
+    expect(SISTEMA).toContain('Se hoje é quarta, a pelada é hoje: diga "hoje" ou "hoje à noite", nunca "na quarta"');
+  });
+
   it('o jeito de escrever do grupo (curtas, quebradas, sem ponto final) vale para grupo e privado', async () => {
     expect(SISTEMA).toContain('mensagens bem curtas');
     expect(SISTEMA).toContain('uma ideia por mensagem, separadas por uma linha em branco');
