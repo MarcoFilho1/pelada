@@ -242,7 +242,10 @@ function montar(prosa: string, a: Anuncios): string[] {
       .map((l) => l.trim())
       .find(Boolean);
     const curta = linha && linha.length > MAX_LINHA_ANTES_DO_SORTEIO ? `${linha.slice(0, MAX_LINHA_ANTES_DO_SORTEIO - 1).trimEnd()}…` : linha;
-    return juntar([curta, ...integrais, a.proposta]);
+    // Com mudança na lista junto ("tira o Zé e sorteia"), a linha que só conta o que foi feito repetia o texto
+    // pronto logo abaixo (02/12). Fica a que traz pergunta ou ressalva.
+    const repete = !!curta && a.acoes.length > 0 && !SEM_ACENTO(curta).trim().endsWith('?') && !RESSALVA.test(SEM_ACENTO(curta));
+    return juntar([repete ? null : curta, ...integrais, a.proposta]);
   }
   const faltam = integrais.filter((t) => !prosa.includes(t));
   // Link que já vai no texto pronto: o parágrafo da fala que repete esse link sai (senão o link chega duas vezes).

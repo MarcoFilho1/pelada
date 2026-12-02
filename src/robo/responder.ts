@@ -871,7 +871,11 @@ export function ferramentasDeAcao(m: MensagemRecebida, c: ContextoDaResposta, ma
       nome: 'ver_times',
       descricao: 'Os times definitivos da pelada da semana, se já foram confirmados e salvos. O robô manda o texto sozinho.',
       parametros: semParametros,
-      executar: async () => new TextoPronto(await respostaTimes(m, c), 'lista'),
+      executar: async () => {
+        const t = await respostaTimes(m, c);
+        // Sem times, a frase pronta chegava depois da fala da IA, que já tinha dito o mesmo (02/12): vira dado.
+        return t === TEXTO_SEM_TIMES ? { times: null, situacao: 'Nenhum time confirmado nem salvo para a pelada da semana.' } : new TextoPronto(t, 'lista');
+      },
     },
     consulta('artilheiro', 'artilheiros', 'Os 3 que mais fizeram gols no mês (ou no geral, se o mês não teve partida).'),
     consulta('garcom', 'garcons', 'Os 3 com mais assistências no mês (ou no geral).'),
