@@ -3,6 +3,7 @@
 import type { DB } from '@/db/client';
 import { acharJogador, sugerirNome } from '@/domain/nome';
 import { formatarNota } from '@/domain/sorteio';
+import { ErroDeValidacao } from '@/server/erros';
 import { atualizarJogador, listarJogadores, notaValida } from '@/server/jogadores';
 import { juntarNomes } from './foto';
 
@@ -38,4 +39,30 @@ export async function mudarNota(db: DB, texto: string, nota: number): Promise<{ 
   if (j.nota === nota) return { texto: `${j.nome} já tá com ${formatarNota(nota)}`, mudou: false };
   await atualizarJogador(db, j.id, { nota });
   return { texto: `${j.nome} foi de ${formatarNota(j.nota)} pra ${formatarNota(nota)}`, mudou: true };
+}
+
+/**
+ * Troca o nome de um jogador ativo achado pelo nome, pela mesma função do site. `conferir`: não muda nada,
+ * só acha o jogador e devolve a pergunta ("troco X por Y, certo?") com o nome achado.
+ */
+export async function renomearJogador(db: DB, de: string, para: string, conferir: boolean): Promise<{ texto: string; mudou: boolean; nome?: string }> {
+  const novo = para.trim().replace(/\s+/g, ' ');
+  if (!novo) return { texto: `Qual o nome novo de ${eco(de)}?`, mudou: false };
+  const ativos = await listarJogadores(db, { incluirInativos: false });
+  const achado = acharJogador(de, ativos);
+  if (!achado) {
+    const sugestao = sugerirNome(de, ativos);
+    return { texto: sugestao ? `Não achei "${eco(de)}". Você quis dizer ${sugestao.nome}?` : `${eco(de)} não tá cadastrado`, mudou: false };
+  }
+  if ('varios' in achado) return { texto: `Tem ${juntarNomes(achado.varios.map((j) => j.nome))}, ${achado.varios.length === 2 ? 'qual dos dois' : 'qual deles'}?`, mudou: false };
+  const j = achado.jogador;
+  if (j.nome === novo) return { texto: `Ele já se chama ${j.nome}`, mudou: false };
+  if (conferir) return { texto: `Troco o nome de *${j.nome}* pra *${eco(novo)}* (a nota e o histórico continuam), certo?`, mudou: false, nome: j.nome };
+  try {
+    await atualizarJogador(db, j.id, { nome: novo });
+  } catch (e) {
+    if (e instanceof ErroDeValidacao) return { texto: e.message, mudou: false };
+    throw e;
+  }
+  return { texto: `Pronto, ${j.nome} agora é ${novo}`, mudou: true };
 }

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DB } from '@/db/client';
 import { atualizarJogador, criarJogadores, listarJogadores } from '@/server/jogadores';
-import { mudarNota, textoDasNotas, textoDoSite, urlDoSite } from '@/robo/organizador-zap';
+import { mudarNota, renomearJogador, textoDasNotas, textoDoSite, urlDoSite } from '@/robo/organizador-zap';
 import { createTestDb } from '../helpers/db';
 
 let db: DB;
@@ -40,6 +40,27 @@ describe('mudarNota', () => {
     expect((await mudarNota(db, 'Pe', 4)).texto).toBe('Tem Pedro e Pepe, qual dos dois?');
     expect((await mudarNota(db, 'Pepi', 4)).texto).toBe('Não achei "Pepi". Você quis dizer Pepe?');
     expect((await mudarNota(db, 'Zzzzzz', 4)).texto).toBe('Zzzzzz não tá cadastrado');
+  });
+});
+
+describe('renomearJogador', () => {
+  beforeEach(async () => {
+    await criarJogadores(db, ['Zeca', 'Ana']);
+  });
+  const nomes = async () => (await listarJogadores(db, { incluirInativos: false })).map((j) => j.nome).sort();
+
+  it('conferir não muda nada e devolve a pergunta com o nome achado; depois troca de verdade', async () => {
+    const r = await renomearJogador(db, 'zeca', 'Zeca Lima', true);
+    expect(r).toEqual({ texto: 'Troco o nome de *Zeca* pra *Zeca Lima* (a nota e o histórico continuam), certo?', mudou: false, nome: 'Zeca' });
+    expect(await nomes()).toEqual(['Ana', 'Zeca']);
+    expect(await renomearJogador(db, 'Zeca', 'Zeca Lima', false)).toEqual({ texto: 'Pronto, Zeca agora é Zeca Lima', mudou: true });
+    expect(await nomes()).toEqual(['Ana', 'Zeca Lima']);
+  });
+
+  it('nome já usado por outro e jogador que não existe: não muda', async () => {
+    expect((await renomearJogador(db, 'Zeca', 'Ana', false)).texto).toContain('Já existe um jogador chamado Ana');
+    expect((await renomearJogador(db, 'Zzzzzz', 'X', true)).nome).toBeUndefined();
+    expect(await nomes()).toEqual(['Ana', 'Zeca']);
   });
 });
 

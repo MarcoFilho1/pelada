@@ -166,6 +166,8 @@ export type ContextoDaResposta = {
   notas: (now: Date) => Promise<string>;
   /** Privado: muda a nota de um jogador achado pelo nome. */
   mudarNota: (nome: string, nota: number, now: Date) => Promise<{ texto: string; mudou: boolean }>;
+  /** Privado: troca o nome de um jogador; `conferir` só acha e devolve a pergunta, com o nome achado. */
+  renomear?: (de: string, para: string, conferir: boolean, now: Date) => Promise<{ texto: string; mudou: boolean; nome?: string }>;
   /** Endereço do site (sem a barra do fim), para o `site` do privado. */
   urlSite: string;
   /** Cadastra jogadores novos (quem confere se é organizador é o `responder`). */
@@ -673,6 +675,8 @@ async function responderEspera(e: Espera, m: MensagemRecebida, c: ContextoDaResp
     }
     case 'nota':
       return (await c.mudarNota(e.nome, e.nota, m.quando)).texto;
+    case 'renomear':
+      return c.renomear ? (await c.renomear(e.de, e.para, false, m.quando)).texto : null;
     case 'lista':
       return respostaNaLista(e.acao, [e.nome], false, m, c);
     case 'por_na_lista':
@@ -1029,6 +1033,30 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
         return new TextoPronto(feito.texto, 'acao');
       },
     },
+    ...(c.renomear
+      ? [
+          {
+            nome: 'renomear_jogador',
+            descricao:
+              'Troca o nome de um jogador já cadastrado (a nota e o histórico continuam). Só no privado dos organizadores. Não muda nada: o robô mostra a troca e espera o "sim" do organizador. Use em vez de cadastrar um jogador novo com o nome certo.',
+            parametros: comTextos({ de: 'O nome de agora, como está cadastrado.', para: 'O nome novo, como o organizador escreveu.' }),
+            altera: true,
+            async executar(args: unknown) {
+              const lido = (k: string) => String((args as Record<string, unknown> | null)?.[k] ?? '').trim();
+              const de = lido('de');
+              const para = lido('para');
+              if (de.length > TAM_MAX_NOME_PEDIDO || para.length > TAM_MAX_NOME_PEDIDO) throw new ErroDeFerramenta(TEXTO_NOME_COMPRIDO);
+              const r = await c.renomear!(de, para, true, m.quando);
+              if (r.nome) {
+                esperarDe(m, c, { tipo: 'renomear', de: r.nome, para });
+                return new TextoPronto(r.texto, 'acao');
+              }
+              if (nomeSugerido(r.texto)) return new TextoPronto(r.texto, 'acao');
+              throw new ErroDeFerramenta(r.texto);
+            },
+          } satisfies Ferramenta,
+        ]
+      : []),
     {
       nome: 'link_do_site',
       descricao: 'O endereço do site da pelada e da área dos organizadores. O robô manda o texto sozinho.',

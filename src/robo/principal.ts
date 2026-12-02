@@ -20,7 +20,7 @@ import { aposEnvio, gravarEstado, lerEstado, nomeDoGrupo, pastaDoRobo } from './
 import { criarLinkAnotador } from '@/server/anotador';
 import { cadastrarJogadores, listarJogadores } from '@/server/jogadores';
 import { respostaCadastro } from './cadastro-zap';
-import { mudarNota, textoDasNotas, urlDoSite } from './organizador-zap';
+import { mudarNota, renomearJogador, textoDasNotas, urlDoSite } from './organizador-zap';
 import { consultar } from './consultas';
 import { ferramentasDeLeitura } from './ferramentas';
 import { fotografar, juntarNomes } from './foto';
@@ -888,6 +888,7 @@ async function laco(): Promise<void> {
           return r.ok ? { url: `${urlSite}/anotar/${r.chave}`, data: r.data } : { erro: 'A lista só abre segunda, aí sai o link de anotar' };
         },
         mudarNota: (nome, nota) => mudarNota(db, nome, nota),
+        renomear: (de, para, conferir) => renomearJogador(db, de, para, conferir),
         urlSite,
         // Leitura primeiro, ações depois: a ordem das ferramentas é fixa (prefixo do cache).
         perguntar: (texto, { agora, acoes, quem, ehJonas, jogador, privado, historico, contexto, citou, org: naOrg }) =>
