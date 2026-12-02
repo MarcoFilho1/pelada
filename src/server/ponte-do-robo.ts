@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, lt } from 'drizzle-orm';
+import { and, asc, eq, gte, like, lt } from 'drizzle-orm';
 import type { DB } from '@/db/client';
 import { roboDiario, roboRecados } from '@/db/schema';
 
@@ -48,3 +48,9 @@ export async function tirarRecado(db: DB, nome: string): Promise<string | null> 
   const [r] = await db.delete(roboRecados).where(eq(roboRecados.nome, nome)).returning({ dados: roboRecados.dados });
   return r?.dados ?? null;
 }
+
+/** Os recados cujo nome começa com `prefixo` (ex.: o histórico das diárias, um por pelada). */
+export async function recadosComPrefixo(db: DB, prefixo: string): Promise<{ nome: string; dados: string; quando: Date }[]> {
+  return db.select({ nome: roboRecados.nome, dados: roboRecados.dados, quando: roboRecados.quando }).from(roboRecados).where(like(roboRecados.nome, `${prefixo.replace(/[%_\\]/g, '\\$&')}%`));
+}
+

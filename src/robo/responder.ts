@@ -3,7 +3,7 @@
 import { normalizarNome } from '@/domain/nome';
 import { qtdDeTimes, type QtdDeTimes } from '@/domain/sorteio';
 import { textoWhatsApp } from '@/domain/copiarLista';
-import { diaMes } from '@/domain/tempo';
+import { dataDe, diaMes } from '@/domain/tempo';
 import type { EstadoDaSemana } from '@/server/presencas';
 import { decidir, emSilencio, type Envio, type EstadoDoRobo, type TipoMensagem } from './agenda';
 import {
@@ -116,11 +116,20 @@ export type ContextoDaResposta = {
   /** O Pix dos diaristas (só com uma cobrança aberta): a situação e marcar um pagamento na mão. */
   pix?: {
     situacao: () => string | null;
-    marcar: (nome: string, now: Date) => string;
+    marcar: (nome: string, now: Date) => string | Promise<string>;
     /** Um organizador disse que todos pagaram: marca quem faltava. */
     todosPagaram?: (now: Date) => string;
     /** Um organizador mandou parar os lembretes diários a quem falta. */
     pararLembretes?: (now: Date) => string;
+  };
+  /** O histórico das diárias (uma pelada, quem deve, cobrar no grupo, perdoar, liberar). Ausente: sem banco. */
+  diarias?: {
+    /** `data` 'AAAA-MM-DD' ou `null` (a mais recente). `null`: sem registro dessa pelada. */
+    pelada: (data: string | null, now: Date) => Promise<string | null>;
+    dividas: (now: Date) => Promise<string>;
+    cobrancaNoGrupo: (data: string | null, now: Date) => Promise<{ data: string; partes: string[] | null } | null>;
+    perdoar: (nome: string, data: string | null, now: Date) => Promise<string>;
+    liberar: (nome: string, now: Date) => Promise<string>;
   };
   /** Mensalistas e mensalidade: quem cuida (pelo telefone) e a conversa. Ausente: desligado. */
   mensalistas?: {
@@ -138,7 +147,8 @@ export type ContextoDaResposta = {
     op: { agora: () => Date; acoes: Ferramenta[]; quem: string; ehJonas: boolean; jogador: string | null; privado: boolean; historico?: Fala[]; contexto?: string; citou?: string; org?: boolean },
   ) => Promise<string | string[]>;
   /** adicionar/confirmar/remover pelo nome, com as regras do jogador no site; `mudanca`: como desfazer. */
-  mexerNaLista: (acao: AcaoNaLista, nome: string, now: Date) => Promise<{ texto: string; mudou: boolean; mudanca?: Desfazer }>;
+  /** `pronto`: o texto vai como está (a cobrança de quem deve diária: a IA não reescreve o Pix). */
+  mexerNaLista: (acao: AcaoNaLista, nome: string, now: Date) => Promise<{ texto: string; mudou: boolean; mudanca?: Desfazer; pronto?: boolean }>;
   /** Memória curta do privado (falas e o que dá para desfazer); sem ela, cada mensagem vale sozinha. */
   memoria?: ConversasPrivadas;
   /** Troca no lugar a lista que está no grupo; `false`: não dá, mande uma nova. */
@@ -605,12 +615,12 @@ async function listaAtual(m: MensagemRecebida, c: ContextoDaResposta): Promise<s
 }
 
 /** adicionar/confirmar/remover: qualquer pessoa do grupo pode; a mudança na lista mostra quem pediu. */
-async function mudarNaLista(acao: AcaoNaLista, nome: string, m: MensagemRecebida, c: ContextoDaResposta): Promise<{ texto: string; mudou: boolean; nome?: string }> {
+async function mudarNaLista(acao: AcaoNaLista, nome: string, m: MensagemRecebida, c: ContextoDaResposta): Promise<{ texto: string; mudou: boolean; nome?: string; pronto?: boolean }> {
   const pedido = nomeDoPedido(nome, m, c);
   const feito = await c.mexerNaLista(acao, pedido, m.quando);
   const sugerido = feito.mudou ? null : nomeSugerido(feito.texto);
   if (sugerido) esperarDe(m, c, { tipo: 'lista', acao, nome: sugerido });
-  if (!feito.mudou) return { texto: feito.texto, mudou: false };
+  if (!feito.mudou) return { texto: feito.texto, mudou: false, ...(feito.pronto ? { pronto: true } : {}) };
   // No privado, a mudança fica guardada para o "desfazer" (todas as desta mensagem juntas).
   if (m.privado && feito.mudanca) mudancasDaMensagem.set(m, [...(mudancasDaMensagem.get(m) ?? []), feito.mudanca]);
   return { texto: `${feito.texto} (pedido por ${quemPediu(m)})`, mudou: true, nome: feito.mudanca?.nome ?? pedido };
@@ -687,6 +697,15 @@ async function responderEspera(e: Espera, m: MensagemRecebida, c: ContextoDaResp
       return respostaSortear(m, c, 4, e.incluirPendentes);
     case 'recado':
       return c.recadoAoOrganizador && m.remetenteTelefone ? mandarRecado(e, m, c) : null;
+    case 'cobrar_diarias':
+      try {
+        if (c.anunciarPartesNoGrupo) await c.anunciarPartesNoGrupo(e.partes);
+        else await c.anunciarNoGrupo(e.partes.join('\n\n'));
+        return 'Mandei no grupo';
+      } catch (err) {
+        c.log(`cobrança das diárias não saiu: ${(err as Error).message}`);
+        return 'Não consegui mandar no grupo agora, tenta daqui a pouco';
+      }
     case 'sugestao':
       if (!c.guardarSugestao) return null;
       try {
@@ -807,6 +826,8 @@ export function ferramentasDeAcao(m: MensagemRecebida, c: ContextoDaResposta, ma
         throw new ErroDeFerramenta('Nada foi mudado: a pessoa falou dos mensalistas, e esta ferramenta é a lista de presença. Se não ficou claro, pergunte qual das duas.');
       }
       const feito = await mudarNaLista(acao, pedido, m, c);
+      // A cobrança de quem deve diária sai como está: reescrita, a IA chegou a inventar a chave do Pix.
+      if (!feito.mudou && feito.pronto) return new TextoPronto(feito.texto, 'acao', undefined, [], true);
       // Não mudou (não achou, já estava, recusa do site): o modelo recebe o texto como erro e explica.
       if (!feito.mudou) throw new ErroDeFerramenta(feito.texto);
       if (MOSTRA_LISTA.includes(acao)) marca.entrouOuConfirmou = true;
@@ -1245,26 +1266,27 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
           } satisfies Ferramenta,
         ]
       : []),
+    ...(c.diarias ? ferramentasDasDiarias(m, c, c.diarias) : []),
     {
       nome: 'ver_pagamentos_do_pix',
       descricao: 'Quem dos diaristas da última pelada já pagou o Pix e quem falta. O robô manda o texto sozinho.',
       parametros: semParametros,
       async executar() {
-        const situacao = c.pix?.situacao();
-        return situacao ? new TextoPronto(situacao, 'lista') : 'Não tem cobrança de Pix aberta agora (ela abre depois da pelada, com o lembrete).';
+        const situacao = c.pix?.situacao() ?? (await c.diarias?.pelada(null, m.quando).catch(() => null));
+        return situacao ? new TextoPronto(situacao, 'lista') : 'Não tem cobrança de Pix aberta agora nem pelada guardada (ela abre depois da pelada, com o lembrete).';
       },
     },
     {
       nome: 'marcar_pagamento_do_pix',
       altera: true,
       descricao:
-        'Marca que um diarista pagou o Pix da última pelada (pagou em dinheiro, ou o comprovante não foi reconhecido). Só quando o organizador disser que a pessoa pagou. Devolve o texto para a conversa.',
+        'Marca que um diarista pagou o Pix da última pelada, ou uma diária antiga que ele devia (pagou em dinheiro, ou o comprovante não foi reconhecido). Só quando o organizador disser que a pessoa pagou. Devolve o texto para a conversa.',
       parametros: comNome,
       async executar(args) {
         const { nome } = args as { nome?: unknown };
         if (typeof nome !== 'string' || !nome.trim()) throw new ErroDeFerramenta('Faltou o nome de quem pagou.');
         if (!c.pix) return 'Não tem cobrança de Pix aberta agora.';
-        const texto = c.pix.marcar(nome.trim(), m.quando);
+        const texto = await c.pix.marcar(nome.trim(), m.quando);
         // Com o nome, a fala da IA que só repete o pagamento não sai junto com o texto pronto.
         return new TextoPronto(texto, 'acao', undefined, /^Marquei |já tava marcado/u.test(texto) ? [nome.trim()] : []);
       },
@@ -1289,6 +1311,81 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
       async executar() {
         if (!c.pix?.pararLembretes) return 'Não tem cobrança de Pix aberta agora.';
         return new TextoPronto(c.pix.pararLembretes(m.quando), 'acao');
+      },
+    },
+  ];
+}
+
+/** "25/11", "dia 25", "pelada de 25/11" → 'AAAA-MM-DD' (a mais recente que não está no futuro). Vazio: `null`. */
+export function dataDaPelada(texto: string, now: Date): string | null {
+  const m = /(\d{1,2})(?:\/(\d{1,2}))?/u.exec(texto);
+  if (!m) return null;
+  const hoje = dataDe(now);
+  const [ano, mesAtual] = hoje.split('-').map(Number);
+  const dia = String(Number(m[1])).padStart(2, '0');
+  const mes = m[2] ? Number(m[2]) : mesAtual;
+  const montar = (a: number, ms: number) => `${a}-${String(ms).padStart(2, '0')}-${dia}`;
+  let data = montar(ano, mes);
+  if (data > hoje) data = m[2] ? montar(ano - 1, mes) : mes === 1 ? montar(ano - 1, 12) : montar(ano, mes - 1);
+  return data;
+}
+
+/** O histórico das diárias, para os organizadores. */
+function ferramentasDasDiarias(m: MensagemRecebida, c: ContextoDaResposta, d: NonNullable<ContextoDaResposta['diarias']>): Ferramenta[] {
+  const dataPedida = (args: unknown): string | null => {
+    const v = (args as { data?: unknown } | null)?.data;
+    return typeof v === 'string' && v.trim() ? dataDaPelada(v, m.quando) : null;
+  };
+  const comData = comTextos({ data: 'A data da pelada como a pessoa disse ("25/11", "dia 25"), ou vazio para a última.' });
+  return [
+    {
+      nome: 'diaristas_de_uma_pelada',
+      descricao: 'Quem foi diarista numa pelada e quem pagou ou falta pagar a diária (Pix). Use para "quem pagou a pelada de 25/11?", inclusive de peladas passadas. O robô manda o texto sozinho.',
+      parametros: comData,
+      async executar(args) {
+        const t = await d.pelada(dataPedida(args), m.quando);
+        return t ? new TextoPronto(t, 'lista') : 'Não tenho essa pelada guardada (o histórico das diárias começou em 02/12).';
+      },
+    },
+    {
+      nome: 'quem_deve_diaria',
+      descricao: 'Todo mundo que está devendo diária, pelada por pelada (do histórico). O robô manda o texto sozinho.',
+      parametros: semParametros,
+      executar: async () => new TextoPronto(await d.dividas(m.quando), 'lista'),
+    },
+    {
+      nome: 'cobrar_diarias_no_grupo',
+      altera: true,
+      descricao: 'Manda no grupo da pelada quem ainda não pagou a diária de uma pelada (a última, se não disserem), com o Pix. Só quando um organizador pedir. O robô mostra o texto e espera o "certo": nunca diga que já mandou.',
+      parametros: comData,
+      async executar(args) {
+        const r = await d.cobrancaNoGrupo(dataPedida(args), m.quando);
+        if (!r) return 'Não tenho essa pelada guardada (o histórico das diárias começou em 02/12).';
+        if (!r.partes) return new TextoPronto(`Da pelada de ${diaMes(r.data)} todo mundo pagou`, 'acao');
+        esperarDe(m, c, { tipo: 'cobrar_diarias', partes: r.partes });
+        return new TextoPronto(`Mando isso no grupo: "${r.partes.join(' / ')}", certo?`, 'acao');
+      },
+    },
+    {
+      nome: 'perdoar_diaria',
+      altera: true,
+      descricao: 'Tira a dívida de diária de alguém (um organizador disse que ele não precisa pagar, "pode esquecer a diária do Fulano"). Não é para quem pagou: aí é marcar_pagamento_do_pix. Devolve o texto para a conversa.',
+      parametros: comTextos({ nome: 'O nome.', data: 'A data da pelada, ou vazio para todas que ele deve.' }),
+      async executar(args) {
+        const nome = (args as { nome?: unknown } | null)?.nome;
+        if (typeof nome !== 'string' || !nome.trim()) throw new ErroDeFerramenta('Faltou o nome.');
+        return new TextoPronto(await d.perdoar(nome.trim(), dataPedida(args), m.quando), 'acao');
+      },
+    },
+    {
+      nome: 'liberar_quem_deve_diaria',
+      altera: true,
+      descricao: 'Deixa uma pessoa que deve diária entrar na lista mesmo assim ("pode botar o Fulano mesmo assim"); a dívida continua. Depois disso, ponha a pessoa na lista. Devolve o texto para a conversa.',
+      parametros: comNome,
+      async executar(args) {
+        const nome = (args as { nome?: unknown } | null)?.nome;
+        if (typeof nome !== 'string' || !nome.trim()) throw new ErroDeFerramenta('Faltou o nome.');
+        return new TextoPronto(await d.liberar(nome.trim(), m.quando), 'acao');
       },
     },
   ];
@@ -1642,6 +1739,12 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
   const conversaDaqui = conversaDe(m)!;
   const falas = quemCuida ? (c.memoria?.historico(conversaDaqui, m.quando) ?? []) : [];
   const faltaPagar = quemCuida && /^(?:e )?quem falta$/u.test(normalizarNome(m.texto).replace(/[?.!\s]+$/u, '')) && falas.slice(-4).some((f) => /mensalidade|mensalista/iu.test(f.texto));
+  // "Quem tá devendo diária?": a lista do histórico, sem passar pela IA.
+  const pedidoNormal = normalizarNome(m.texto).replace(/[?.!]+/gu, ' ').trim();
+  if (c.diarias && /^(?:e )?quem (?:(?:ta|esta|tao|estao) devendo|deve|nao pagou)(?: (?:a|as))? diarias?(?: (?:ainda|ai))?$/u.test(pedidoNormal)) {
+    const texto = await c.diarias.dividas(m.quando).catch(() => null);
+    if (texto) return responderComando({ tipo: 'pronto', partes: [texto] }, m, c);
+  }
   // O que o robô tinha perguntado (nome, nota, cancelar…): a resposta curta segue dali.
   const esperado = c.memoria?.tirarEspera(conversaDaqui, m.quando) ?? null;
   const doFio = esperado && !simTimes ? await responderEspera(esperado, m, c) : null;
