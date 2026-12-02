@@ -60,6 +60,12 @@ describe('a mensagem é com o robô?', () => {
     expect(ver(msg('kkkk', { respondeAoRobo: true, citou: 'Falta Caio' }))).toBeNull();
     expect(ver(msg('sim', { respondeAoRobo: true, citou: 'Posso abrir?' }))).toBe('sim');
   });
+  it('"pode mergear" e "decisão: …" são com ele, mesmo sem marcar (02/12)', () => {
+    expect(ver(msg('Pode mergear'))).toBe('Pode mergear');
+    expect(ver(msg('pode mergear.'))).toBe('pode mergear.');
+    expect(ver(msg('decisão: pode sim'))).toBe('decisão: pode sim');
+    expect(ver(msg('pode mergear o do Caio amanhã'))).toBeNull();
+  });
   it('conversa entre as pessoas não é com ele', () => {
     for (const t of ['e aí, vamos jogar cedo?', 'acho que 44 tá bom', 'o Caio disse que paga sexta', 'kkkk', 'fala com ele', 'manda a lista pra mim']) expect([t, ver(msg(t), 'Posso abrir a cobrança?')]).toEqual([t, null]);
     expect(ver(msg('sim', { citaOutro: true }), 'Posso abrir?')).toBeNull();

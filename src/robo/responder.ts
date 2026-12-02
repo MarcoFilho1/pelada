@@ -1014,14 +1014,22 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
             nome: 'anotar_sugestao',
             altera: true,
             descricao:
-              'Um organizador deu uma ideia, um "feedback" ou pediu uma coisa nova que o robô ainda não faz ("dá pra fazer...", "feedback: ...", "seria bom se..."). Escreva, como você entendeu, o que vai mudar no seu jeito de agir, em 1 ou 2 frases na primeira pessoa ("Entendi que pra cobrar os diaristas eu devo guardar quem jogou e quem pagou, e quem não pagou não entra na próxima lista até pagar"). O robô mostra e espera o "pode"; só depois vai para a próxima revisão. Use também quando reclamarem de um jeito seu de agir que deve mudar. Nunca diga que já fez.',
+              'Um organizador deu uma ideia, um "feedback" ou pediu uma coisa nova que o robô ainda não faz ("dá pra fazer...", "feedback: ...", "seria bom se..."). Escreva, como você entendeu, o que vai mudar no seu jeito de agir, em 1 ou 2 frases na primeira pessoa ("Entendi que pra cobrar os diaristas eu devo guardar quem jogou e quem pagou, e quem não pagou não entra na próxima lista até pagar"). O robô guarda na hora, junto com as palavras de quem pediu, e mostra o que entendeu. Se a pessoa corrigir ("errado, é..."), use de novo com o entendimento novo: as duas vão para a revisão, e a última vale. Use também quando reclamarem de um jeito seu de agir que deve mudar. Nunca diga que já fez.',
             parametros: comTextos({ entendi: 'O que você vai passar a fazer, como entendeu.' }),
             async executar(args) {
               const t = (args as { entendi?: unknown }).entendi;
               if (typeof t !== 'string' || t.trim().length < 15) throw new ErroDeFerramenta('Escreva o que você entendeu, em 1 ou 2 frases.');
               const texto = t.trim().slice(0, 600);
-              esperarDe(m, c, { tipo: 'sugestao', texto });
-              return prontoEmPartes([texto.replace(/[.!]+$/u, ''), 'Anoto pra próxima revisão, pode ser?'], 'acao');
+              // Guarda na hora (02/12: com o "pode ser?", a correção virava outra pergunta e nada era guardado).
+              // As palavras de quem pediu vão junto: a revisão não depende só do que a IA entendeu.
+              const palavras = m.texto.trim().slice(0, 1000);
+              try {
+                await c.guardarSugestao!(`${texto}\n(palavras de quem pediu: "${palavras}")`, jogadorDoRemetente(m, c) ?? quemPediu(m), m.quando);
+              } catch (err) {
+                c.log(`sugestão não foi guardada: ${(err as Error).message}`);
+                throw new ErroDeFerramenta('Não consegui anotar agora; diga que é para tentar de novo daqui a pouco.');
+              }
+              return prontoEmPartes([texto.replace(/[.!]+$/u, ''), 'Anotei pra próxima revisão. Se não for isso, me corrige que eu anoto de novo'], 'acao');
             },
           } satisfies Ferramenta,
         ]
@@ -1665,7 +1673,7 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
   return [
     ferramenta('mensalistas_ver', 'Mostra os mensalistas do mês: situacao (quem pagou e quem falta), total (quanto entrou), fila (quem quer ser mensalista) ou preco_para_entrar (quanto paga e quando começa quem entra agora). Use também para saber se uma pessoa pagou a mensalidade.', comEnum('o_que', ['situacao', 'total', 'fila', 'preco_para_entrar'], 'O que mostrar.'), (a) => escolha(a, 'o_que', { situacao: { tipo: 'mensalistas' }, total: { tipo: 'total' }, fila: { tipo: 'interessados' }, preco_para_entrar: { tipo: 'quanto' } }), false),
     ferramenta('mensalistas_organizar', 'Começa a acertar os mensalistas do mês com quem pediu para organizar, montar, fechar ou começar os mensalistas ou a mensalidade: mostra quem são e pergunta se pode abrir. Se a pessoa já disse o valor ou até quando pagar, passe também.', comTextos({ valor: 'O valor em reais, só o número, ou vazio se não disse.', ate: 'Até quando pagar, como a pessoa disse ("quarta", "dia 10", "sem data"), ou vazio.' }), (a) => ({ tipo: 'organizar', ...(campo(a, 'valor') ? { valor: campo(a, 'valor') } : {}), ...(campo(a, 'ate') ? { ate: campo(a, 'ate') } : {}) }), false),
-    ferramenta('mensalistas_divulgar', 'Manda no grupo os MENSALISTAS do mês com o valor, o prazo e o Pix, pedindo para pagarem. Use quando pedirem para mandar no grupo a lista de mensalistas ou para o pessoal pagar a mensalidade (inclusive "manda a lista atual no grupo e pede pra irem pagando" numa conversa sobre mensalidade). Nunca use mandar_lista_no_grupo nem mandar_aviso_no_grupo para isso.', semParametros, () => ({ tipo: 'divulgar' })),
+    ferramenta('mensalistas_divulgar', 'Manda no grupo a lista atual dos MENSALISTAS do mês (quem pagou com ✅, quem falta com ⏳) com o valor, o prazo, o Pix, o pedido do comprovante e a chamada "Galera, vamos garantir o horário da nossa pelada nesse mês": tudo isso já vai junto, não mande aviso separado com essas frases. Use quando pedirem para mandar no grupo a lista de mensalistas ou para o pessoal pagar a mensalidade (inclusive "manda a lista atual no grupo e pede pra irem pagando" numa conversa sobre mensalidade). Nunca use mandar_lista_no_grupo nem mandar_aviso_no_grupo para isso.', semParametros, () => ({ tipo: 'divulgar' })),
     ferramenta('agendar_no_grupo', 'Marca para depois ("lembra o pessoal amanhã", "sexta de tarde manda os mensalistas", "amanhã às 10 avisa que..."). oque: lembrar (quem falta pagar a mensalidade), divulgar (os mensalistas) ou aviso (um texto). Use sempre que falarem de um momento futuro para mandar algo no grupo.', comTextos({ oque: '"lembrar", "divulgar" ou "aviso".', quando: 'Como a pessoa disse: "amanhã", "sexta às 18h", "daqui a 2 horas".', texto: 'Só no aviso: o texto, no jeito do grupo, só com o que a pessoa disse; senão, vazio.' }), (a) => {
       const oque = campo(a, 'oque');
       return oque === 'lembrar' || oque === 'divulgar' || oque === 'aviso' ? { tipo: 'agendar', oque, quando: campo(a, 'quando'), ...(campo(a, 'texto') ? { texto: campo(a, 'texto') } : {}) } : null;

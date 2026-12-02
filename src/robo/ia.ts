@@ -163,7 +163,7 @@ export function paraTools(fs: Ferramenta[]): Anthropic.Tool[] {
 const cortar = (t: string) => (t.length > MAX_RESPOSTA ? `${t.slice(0, MAX_RESPOSTA - 1).trimEnd()}…` : t);
 
 /** O que a conversa já produziu e precisa chegar ao grupo palavra por palavra. */
-type Anuncios = { acoes: string[]; listas: string[]; proposta: string | null; nomes?: string[]; semFala?: string[]; partes?: Map<string, string[]> };
+type Anuncios = { acoes: string[]; listas: string[]; proposta: string | null; nomes?: string[]; nomesDe?: Map<string, string[]>; semFala?: string[]; partes?: Map<string, string[]> };
 
 const unicos = (ts: string[]) => [...new Set(ts)];
 const juntar = (partes: (string | null | undefined)[]) => partes.filter((p): p is string => !!p?.trim());
@@ -196,24 +196,35 @@ function emMensagensComProntos(prosa: string, prontos: string[], filtro: (ps: st
   }
   return [...saida, ...filtro(emMensagens(resto))];
 }
-/** Frase da fala que só repete a mudança na lista. Mais comprida que isso já traz outra coisa. */
+/** Frase da fala que só comenta a mudança na lista. Mais comprida que isso já traz outra coisa. */
 const MAX_FALA_REPETIDA = 80;
 const SEM_ACENTO = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-const VERBO_DA_LISTA = /\b(entrou|saiu|tirei|coloquei|botei|adicionei|confirmad[oa]s?|confirmei|garantid[oa]|ta dentro|ta na lista)\b/u;
-const RESSALVA = /\?|\b(nao|mas|porem|falta|ainda|so que)\b/u;
+/** Ressalva muda o que a pessoa sabe ("não", "mas", "falta"); "ainda bem" é só comentário. */
+const RESSALVA = /\b(nao|mas|porem|falta|so que)\b|\bainda\b(?! bem)/u;
 /**
- * O parágrafo da fala que só repete a mudança na lista ("David entrou na lista, bora"): o texto
- * pronto ("Botei David na lista (pedido por David)") já diz isso e sai logo depois. Fica o que
- * traz outra coisa: pergunta, ressalva ("não", "mas", "falta"), frase longa ou sem o nome e sem o verbo.
+ * O parágrafo da fala que só comenta a mudança na lista ("Agora é só aparecer na quarta kkkk",
+ * "David entrou, bora"): o texto pronto ("Botei David na lista (pedido por David)") sai logo depois e,
+ * com os dois, o grupo recebia duas mensagens quase iguais (02/12). Fica o que traz outra coisa:
+ * pergunta no fim, ressalva ou frase longa.
  */
-function repeteAMudanca(paragrafo: string, nomes: string[]): boolean {
-  const p = SEM_ACENTO(paragrafo);
-  if (p.length > MAX_FALA_REPETIDA || RESSALVA.test(p)) return false;
-  const temNome = nomes.some((n) => {
-    const primeiro = SEM_ACENTO(n).trim().split(/\s+/)[0];
-    return !!primeiro && new RegExp(`(^|[^\\p{L}])${primeiro.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\p{L}]|$)`, 'u').test(p);
+function soComentaAMudanca(paragrafo: string): boolean {
+  const p = SEM_ACENTO(paragrafo).trim();
+  return p.length <= MAX_FALA_REPETIDA && !p.endsWith('?') && !RESSALVA.test(p);
+}
+/**
+ * Duas mudanças da mesma pessoa no mesmo pedido ("bota e confirma o Jonas"): só a última vai, porque ela
+ * já diz o estado final (confirmado já está na lista). Com as duas, saíam duas frases quase iguais.
+ */
+function ultimaDeCadaPessoa(acoes: string[], nomesDe: Map<string, string[]> | undefined): string[] {
+  if (!nomesDe) return acoes;
+  const de = (t: string) => {
+    const ns = nomesDe.get(t) ?? [];
+    return ns.length === 1 ? SEM_ACENTO(ns[0]).trim() : null;
+  };
+  return acoes.filter((t, i) => {
+    const n = de(t);
+    return !n || !acoes.slice(i + 1).some((d) => de(d) === n);
   });
-  return temNome || VERBO_DA_LISTA.test(p);
 }
 const tirar = (texto: string, partes: string[]) => partes.reduce((t, p) => t.split(p).join(''), texto).trim();
 
@@ -223,7 +234,7 @@ const tirar = (texto: string, partes: string[]) => partes.reduce((t, p) => t.spl
  * exatamente como é, e do modelo fica só uma linha curta antes dela.
  */
 function montar(prosa: string, a: Anuncios): string[] {
-  const integrais = unicos([...a.acoes, ...a.listas]);
+  const integrais = unicos([...ultimaDeCadaPessoa(a.acoes, a.nomesDe), ...a.listas]);
   if (!a.proposta && integrais.length && integrais.every((t) => a.semFala?.includes(t))) return integrais.flatMap((t) => a.partes?.get(t) ?? t.split(/\n\s*\n/));
   if (a.proposta) {
     const linha = tirar(prosa, [...integrais, a.proposta])
@@ -238,7 +249,7 @@ function montar(prosa: string, a: Anuncios): string[] {
   const links = new Set(faltam.flatMap((t) => t.match(/https?:\/\/\S+/g) ?? []));
   const nomes = a.nomes ?? [];
   const semRepetir = (ps: string[]) =>
-    ps.filter((p) => !(links.size && [...links].some((l) => p.includes(l))) && !(nomes.length && repeteAMudanca(p, nomes)));
+    ps.filter((p) => !(links.size && [...links].some((l) => p.includes(l))) && !(nomes.length && soComentaAMudanca(p)));
   // Só os de mais de um parágrafo (lista, ranking) seriam picotados; uma linha no meio da frase fica onde está.
   const grandes = integrais.filter((t) => /\n\s*\n/.test(t));
   if (prosa.length <= MAX_RESPOSTA) return juntar([...emMensagensComProntos(prosa, grandes, semRepetir), ...faltam]);
@@ -337,6 +348,7 @@ async function conversar(pergunta: string, op: OpcoesIA, cliente: ClienteIA, sin
         if (resultado.como === 'acao') {
           anuncios.acoes.push(resultado.texto);
           anuncios.nomes = [...(anuncios.nomes ?? []), ...resultado.nomes];
+          anuncios.nomesDe = new Map([...(anuncios.nomesDe ?? []), [resultado.texto, resultado.nomes]]);
         }
         else if (resultado.como === 'lista') anuncios.listas.push(resultado.texto);
         else anuncios.proposta = resultado.texto;

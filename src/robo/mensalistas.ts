@@ -93,10 +93,13 @@ export function partesDaSituacao(m: M.MesAberto): string[] {
   return partes;
 }
 
-/** Os mensalistas do mês no grupo: a lista (quem pagou, o valor e o prazo) e o Pix. */
+/** A chamada que fecha a cobrança dos mensalistas no grupo (pedido dos organizadores). */
+export const chamadaDoMes = (mes: string) => `Galera, vamos garantir o horário da nossa pelada nesse mês de ${mesCurto(mes)}`;
+
+/** Os mensalistas do mês no grupo: a lista (quem pagou ✅, quem falta ⏳, o valor e o prazo), o Pix, o comprovante e a chamada. */
 export function partesDaDivulgacao(m: M.MesAberto, chave: string | null, now: Date, interessados: string[] = []): string[] {
   const lista = listaDoMesAberto(m, interessados, now);
-  return devedores(m).length ? [lista, ...(chave ? [`${reais(m.valorCentavos)} no Pix ${chave}`] : []), 'Quando pagar, manda o comprovante aqui'] : [lista];
+  return devedores(m).length ? [lista, ...(chave ? [`${reais(m.valorCentavos)} no Pix ${chave}`] : []), 'Quando pagar, manda o comprovante aqui', chamadaDoMes(m.mes)] : [lista];
 }
 
 export function partesDaAbertura(m: M.MesAberto, chave: string | null, now: Date, interessados: string[] = []): string[] {
@@ -150,6 +153,44 @@ const ENTRE_OFERTAS_MS = 2 * 3_600_000;
 
 /** O que vai ao grupo e passa antes por quem manda na pelada. */
 const VAO_AO_GRUPO = new Set<Acao['acao']>(['abrir', 'lembrar', 'divulgar', 'aviso', 'agendar']);
+type Envio = Extract<Acao, { acao: 'lembrar' | 'divulgar' | 'aviso' }>;
+const ehEnvio = (a: Acao): a is Envio => a.acao === 'lembrar' || a.acao === 'divulgar' || a.acao === 'aviso';
+/** O texto livre de um envio: as partes do aviso, ou o "e falando…" da lista e do lembrete. */
+const textoLivre = (a: Envio): string[] => [...(a.acao === 'aviso' ? a.partes : []), ...(a.extra ? a.extra.split('\n') : [])].filter((x) => x.trim());
+/**
+ * Dois envios ao grupo pedidos na mesma mensagem viram um só (02/12: cada prévia apagava a anterior).
+ * A lista dos mensalistas engole o resto (ela já diz quem falta, então o lembrete sai); o lembrete engole
+ * o aviso; dois avisos se somam. O texto livre vira o "e falando…" de quem ficou.
+ */
+export function juntarEnvios(a: Envio, b: Envio): Envio {
+  const visto = b.visto ?? a.visto;
+  const extra = (base: Envio, outro: Envio) => {
+    const linhas = [...(base.extra ? base.extra.split('\n') : []), ...textoLivre(outro)];
+    return linhas.length ? { extra: [...new Set(linhas)].join('\n') } : {};
+  };
+  const com = (x: Envio) => ({ ...x, ...(visto ? { visto } : {}) });
+  if (a.acao === 'aviso' && b.acao === 'aviso') return com({ acao: 'aviso', partes: [...new Set([...a.partes, ...b.partes])], ...(a.extra || b.extra ? { extra: [a.extra, b.extra].filter(Boolean).join('\n') } : {}) });
+  for (const tipo of ['divulgar', 'lembrar'] as const) {
+    const base = b.acao === tipo ? b : a.acao === tipo ? a : null;
+    if (base) {
+      const outro = base === b ? a : b;
+      // Lista e lembrete do mesmo tipo: fica o último, com o texto livre dos dois.
+      return com({ ...base, ...extra(base, outro) } as Envio);
+    }
+  }
+  return com(b);
+}
+/** Sem acento, caixa e pontuação: para não mandar duas vezes a mesma frase na mesma mensagem. */
+const chaveDaFrase = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const semRepetir = (partes: string[], extra: string[]) => {
+  const ja = new Set(partes.map(chaveDaFrase));
+  return extra.filter((x) => {
+    const k = chaveDaFrase(x);
+    if (!k || ja.has(k)) return false;
+    ja.add(k);
+    return true;
+  });
+};
 /** Depois de tantos "certo" seguidos do mesmo tipo, o robô não pergunta mais. */
 export const APRENDE_COM = 3;
 type Previas = Record<string, { seguidas: number; direto?: boolean }>;
@@ -165,6 +206,8 @@ export type Novidades = { dia: string; linhas: string[] };
 export class Mensalistas {
   /** Quem fez a última mudança por aqui (o "desfaz" sozinho vale para ela até mexerem na lista da semana). */
   private desfazDe = new Set<number>();
+  /** Por que a última mensagem ao grupo não saiu. */
+  private ultimaFalhaNoGrupo = '';
 
   /** Quantas perguntas já fiz a cada um, e a quem a última coisa que eu disse foi uma pergunta minha. */
   private perguntas = new Map<number, number>();
@@ -830,6 +873,11 @@ export class Mensalistas {
       if (await this.vaiDireto(this.tipoDaPrevia(acao))) return this.aplicar({ ...acao, visto: true } as Acao, g, now);
       if (g.indice === dono) acao = { ...acao, visto: true } as Acao;
     }
+    // Outro envio ao grupo na mesma mensagem: uma prévia só, para o "certo" mandar tudo numa vez.
+    if (ehEnvio(acao) && !frase && !oferta && !grupo && this.perguntouAgora(g.indice, now)) {
+      const outra = await this.perguntaAberta(g.indice, now);
+      if (outra && !outra.oferta && !outra.grupo && ehEnvio(outra.acao)) acao = juntarEnvios(outra.acao, acao);
+    }
     let texto = frase ?? (await this.frase(acao, now));
     // Outro pedido na mesma mensagem: junta, para o primeiro não se perder. Abrir vai sempre por último, já com as mudanças.
     if ((JUNTAVEIS.has(acao.acao) || acao.acao === 'abrir') && !oferta && !grupo && this.perguntouAgora(g.indice, now)) {
@@ -875,7 +923,8 @@ export class Mensalistas {
       case 'divulgar': {
         const m = await M.lerMes(db, a.mes);
         const pg = m ? pagos(m) : [];
-        return `Envio no grupo avisando quem são os mensalistas de ${mesCurto(a.mes)}${pg.length ? `, quem já pagou (${nomes(pg)})` : ''}, ${this.resumoDoPrazo(m)} e pedindo o comprovante${a.extra ? `, e falando "${a.extra}"` : ''}, certo?`;
+        const dv = m ? devedores(m) : [];
+        return `Envio no grupo a lista dos mensalistas de ${mesCurto(a.mes)}${pg.length ? `, com quem já pagou (${nomes(pg)})` : ''}${dv.length ? ` e quem falta (${nomes(dv)}) com ⏳` : ''}, ${this.resumoDoPrazo(m)}${dv.length ? ', pedindo o comprovante e chamando a galera pra garantir o horário' : ''}${a.extra ? `, e falando "${a.extra}"` : ''}, certo?`;
       }
       case 'lembrar': {
         const m = await M.lerMes(db, a.mes);
@@ -1033,14 +1082,15 @@ export class Mensalistas {
       case 'divulgar': {
         const m = await M.lerMes(db, a.mes);
         if (!m) return [`A mensalidade de ${mesCurto(a.mes)} ainda não foi aberta`];
-        return (await this.tentarGrupo([...partesDaDivulgacao(m, this.d.pixChave, now, await this.querem(m)), ...(a.extra ? a.extra.split('\n') : [])])) ? feito('Mandei lá no grupo', [], 'mandou os mensalistas no grupo') : ['Não consegui mandar no grupo agora. Entre 22h e 8h eu não começo conversa'];
+        const partes = partesDaDivulgacao(m, this.d.pixChave, now, await this.querem(m));
+        return (await this.tentarGrupo([...partes, ...semRepetir(partes, a.extra ? a.extra.split('\n') : [])])) ? feito('Mandei lá no grupo', [], 'mandou os mensalistas no grupo') : this.naoSaiuNoGrupo();
       }
       case 'lembrar': {
         const ok = await this.lembrarNoGrupo(a.mes, now, a.extra);
-        return ok === 'ninguem' ? ['Não tem ninguém pra lembrar'] : ok ? feito('Lembrei no grupo', [], 'lembrei no grupo quem falta pagar') : ['Não consegui mandar agora, entre 22h e 8h eu não começo conversa'];
+        return ok === 'ninguem' ? ['Não tem ninguém pra lembrar'] : ok ? feito('Lembrei no grupo', [], 'lembrei no grupo quem falta pagar') : this.naoSaiuNoGrupo();
       }
       case 'aviso':
-        return (await this.tentarGrupo([...a.partes, ...(a.extra ? a.extra.split('\n') : [])])) ? feito('Mandei lá no grupo', [], 'mandou um aviso no grupo') : ['Não consegui mandar no grupo agora. Entre 22h e 8h eu não começo conversa'];
+        return (await this.tentarGrupo([...a.partes, ...(a.extra ? a.extra.split('\n') : [])])) ? feito('Mandei lá no grupo', [], 'mandou um aviso no grupo') : this.naoSaiuNoGrupo();
       case 'agendar': {
         const partes = [...(a.partes ?? []), ...(a.extra ? a.extra.split('\n') : [])];
         await agendar(db, { em: a.em, oque: a.oque, quem: g.indice, ...(partes.length ? { partes } : {}) }, now);
@@ -1234,9 +1284,18 @@ export class Mensalistas {
       await this.d.enviarGrupo(partes);
       return true;
     } catch (e) {
+      this.ultimaFalhaNoGrupo = (e as Error).message;
       this.d.log(`mensalistas: mensagem no grupo não saiu: ${(e as Error).message}`);
       return false;
     }
+  }
+
+  /** O porquê de verdade quando o grupo não recebeu (não culpa o horário de silêncio por tudo). */
+  private naoSaiuNoGrupo(): string[] {
+    const e = this.ultimaFalhaNoGrupo;
+    if (/duplicate_content/.test(e)) return ['Não saiu: essa mesma mensagem acabou de ir pro grupo, e o WhatsApp não deixa repetir igualzinho'];
+    if (/silêncio|silencio|quiet_hours|23:00/.test(e)) return ['Não consegui mandar no grupo agora. Entre 22h e 8h eu não começo conversa'];
+    return ['Não consegui mandar no grupo agora, o WhatsApp não deixou. Tenta de novo daqui a pouco'];
   }
 
   /** O aviso de abertura no grupo (uma vez por mês). */
