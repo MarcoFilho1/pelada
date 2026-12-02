@@ -64,7 +64,7 @@ import { textoWhatsApp } from '@/domain/copiarLista';
 import { citacaoPedeResposta } from './citacao';
 import { MIN_FALAS, RECADO_DO_CADERNO, apagarDia, aplicarPendente, aposLer, comSemente, diasParaLer, gravarCaderno, lerCaderno, lerComandoDoCaderno, lerFalas, lerODia, linhasDoCaderno, obedecer, ouvir, partesDoAnuncio } from './caderno';
 import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, CaixaNoBanco, diaDaRevisao, ehPodeMergear, lerDecisao } from './revisao';
-import { anotarNoDiario, limparDiarioDoBanco, tirarRecado } from '@/server/ponte-do-robo';
+import { anotarNoDiario, limparDiarioDoBanco, tirarRecado, gravarRecado } from '@/server/ponte-do-robo';
 import type { WhatsApp } from './whatsapp';
 
 // O Node tenta IPv6 e IPv4 do banco com só 250 ms cada; na internet lenta de casa as duas estouravam
@@ -905,6 +905,7 @@ async function laco(): Promise<void> {
         editarLista: (lista) => listasVivas.trocar(grupoId, lista, new Date()),
         recadoAoOrganizador,
         ficouSem: (motivo) => void (semResposta = motivo),
+        guardarSugestao: async (texto, quem, n) => gravarRecado(db, `sugestao:${n.getTime()}`, JSON.stringify({ quando: n.toISOString(), quem, texto }), n),
         grupoRecente,
         desfazer: async (mudancas, n) => {
           for (const x of mudancas) await restaurarPresenca(db, x.peladaId, x.jogadorId, x.antes, n);

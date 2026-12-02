@@ -16,6 +16,8 @@ export type Espera =
   | { tipo: 'sortear'; incluirPendentes: boolean }
   | { tipo: 'recado'; para: string; partes: string[] }
   | { tipo: 'cobrar_diarias'; partes: string[] }
+  /** Uma ideia nova para a próxima revisão, como o robô entendeu. */
+  | { tipo: 'sugestao'; texto: string }
   | { tipo: 'importar' };
 
 export const VALIDADE_DO_FIO_MS = 15 * 60_000;
