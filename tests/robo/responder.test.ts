@@ -27,7 +27,7 @@ import { GrupoRecente } from '@/robo/grupo-recente';
 import { ConversasPrivadas } from '@/robo/conversa-privada';
 import { ErroDeFerramenta, TextoPronto } from '@/robo/ferramentas';
 import { INSTRUCOES_VOTO, montarProposta, TEXTO_SO_ADMIN, type AnuncioPendente, type Proposta, type TimesPropostos } from '@/robo/sorteio-zap';
-import { TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO } from '@/robo/cadastro-zap';
+import { TEXTO_COMO_CADASTRAR, TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO } from '@/robo/cadastro-zap';
 
 const t = (s: string) => new Date(`${s}-03:00`);
 const GRUPO = 'g@g.us';
@@ -2224,6 +2224,38 @@ describe('grupo da pelada: mensalistas e sigilo', () => {
 
 describe('grupo de organização no responder', () => {
   const naOrg = (texto: string, nome: string, tel = ADMIN) => msg(texto, { privado: true, org: true, mencionaORobo: false, remetenteTelefone: tel, remetenteNome: nome, grupoId: 'o@g.us' });
+  it('a IA perguntou "quer que eu faça assim?": o "sim" e o "cadastre" sem nome seguem com ela', async () => {
+    for (const resposta of ['Sim', 'Cadastre']) {
+      const memoria = new ConversasPrivadas();
+      memoria.registrar('organizacao', 'Ana: troca o nome do Zé por Zé Lima', 'Não consigo renomear\nPosso cadastrar um *Zé Lima* novo com a nota 3. Quer que eu faça assim?', msg('x').quando);
+      const perguntar = vi.fn(async () => 'Cadastrei Zé Lima com 3');
+      const r = await responder(naOrg(resposta, 'Ana'), ctx({ memoria, perguntar: perguntar as never }));
+      expect(perguntar).toHaveBeenCalled();
+      expect(r!.texto).not.toContain('Não tem nada esperando');
+      expect(r!.texto).not.toBe(TEXTO_COMO_CADASTRAR);
+    }
+  });
+  it('"troque o nome": a ferramenta mostra a troca sem mudar nada, e só o "sim" troca', async () => {
+    const memoria = new ConversasPrivadas();
+    const renomear = vi.fn(async (de: string, para: string, conferir: boolean) =>
+      conferir ? { texto: `Troco o nome de *Zé* pra *${para}*, certo?`, mudou: false, nome: 'Zé' } : { texto: `Pronto, ${de} agora é ${para}`, mudou: true });
+    const c = ctx({ memoria, renomear });
+    const m = naOrg('Troque o nome de Zé por Zé Lima', 'Ana');
+    const f = ferramentasDoOrganizador(m, c).find((x) => x.nome === 'renomear_jogador')!;
+    const pronto = (await f.executar({ de: 'Zé', para: 'Zé Lima' })) as TextoPronto;
+    expect(pronto.texto).toContain('certo?');
+    expect(renomear).toHaveBeenCalledWith('Zé', 'Zé Lima', true, m.quando);
+    expect(renomear).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), false, expect.anything());
+    const r = await responder(naOrg('sim', 'Ana'), c);
+    expect(renomear).toHaveBeenLastCalledWith('Zé', 'Zé Lima', false, expect.anything());
+    expect(r!.texto).toBe('Pronto, Zé agora é Zé Lima');
+  });
+  it('sem pergunta da IA no ar, o "sim" solto continua dizendo que não tem nada esperando', async () => {
+    const perguntar = vi.fn(async () => 'oi');
+    const r = await responder(naOrg('Sim', 'Ana'), ctx({ memoria: new ConversasPrivadas(), perguntar: perguntar as never }));
+    expect(perguntar).not.toHaveBeenCalled();
+    expect(r!.texto).toContain('Não tem nada esperando');
+  });
   it('o histórico é um só, com o nome de quem falou; o do privado é outro', async () => {
     const memoria = new ConversasPrivadas();
     const vistos: unknown[] = [];
