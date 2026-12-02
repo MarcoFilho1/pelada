@@ -2381,7 +2381,7 @@ describe('sugestão para a próxima revisão', () => {
     const f = ferramentasDoOrganizador(priv('Errado, voce deve mandar a lista mas sem mensagens duplicadas'), c).find((x) => x.nome === 'anotar_sugestao')!;
     await f.executar({ entendi: 'Entendi que ao confirmar eu mando a lista, sem repetir a confirmação.' });
     expect(guardarSugestao).toHaveBeenCalledTimes(1);
-    expect(guardarSugestao.mock.calls[0][0]).toContain('palavras de quem pediu: "Errado, voce deve mandar a lista');
+    expect((guardarSugestao.mock.calls[0] as unknown[])[0]).toContain('palavras de quem pediu: "Errado, voce deve mandar a lista');
   });
   it('texto curto demais não vai; banco fora avisa; sem revisão, não existe', async () => {
     const guardarSugestao = vi.fn(async () => undefined);
