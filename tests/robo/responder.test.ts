@@ -565,6 +565,14 @@ describe('times com proposta pendente (sem vazar)', () => {
     const f = ferramentasDeAcao(msg('x'), c).find((x) => x.nome === 'ver_times')!;
     expect(await f.executar({})).toEqual(new TextoPronto(TEXTO_TIMES_INDEFINIDOS, 'lista'));
   });
+
+  it('ver_times sem times salvos, para organizador: vai à IA como dado, não como texto pronto que repete a fala dela', async () => {
+    const c = ctx({ consultar: vi.fn(async () => 'Ainda não sorteamos os times') });
+    const m = msg('cadê os times?', { privado: true, grupoId: 'x@s.whatsapp.net', remetenteTelefone: OUTRO_ADMIN, mencionaORobo: false });
+    const r = await ferramentasDeAcao(m, c).find((x) => x.nome === 'ver_times')!.executar({});
+    expect(r).not.toBeInstanceOf(TextoPronto);
+    expect(r).toMatchObject({ times: null });
+  });
 });
 
 describe('configDasRespostas (.env)', () => {
