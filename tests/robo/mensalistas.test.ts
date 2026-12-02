@@ -640,7 +640,7 @@ describe('rotina do mês', () => {
     const n = grupo.length;
     const r1 = await pede(1);
     expect(r1).toHaveLength(1);
-    expect(r1![0]).toMatch(/^Envio no grupo avisando quem são os mensalistas[\s\S]*R\$ 44 até quarta, 02\/12, com a chave Pix e pedindo o comprovante, certo\?$/);
+    expect(r1![0]).toMatch(/^Envio no grupo a lista dos mensalistas de dezembro e quem falta \(Ana, Bia e Caio\) com ⏳, R\$ 44 até quarta, 02\/12, com a chave Pix, pedindo o comprovante e chamando a galera pra garantir o horário, certo\?$/);
     expect((await diz('mostra como vai ficar', PEPE, h(2)))!.join()).toMatch(/1\. Ana ⏳\n2\. Bia ⏳\n3\. Caio ⏳[\s\S]*chave@pix[\s\S]*Envio assim\?$/);
     expect((await diz('acrescenta que é pra mandar até meio dia', PEPE, h(3)))!.join()).toContain('meio dia');
     expect(grupo).toHaveLength(n);
@@ -713,6 +713,23 @@ describe('rotina do mês', () => {
     expect((await diz('manda os mensalistas no grupo', MARCO, em('2026-12-02T15:20:00')))!.join(' ')).not.toMatch(/22h/);
     grupoErro = null;
     expect((await diz('manda os mensalistas no grupo', MARCO, em('2026-12-02T15:30:00')))!.join(' ')).toMatch(/22h e 8h/);
+  });
+  it('mensalistas no grupo: a lista com ⏳, o Pix, o comprovante e a chamada pra garantir o horário', async () => {
+    await abrir();
+    await diz('Ana pagou');
+    grupo = [];
+    expect((await diz('manda os mensalistas no grupo'))![0]).toBe('Mandei lá no grupo');
+    const msg = grupo.at(-1)!.split(' | ');
+    expect(msg[0]).toMatch(/1\. Ana ✅\n2\. Bia ⏳\n3\. Caio ⏳/);
+    expect(msg.slice(1)).toEqual(['R$ 44 no Pix chave@pix', 'Quando pagar, manda o comprovante aqui', 'Galera, vamos garantir o horário da nossa pelada nesse mês de dezembro']);
+  });
+  it('a prévia da divulgação conta que vai a lista com quem falta e a chamada', async () => {
+    await abrir();
+    await diz('Ana pagou');
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    const r = (await diz('manda os mensalistas no grupo'))!.join(' ');
+    expect(r).toMatch(/quem falta \(Bia e Caio\)/);
+    expect(r).toMatch(/garantir o horário/);
   });
   it('a data limite se combina com o dono antes de abrir: data, sem data, e muda depois', async () => {
     await M.definirValor(db, 4400, SEG);

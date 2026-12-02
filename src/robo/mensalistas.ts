@@ -93,10 +93,13 @@ export function partesDaSituacao(m: M.MesAberto): string[] {
   return partes;
 }
 
-/** Os mensalistas do mês no grupo: a lista (quem pagou, o valor e o prazo) e o Pix. */
+/** A chamada que fecha a cobrança dos mensalistas no grupo (pedido dos organizadores). */
+export const chamadaDoMes = (mes: string) => `Galera, vamos garantir o horário da nossa pelada nesse mês de ${mesCurto(mes)}`;
+
+/** Os mensalistas do mês no grupo: a lista (quem pagou ✅, quem falta ⏳, o valor e o prazo), o Pix, o comprovante e a chamada. */
 export function partesDaDivulgacao(m: M.MesAberto, chave: string | null, now: Date, interessados: string[] = []): string[] {
   const lista = listaDoMesAberto(m, interessados, now);
-  return devedores(m).length ? [lista, ...(chave ? [`${reais(m.valorCentavos)} no Pix ${chave}`] : []), 'Quando pagar, manda o comprovante aqui'] : [lista];
+  return devedores(m).length ? [lista, ...(chave ? [`${reais(m.valorCentavos)} no Pix ${chave}`] : []), 'Quando pagar, manda o comprovante aqui', chamadaDoMes(m.mes)] : [lista];
 }
 
 export function partesDaAbertura(m: M.MesAberto, chave: string | null, now: Date, interessados: string[] = []): string[] {
@@ -877,7 +880,8 @@ export class Mensalistas {
       case 'divulgar': {
         const m = await M.lerMes(db, a.mes);
         const pg = m ? pagos(m) : [];
-        return `Envio no grupo avisando quem são os mensalistas de ${mesCurto(a.mes)}${pg.length ? `, quem já pagou (${nomes(pg)})` : ''}, ${this.resumoDoPrazo(m)} e pedindo o comprovante${a.extra ? `, e falando "${a.extra}"` : ''}, certo?`;
+        const dv = m ? devedores(m) : [];
+        return `Envio no grupo a lista dos mensalistas de ${mesCurto(a.mes)}${pg.length ? `, com quem já pagou (${nomes(pg)})` : ''}${dv.length ? ` e quem falta (${nomes(dv)}) com ⏳` : ''}, ${this.resumoDoPrazo(m)}${dv.length ? ', pedindo o comprovante e chamando a galera pra garantir o horário' : ''}${a.extra ? `, e falando "${a.extra}"` : ''}, certo?`;
       }
       case 'lembrar': {
         const m = await M.lerMes(db, a.mes);
