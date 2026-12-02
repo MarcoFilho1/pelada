@@ -23,7 +23,7 @@ import {
 } from './comandos';
 import { citacaoPedeResposta, respondeSeVai } from './citacao';
 import { lerAcaoNaPelada, lerNotasQueFaltavam, nomeSugerido, type AcaoNaPelada, type Espera } from './fio';
-import { lerCadastro, MAX_CADASTROS_POR_MENSAGEM, pedirNotas, TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO, type PessoaPedida } from './cadastro-zap';
+import { lerCadastro, MAX_CADASTROS_POR_MENSAGEM, pedirNotas, TEXTO_COMO_CADASTRAR, TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO, type PessoaPedida } from './cadastro-zap';
 import { textoDoSite } from './organizador-zap';
 import type { ConversasPrivadas, Desfazer, Fala } from './conversa-privada';
 import { ORG } from './organizacao';
@@ -1553,6 +1553,21 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
   ];
 }
 
+/** Até quando a pergunta livre da IA ("quer que eu cadastre?") ainda espera o "sim". */
+const VALIDADE_PERGUNTA_DA_IA_MS = 10 * 60_000;
+
+/**
+ * A IA acabou de perguntar algo ("Quer que eu faça assim?") sem guardar espera: o "sim" sem times no ar,
+ * ou o "cadastre" sem nome, é a resposta a ela, e segue com a IA (que vê a conversa), não com o comando.
+ */
+function respondeAPerguntaDaIA(cmd: Comando, m: MensagemRecebida, c: ContextoDaResposta): boolean {
+  const curto = (cmd.tipo === 'sim' && !c.proposta.atual) || (cmd.tipo === 'recusa' && cmd.texto === TEXTO_COMO_CADASTRAR);
+  const quem = conversaDe(m);
+  if (!curto || !c.ia || !quem) return false;
+  const ultima = c.memoria?.historico(quem, m.quando, VALIDADE_PERGUNTA_DA_IA_MS).at(-1);
+  return ultima?.papel === 'assistant' && /\?\s*$/u.test(ultima.texto);
+}
+
 async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): Promise<Resposta | null> {
   if (m.remetenteTelefone === null) return ignorada(m, c, 'privado sem telefone (LID)');
   if (!ehAdmin(m.remetenteTelefone, c.admins)) {
@@ -1586,6 +1601,7 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
       : await respostaDeMensalista(m, c);
   if (doOrganizador !== null) cmd = { tipo: 'pronto', partes: [doOrganizador] };
   else if (deMensalista) cmd = { tipo: 'pronto', partes: deMensalista };
+  else if (respondeAPerguntaDaIA(cmd, m, c)) cmd = { tipo: 'pergunta', texto: m.texto };
   const r = await responderComando(cmd, m, c);
   const mudancasNaLista = mudancasDaMensagem.get(m) ?? [];
   c.memoria?.guardarDesfazer(conversaDaqui, mudancasNaLista, m.quando);
