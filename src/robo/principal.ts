@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { getDb } from '@/db/client';
-import { dataDe, proximaQuarta } from '@/domain/tempo';
+import { dataDe, diaMes, proximaQuarta } from '@/domain/tempo';
 import { estadoDaPelada, estadoDaSemana, estadoDaSemanaSemCriar, restaurarPresenca } from '@/server/presencas';
 import { definirEstadoManual, ErroLista, idDaPeladaDaData, peladaExistenteDaSemana } from '@/server/pelada';
 import { partidaEmAndamento } from '@/server/partidas';
@@ -20,7 +20,7 @@ import { aposEnvio, gravarEstado, lerEstado, nomeDoGrupo, pastaDoRobo } from './
 import { criarLinkAnotador } from '@/server/anotador';
 import { cadastrarJogadores, listarJogadores } from '@/server/jogadores';
 import { respostaCadastro } from './cadastro-zap';
-import { mudarNota, textoDasNotas, urlDoSite } from './organizador-zap';
+import { mudarNota, renomearJogador, textoDasNotas, urlDoSite } from './organizador-zap';
 import { consultar } from './consultas';
 import { ferramentasDeLeitura } from './ferramentas';
 import { fotografar, juntarNomes } from './foto';
@@ -53,6 +53,7 @@ import { EnvioIncerto, comEsperaDoLimite } from './limite';
 import { PASTA_DO_DIARIO, limparDiario, registrarConversa } from './diario';
 import { Calma } from './calma';
 import { Contadores } from './contadores';
+import { devedores, dividas, HistoricoDeDiarias, partesDaCobrancaNoGrupo, recusaPorDiaria, textoDaPelada, textoDasDividas } from './diarias';
 import { Fila, type ForaDaVez } from './fila';
 import { ConversaDaOrg, GrupoDeOrganizacao, nomeDoGrupoOrg, ORG, pedidoNaOrg } from './organizacao';
 import { GrupoRecente } from './grupo-recente';
@@ -63,7 +64,7 @@ import { textoWhatsApp } from '@/domain/copiarLista';
 import { citacaoPedeResposta } from './citacao';
 import { MIN_FALAS, RECADO_DO_CADERNO, apagarDia, aplicarPendente, aposLer, comSemente, diasParaLer, gravarCaderno, lerCaderno, lerComandoDoCaderno, lerFalas, lerODia, linhasDoCaderno, obedecer, ouvir, partesDoAnuncio } from './caderno';
 import { avisoDaRevisao, avisoDoMerge, CaixaDaRevisao, CaixaNoBanco, diaDaRevisao, ehPodeMergear, lerDecisao } from './revisao';
-import { anotarNoDiario, limparDiarioDoBanco, tirarRecado } from '@/server/ponte-do-robo';
+import { anotarNoDiario, limparDiarioDoBanco, tirarRecado, gravarRecado } from '@/server/ponte-do-robo';
 import type { WhatsApp } from './whatsapp';
 
 // O Node tenta IPv6 e IPv4 do banco com só 250 ms cada; na internet lenta de casa as duas estouravam
@@ -356,6 +357,28 @@ async function laco(): Promise<void> {
       gravarEstado(arquivoEstado, novo);
     } catch (err) {
       log(`ATENÇÃO: lista enviada, mas o estado não foi gravado (${(err as Error).message}).`);
+    }
+    guardarDiarias(novo.cobranca);
+  };
+  // O histórico das diárias no banco: só das cobranças a partir do dia em que ele começou (nada para trás).
+  const historicoDiarias = new HistoricoDeDiarias(db);
+  if (!contadores.ler<string>('diariasDesde')) contadores.gravar('diariasDesde', dataDe(new Date()));
+  let cobrancaGuardada = estado.cobranca ?? null;
+  function guardarDiarias(c: typeof estado.cobranca) {
+    if (!c || c === cobrancaGuardada || c.data < (contadores.ler<string>('diariasDesde') ?? '9999')) return;
+    cobrancaGuardada = c;
+    void historicoDiarias.guardar(c, new Date()).catch((err) => log(`histórico das diárias não gravou: ${(err as Error).message}`));
+  }
+  /** Quem deve diária de pelada anterior não entra nem confirma na lista (um organizador pode liberar). `null`: pode. */
+  const bloqueioDaDiaria = async (nome: string, now: Date): Promise<string | null> => {
+    try {
+      const r = await recusaPorDiaria(db, historicoDiarias, nome, now, pix);
+      if (r) log(`lista: ${r.nome} deve diária (${r.datas.join(', ')}), não entrou`);
+      return r?.texto ?? null;
+    } catch (err) {
+      // Sem o banco, ninguém é barrado.
+      log(`histórico das diárias não respondeu: ${(err as Error).message}`);
+      return null;
     }
   };
   // Desde quando este robô guarda estado: o fim de pelada de uma noite anterior não é dele.
@@ -855,11 +878,34 @@ async function laco(): Promise<void> {
           gravar(estado);
         },
         // As ações da lista seguem o caminho normal do site (depois da abertura de segunda, criam a pelada se preciso).
-        mexerNaLista: (acao, nome, n) => mexerNaLista(db, acao, nome, n),
+        mexerNaLista: async (acao, nome, n) => {
+          const bloqueio = acao === 'remover' ? null : await bloqueioDaDiaria(nome, n);
+          return bloqueio ? { texto: bloqueio, mudou: false, pronto: true } : mexerNaLista(db, acao, nome, n);
+        },
+        diarias: {
+          pelada: async (data, n) => {
+            const r = await historicoDiarias.pelada(data, n);
+            return r ? textoDaPelada(r) : null;
+          },
+          dividas: async (n) => textoDasDividas(dividas(await historicoDiarias.todos(n))),
+          cobrancaNoGrupo: async (data, n) => {
+            const r = await historicoDiarias.pelada(data, n);
+            return r ? { data: r.data, partes: partesDaCobrancaNoGrupo(r, pix) } : null;
+          },
+          perdoar: async (nome, data, n) => {
+            const f = await historicoDiarias.perdoar(nome, data, n);
+            return f === 'nao_achei' ? `Não achei ${nome} devendo diária` : `Pronto, ${f.nome} não deve mais a diária de ${f.datas.map(diaMes).join(' e ')}`;
+          },
+          liberar: async (nome, n) => {
+            const f = await historicoDiarias.liberar(nome, n);
+            return f === 'nao_achei' ? `Não achei ${nome} devendo diária` : `Beleza, ${f.nome} pode entrar na lista, mas continua devendo a diária de ${f.datas.map(diaMes).join(' e ')}`;
+          },
+        },
         memoria,
         editarLista: (lista) => listasVivas.trocar(grupoId, lista, new Date()),
         recadoAoOrganizador,
         ficouSem: (motivo) => void (semResposta = motivo),
+        guardarSugestao: async (texto, quem, n) => gravarRecado(db, `sugestao:${n.getTime()}`, JSON.stringify({ quando: n.toISOString(), quem, texto }), n),
         grupoRecente,
         desfazer: async (mudancas, n) => {
           for (const x of mudancas) await restaurarPresenca(db, x.peladaId, x.jogadorId, x.antes, n);
@@ -888,6 +934,7 @@ async function laco(): Promise<void> {
           return r.ok ? { url: `${urlSite}/anotar/${r.chave}`, data: r.data } : { erro: 'A lista só abre segunda, aí sai o link de anotar' };
         },
         mudarNota: (nome, nota) => mudarNota(db, nome, nota),
+        renomear: (de, para, conferir) => renomearJogador(db, de, para, conferir),
         urlSite,
         // Leitura primeiro, ações depois: a ordem das ferramentas é fixa (prefixo do cache).
         perguntar: (texto, { agora, acoes, quem, ehJonas, jogador, privado, historico, contexto, citou, org: naOrg }) =>
@@ -992,7 +1039,13 @@ async function laco(): Promise<void> {
     if (!m.midia || !m.id) return false;
     const mens = await mensalidadesAPagar(now);
     const aPagar = mens?.pessoas ?? [];
-    if (!c && !aPagar.some((x) => x.deve)) return false;
+    // No privado, quem manda é o organizador (encaminhou): vale a legenda ou o pagador do comprovante.
+    const telefoneDoJogador = !m.privado && m.remetenteTelefone ? apelidos.find((a) => ehAdmin(m.remetenteTelefone!, [a.telefone]))?.nome : null;
+    const nomesDeQuemMandou = m.privado ? [m.texto] : [telefoneDoJogador, m.remetenteNome];
+    // Diária antiga (de pelada que já fechou) de quem mandou: o comprovante pode ser dela.
+    const antigas = (await historicoDiarias.todos(now).catch(() => [])).filter((r) => r.data !== c?.data);
+    const devedorAntigo = casarPessoa(devedores(dividas(antigas)), nomesDeQuemMandou);
+    if (!c && !aPagar.some((x) => x.deve) && !devedorAntigo) return false;
     if (!ia || !clienteIA) {
       log('comprovante: a IA está desligada, não dá para conferir a imagem');
       return false;
@@ -1003,9 +1056,6 @@ async function laco(): Promise<void> {
       log(`comprovante: já olhei ${MAX_ANALISES} imagens hoje; esta fica sem conferir`);
       return false;
     }
-    // No privado, quem manda é o organizador (encaminhou): vale a legenda ou o pagador do comprovante.
-    const telefoneDoJogador = !m.privado && m.remetenteTelefone ? apelidos.find((a) => ehAdmin(m.remetenteTelefone!, [a.telefone]))?.nome : null;
-    const nomesDeQuemMandou = m.privado ? [m.texto] : [telefoneDoJogador, m.remetenteNome];
     // Quem já pagou tudo pode mandar foto à vontade (resenha, print): não gasta IA.
     const pelosNomes = c ? casarDiarista(c, nomesDeQuemMandou) : null;
     const deveMensalidade = casarPessoa(aPagar.filter((x) => x.deve), nomesDeQuemMandou);
@@ -1058,6 +1108,19 @@ async function laco(): Promise<void> {
       void (async () => (await conexao!).reagir?.(m.grupoId, m.id!, '✅'))().catch((err) => log(`reação do comprovante não saiu: ${(err as Error).message}`));
     };
     const novo = { codigo: leitura.codigo ?? null, mensagemId: m.id, pagador: leitura.pagador, valorCentavos: leitura.valor === null ? null : Math.round(leitura.valor * 100), quando: now };
+    // Paga a diária antiga mais velha (ou quantas o valor cobrir), se não for da mensalidade nem da noite aberta.
+    const diaria = pix ? lerValor(pix.valor) : null;
+    const valorDeDiaria = !!diaria && novo.valorCentavos !== null && novo.valorCentavos > 0 && novo.valorCentavos % diaria === 0;
+    const daNoite = decisao.tipo === 'diaria' && decisao.pessoa !== null;
+    if (devedorAntigo && !daNoite && decisao.tipo !== 'mensalidade' && decisao.tipo !== 'ja_pago' && (valorDeDiaria || (novo.valorCentavos === null && !deveMensalidade))) {
+      const datas = await historicoDiarias.pagarDividas(devedorAntigo.jogadorId, valorDeDiaria ? novo.valorCentavos! / diaria! : 1, now);
+      if (datas.length) {
+        ok();
+        log(`comprovante de ${devedorAntigo.nome}: diária antiga paga (${datas.join(', ')})`);
+        await confirmarPagamento(devedorAntigo.nome, 'diária');
+        return true;
+      }
+    }
     if (decisao.tipo === 'ignorar') {
       log('comprovante de outra coisa: nada a marcar');
       return true;
@@ -1218,7 +1281,8 @@ async function laco(): Promise<void> {
   /** O Pix para os organizadores no privado: a situação e marcar um pagamento na mão. */
   const pixDosOrganizadores = {
     situacao: () => (cobrancaAtiva(estado.cobranca, new Date()) ? textoParaODono(estado.cobranca) : null),
-    marcar: (nome: string, now: Date) => {
+    /** Na cobrança aberta (o caminho de sempre, sem banco). */
+    marcarNaCobranca: (nome: string, now: Date): string => {
       const c = estado.cobranca;
       if (!cobrancaAtiva(c, now)) return 'Não tem Pix pra cobrar agora';
       const d = casarDiarista(c, [nome]);
@@ -1228,6 +1292,14 @@ async function laco(): Promise<void> {
       gravar(estado);
       log(`pagamento do Pix marcado na mão: ${d.nome}`);
       return `Marquei ${d.nome}`;
+    },
+    /** Na cobrança aberta ou, se não for dela, numa diária antiga do histórico. */
+    marcar: async (nome: string, now: Date): Promise<string> => {
+      const c = estado.cobranca;
+      if (cobrancaAtiva(c, now) && casarDiarista(c, [nome])) return pixDosOrganizadores.marcarNaCobranca(nome, now);
+      const f = await historicoDiarias.marcarPago(nome, null, now).catch(() => 'nao_achei' as const);
+      if (f !== 'nao_achei') return `Marquei ${f.nome} na diária de ${f.datas.map(diaMes).join(' e ')}`;
+      return pixDosOrganizadores.marcarNaCobranca(nome, now);
     },
     todosPagaram: (now: Date) => {
       const c = estado.cobranca;
@@ -1315,7 +1387,7 @@ async function laco(): Promise<void> {
           const a = acharJogador(nome, c.diaristas);
           return a && 'jogador' in a ? { nome: a.jogador.nome, situacao: jaPagou(c, a.jogador.jogadorId) ? 'paga' : 'falta' } : null;
         },
-        marcarDiaria: (nome, n) => pixDosOrganizadores.marcar(nome, n),
+        marcarDiaria: (nome, n) => pixDosOrganizadores.marcarNaCobranca(nome, n),
         log,
       })
     : null;

@@ -102,9 +102,14 @@ if (( NO_CELULAR )); then
 $(cat "$PROMPT")"
 fi
 
+# As ideias que os organizadores aprovaram no WhatsApp ("feedback"), esperando a revisão.
+SUGESTOES="$REVISAO_DIR/sugestoes.json"
+echo '[]' > "$SUGESTOES"
+(( NO_CELULAR )) && { ponte listar 'sugestao:' > "$SUGESTOES.novo" 2>/dev/null && mv -f "$SUGESTOES.novo" "$SUGESTOES"; }
+PROMPT_TEXTO="SUGESTOES=$SUGESTOES; $PROMPT_TEXTO"
 # Sem conversa nova nem falha nova no registro desde a última rodada que terminou, não há o que rever.
-CONTAGEM="$(cat ${=CONVERSAS} 2>/dev/null | grep -oE '"quando":"[^"]+"' | sort | tail -1) $(grep -E 'não saiu|^.{16} erro|não lido|recusado' "$ROBO_LOG" 2>/dev/null | tail -1 | shasum | cut -c1-12)"
-if (( MEIA_HORA )) && { [[ "$(cat "$REVISAO_DIR/vistas.txt" 2>/dev/null)" == "$CONTAGEM" ]] || [[ -z "$(cat ${=CONVERSAS} 2>/dev/null)" ]]; }; then
+CONTAGEM="$(cat ${=CONVERSAS} 2>/dev/null | grep -oE '"quando":"[^"]+"' | sort | tail -1) $(grep -E 'não saiu|^.{16} erro|não lido|recusado' "$ROBO_LOG" 2>/dev/null | tail -1 | shasum | cut -c1-12) $(shasum < "$SUGESTOES" | cut -c1-12)"
+if (( MEIA_HORA )) && { [[ "$(cat "$REVISAO_DIR/vistas.txt" 2>/dev/null)" == "$CONTAGEM" ]] || [[ -z "$(cat ${=CONVERSAS} 2>/dev/null)" && "$(cat "$SUGESTOES")" == "[]" ]]; }; then
   rmdir "$REVISAO_DIR/rodando" 2>/dev/null
   exit 0
 fi
@@ -131,9 +136,9 @@ claude -p "$PROMPT_TEXTO" \
   --allowedTools "Read" "Edit" "Write" "Grep" "Glob" \
     "Bash(pnpm vitest:*)" "Bash(pnpm tsc:*)" "Bash(pnpm eslint:*)" \
     "Bash(git status:*)" "Bash(git diff:*)" "Bash(git log:*)" "Bash(git show:*)" "Bash(git add:*)" "Bash(git commit:*)" \
-    "Bash(git checkout -b revisao/*)" "Bash(git switch -c revisao/*)" "Bash(git push -u origin revisao/*)" \
-    "Bash(gh pr create:*)" "Bash(gh pr view:*)" "Bash(gh pr list:*)" "Bash(gh pr diff:*)" "Bash(sqlite3 -readonly:*)" "Bash(grep:*)" "Bash(tail:*)" "Bash(head:*)" "Bash(ls:*)" \
-  --disallowedTools "Bash(gh pr merge:*)" "Bash(gh api:*)" "Bash(git push origin develop:*)" "Bash(git push origin main:*)" \
+    "Bash(git checkout -b revisao/*)" "Bash(git switch -c revisao/*)" \
+    "Bash(gh pr view:*)" "Bash(gh pr list:*)" "Bash(gh pr diff:*)" "Bash(sqlite3 -readonly:*)" "Bash(grep:*)" "Bash(tail:*)" "Bash(head:*)" "Bash(ls:*)" \
+  --disallowedTools "Bash(gh pr merge:*)" "Bash(gh pr create:*)" "Bash(gh api:*)" "Bash(git push:*)" \
     "Read(**/.env*)" "Read(~/.ssh/**)" "Read(~/zapgate-teste/.chave)" "Read(~/Desktop/**)" "Read(~/pelada/**)" &
 PID=$!
 ( sleep $LIMITE_S && kill $PID 2>/dev/null && echo "$(date '+%F %R') passou de 45 min; revisão parada" ) &
@@ -145,6 +150,24 @@ kill $VIGIA 2>/dev/null
 if [[ ! -s "$REVISAO_DIR/saida.json" ]]; then
   if (( CODIGO == 143 )); then falhou "passou de 45 minutos"; fi
   falhou "o Claude Code terminou sem escrever o resultado (código $CODIGO)"
+fi
+# Correção pronta: quem manda a branch e abre o PR é o script (02/12: o Claude Code não tinha permissão de push e o
+# PR nunca saiu). Só a branch desta rodada, e só se ela tem commits além da develop.
+if grep -q '"status" *: *"pronto"' "$REVISAO_DIR/saida.json"; then
+  NA_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+  NOVOS="$(git rev-list --count origin/develop..HEAD 2>/dev/null || echo 0)"
+  [[ "$NA_BRANCH" == "$BRANCH" ]] || falhou "a correção não ficou na branch $BRANCH"
+  (( NOVOS > 0 )) || falhou "a correção não tem commit"
+  git status --porcelain | grep -q . && falhou "sobrou mudança sem commit na correção"
+  python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print((r.get("titulo") or "Auto-revisão do robô")[:120]); open(sys.argv[2],"w").write(r.get("corpo") or "\n".join("- "+p.get("vi","")+": "+p.get("corrigi","") for p in r.get("problemas") or []))' "$REVISAO_DIR/saida.json" "$REVISAO_DIR/pr-corpo.md" > "$REVISAO_DIR/pr-titulo.txt" || falhou "o resultado da correção veio ilegível"
+  git push -q -u origin "$BRANCH" || falhou "não consegui mandar a branch $BRANCH para o GitHub"
+  URL="$(gh pr create --base develop --head "$BRANCH" --title "$(cat "$REVISAO_DIR/pr-titulo.txt")" --body-file "$REVISAO_DIR/pr-corpo.md")" || falhou "a branch $BRANCH foi, mas o PR não abriu"
+  NUM="${URL##*/}"
+  python3 -c 'import json,sys; p=sys.argv[1]; r=json.load(open(p)); r.update(status="pr", pr=int(sys.argv[2]), url=sys.argv[3]); [r.pop(k, None) for k in ("titulo","corpo")]; json.dump(r, open(p,"w"), ensure_ascii=False)' "$REVISAO_DIR/saida.json" "$NUM" "$URL" || falhou "o PR $URL abriu, mas não consegui registrar"
+  # As sugestões que entraram neste PR saem da fila.
+  for NOME in $(python3 -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1])).get("sugestoes_feitas") or []))' "$REVISAO_DIR/saida.json"); do
+    [[ "$NOME" == sugestao:* ]] && (( NO_CELULAR )) && ponte apagar "$NOME"
+  done
 fi
 RESULTADO="$(cat "$REVISAO_DIR/saida.json")"
 entregar "$REVISAO_DIR/saida.json"

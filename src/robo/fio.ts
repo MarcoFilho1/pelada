@@ -10,11 +10,15 @@ export type Espera =
   | { tipo: 'pelada'; acao: AcaoNaPelada }
   | { tipo: 'nota'; nome: string; nota: number }
   | { tipo: 'nota_certa'; nome: string }
+  | { tipo: 'renomear'; de: string; para: string }
   | { tipo: 'lista'; acao: AcaoNaLista; nome: string }
   | { tipo: 'por_na_lista'; nomes: string[] }
   | { tipo: 'notas_do_cadastro'; nomes: string[] }
   | { tipo: 'sortear'; incluirPendentes: boolean }
   | { tipo: 'recado'; para: string; partes: string[] }
+  | { tipo: 'cobrar_diarias'; partes: string[] }
+  /** Uma ideia nova para a próxima revisão, como o robô entendeu. */
+  | { tipo: 'sugestao'; texto: string }
   | { tipo: 'importar' };
 
 export const VALIDADE_DO_FIO_MS = 15 * 60_000;

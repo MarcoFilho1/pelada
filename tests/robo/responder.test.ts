@@ -27,7 +27,7 @@ import { GrupoRecente } from '@/robo/grupo-recente';
 import { ConversasPrivadas } from '@/robo/conversa-privada';
 import { ErroDeFerramenta, TextoPronto } from '@/robo/ferramentas';
 import { INSTRUCOES_VOTO, montarProposta, TEXTO_SO_ADMIN, type AnuncioPendente, type Proposta, type TimesPropostos } from '@/robo/sorteio-zap';
-import { TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO } from '@/robo/cadastro-zap';
+import { TEXTO_COMO_CADASTRAR, TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO } from '@/robo/cadastro-zap';
 
 const t = (s: string) => new Date(`${s}-03:00`);
 const GRUPO = 'g@g.us';
@@ -2224,6 +2224,38 @@ describe('grupo da pelada: mensalistas e sigilo', () => {
 
 describe('grupo de organização no responder', () => {
   const naOrg = (texto: string, nome: string, tel = ADMIN) => msg(texto, { privado: true, org: true, mencionaORobo: false, remetenteTelefone: tel, remetenteNome: nome, grupoId: 'o@g.us' });
+  it('a IA perguntou "quer que eu faça assim?": o "sim" e o "cadastre" sem nome seguem com ela', async () => {
+    for (const resposta of ['Sim', 'Cadastre']) {
+      const memoria = new ConversasPrivadas();
+      memoria.registrar('organizacao', 'Ana: troca o nome do Zé por Zé Lima', 'Não consigo renomear\nPosso cadastrar um *Zé Lima* novo com a nota 3. Quer que eu faça assim?', msg('x').quando);
+      const perguntar = vi.fn(async () => 'Cadastrei Zé Lima com 3');
+      const r = await responder(naOrg(resposta, 'Ana'), ctx({ memoria, perguntar: perguntar as never }));
+      expect(perguntar).toHaveBeenCalled();
+      expect(r!.texto).not.toContain('Não tem nada esperando');
+      expect(r!.texto).not.toBe(TEXTO_COMO_CADASTRAR);
+    }
+  });
+  it('"troque o nome": a ferramenta mostra a troca sem mudar nada, e só o "sim" troca', async () => {
+    const memoria = new ConversasPrivadas();
+    const renomear = vi.fn(async (de: string, para: string, conferir: boolean) =>
+      conferir ? { texto: `Troco o nome de *Zé* pra *${para}*, certo?`, mudou: false, nome: 'Zé' } : { texto: `Pronto, ${de} agora é ${para}`, mudou: true });
+    const c = ctx({ memoria, renomear });
+    const m = naOrg('Troque o nome de Zé por Zé Lima', 'Ana');
+    const f = ferramentasDoOrganizador(m, c).find((x) => x.nome === 'renomear_jogador')!;
+    const pronto = (await f.executar({ de: 'Zé', para: 'Zé Lima' })) as TextoPronto;
+    expect(pronto.texto).toContain('certo?');
+    expect(renomear).toHaveBeenCalledWith('Zé', 'Zé Lima', true, m.quando);
+    expect(renomear).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), false, expect.anything());
+    const r = await responder(naOrg('sim', 'Ana'), c);
+    expect(renomear).toHaveBeenLastCalledWith('Zé', 'Zé Lima', false, expect.anything());
+    expect(r!.texto).toBe('Pronto, Zé agora é Zé Lima');
+  });
+  it('sem pergunta da IA no ar, o "sim" solto continua dizendo que não tem nada esperando', async () => {
+    const perguntar = vi.fn(async () => 'oi');
+    const r = await responder(naOrg('Sim', 'Ana'), ctx({ memoria: new ConversasPrivadas(), perguntar: perguntar as never }));
+    expect(perguntar).not.toHaveBeenCalled();
+    expect(r!.texto).toContain('Não tem nada esperando');
+  });
   it('o histórico é um só, com o nome de quem falou; o do privado é outro', async () => {
     const memoria = new ConversasPrivadas();
     const vistos: unknown[] = [];
@@ -2266,5 +2298,87 @@ describe('o que ficou sem resposta vai para a auto-revisão', () => {
     ficouSem.mockClear();
     await responder(msg('fila'), ctx({ ficouSem }));
     expect(ficouSem).not.toHaveBeenCalled();
+  });
+});
+
+describe('histórico das diárias, para os organizadores', () => {
+  const diarias = () => ({
+    pelada: vi.fn(async (data: string | null) => (data === '2026-11-25' || data === null ? 'Da pelada de 25/11 pagaram Ana\n\nFalta Bia' : null)),
+    dividas: vi.fn(async () => '25/11: Bia'),
+    cobrancaNoGrupo: vi.fn(async (data: string | null) => (data === '2026-11-18' ? { data, partes: null } : { data: data ?? '2026-11-25', partes: ['Bia, ficou a diária de 25/11', 'R$ 12,00 no Pix chave@pix', 'Manda o comprovante aqui quando pagar'] })),
+    perdoar: vi.fn(async () => 'Pronto, Bia não deve mais a diária de 25/11'),
+    liberar: vi.fn(async () => 'Beleza, Bia pode entrar na lista, mas continua devendo a diária de 25/11'),
+  });
+  const priv = (texto: string) => msg(texto, { privado: true, mencionaORobo: false, remetenteTelefone: ADMIN, grupoId: 'p@s', quando: new Date('2026-12-07T10:00:00-03:00') });
+  const usar = async (c: ReturnType<typeof ctx>, nome: string, args = {}) => ferramentasDoOrganizador(priv('x'), c).find((f) => f.nome === nome)!.executar(args);
+  it('uma pelada passada, quem deve, e sem registro diz que não tem', async () => {
+    const d = diarias();
+    const c = ctx({ diarias: d });
+    expect(await usar(c, 'diaristas_de_uma_pelada', { data: '25/11' })).toMatchObject({ texto: 'Da pelada de 25/11 pagaram Ana\n\nFalta Bia' });
+    expect(await usar(c, 'diaristas_de_uma_pelada', { data: '11/11' })).toContain('Não tenho essa pelada guardada');
+    expect(await usar(c, 'quem_deve_diaria')).toMatchObject({ texto: '25/11: Bia' });
+  });
+  it('sem cobrança aberta, ver os pagamentos mostra a última pelada guardada', async () => {
+    const c = ctx({ diarias: diarias(), pix: { situacao: () => null, marcar: () => '' } });
+    expect(await usar(c, 'ver_pagamentos_do_pix')).toMatchObject({ texto: expect.stringContaining('Da pelada de 25/11') });
+  });
+  it('cobrar no grupo mostra o texto e só manda com o "certo"', async () => {
+    const anunciarPartesNoGrupo = vi.fn(async () => undefined);
+    const c = ctx({ diarias: diarias(), memoria: new ConversasPrivadas(), anunciarPartesNoGrupo });
+    expect(await usar(c, 'cobrar_diarias_no_grupo', {})).toMatchObject({ texto: 'Mando isso no grupo: "Bia, ficou a diária de 25/11 / R$ 12,00 no Pix chave@pix / Manda o comprovante aqui quando pagar", certo?' });
+    expect(anunciarPartesNoGrupo).not.toHaveBeenCalled();
+    expect((await responder(priv('certo'), c))!.texto).toBe('Mandei no grupo');
+    expect(anunciarPartesNoGrupo).toHaveBeenCalledWith(['Bia, ficou a diária de 25/11', 'R$ 12,00 no Pix chave@pix', 'Manda o comprovante aqui quando pagar']);
+    expect(await usar(c, 'cobrar_diarias_no_grupo', { data: '18/11' })).toMatchObject({ texto: 'Da pelada de 18/11 todo mundo pagou' });
+  });
+  it('"não" não manda; perdoar e liberar pedem o nome', async () => {
+    const anunciarPartesNoGrupo = vi.fn(async () => undefined);
+    const c = ctx({ diarias: diarias(), memoria: new ConversasPrivadas(), anunciarPartesNoGrupo });
+    await usar(c, 'cobrar_diarias_no_grupo', {});
+    expect((await responder(priv('não'), c))!.texto).toBe('Beleza, deixei como tá');
+    expect(anunciarPartesNoGrupo).not.toHaveBeenCalled();
+    await expect(usar(c, 'perdoar_diaria', {})).rejects.toThrow('Faltou o nome');
+    expect(await usar(c, 'liberar_quem_deve_diaria', { nome: 'Bia' })).toMatchObject({ texto: expect.stringContaining('pode entrar na lista') });
+  });
+  it('"quem tá devendo diária?" responde sem a IA; no grupo da pelada as ferramentas não existem', async () => {
+    const c = ctx({ diarias: diarias() });
+    expect((await responder(priv('quem tá devendo diária?'), c))!.texto).toBe('25/11: Bia');
+    expect(c.perguntar).not.toHaveBeenCalled();
+    expect(ferramentasDeAcao(msg('oi'), c, { entrouOuConfirmou: false }).map((f) => f.nome)).not.toContain('cobrar_diarias_no_grupo');
+  });
+  it('marcar o Pix espera o histórico (diária antiga)', async () => {
+    const c = ctx({ pix: { situacao: () => null, marcar: async () => 'Marquei Bia na diária de 25/11' } });
+    expect(await usar(c, 'marcar_pagamento_do_pix', { nome: 'Bia' })).toMatchObject({ texto: 'Marquei Bia na diária de 25/11' });
+  });
+});
+
+it('a cobrança de quem deve diária sai como está, sem a IA reescrever (e inventar o Pix)', async () => {
+  const texto = 'Bia ainda tá com a diária de 25/11 em aberto (R$ 12)\n\nÉ só mandar no Pix chave@pix e mandar o comprovante aqui, que entra na lista';
+  const c = ctx({ mexerNaLista: vi.fn(async () => ({ texto, mudou: false, pronto: true })) });
+  const f = ferramentasDeAcao(msg('Bald, me bota na lista', { remetenteNome: 'Bia' }), c, { entrouOuConfirmou: false }).find((x) => x.nome === 'adicionar_jogador')!;
+  expect(await f.executar({ nome: 'eu' })).toMatchObject({ texto, semFala: true });
+});
+
+describe('sugestão para a próxima revisão', () => {
+  const priv = (texto: string) => msg(texto, { privado: true, mencionaORobo: false, remetenteTelefone: ADMIN, grupoId: 'p@s' });
+  it('mostra o que entendeu e só guarda com o ok', async () => {
+    const guardarSugestao = vi.fn(async () => undefined);
+    const c = ctx({ memoria: new ConversasPrivadas(), guardarSugestao });
+    const f = ferramentasDoOrganizador(priv('dá pra fazer o bot cobrar quem não pagou'), c).find((x) => x.nome === 'anotar_sugestao')!;
+    const r = await f.executar({ entendi: 'Entendi que quem não pagou a diária não entra na próxima lista até pagar.' });
+    expect(r).toMatchObject({ texto: expect.stringContaining('Anoto pra próxima revisão, pode ser?') });
+    expect(guardarSugestao).not.toHaveBeenCalled();
+    expect((await responder(priv('pode'), c))!.texto).toContain('Anotei, entra na próxima revisão');
+    expect(guardarSugestao).toHaveBeenCalledWith('Entendi que quem não pagou a diária não entra na próxima lista até pagar.', expect.any(String), expect.any(Date));
+  });
+  it('"não" larga; texto curto demais não vai; sem revisão, não existe', async () => {
+    const guardarSugestao = vi.fn(async () => undefined);
+    const c = ctx({ memoria: new ConversasPrivadas(), guardarSugestao });
+    const f = ferramentasDoOrganizador(priv('x'), c).find((x) => x.nome === 'anotar_sugestao')!;
+    await expect(f.executar({ entendi: 'cobrar' })).rejects.toThrow('1 ou 2 frases');
+    await f.executar({ entendi: 'Entendi que eu devo guardar quem jogou de diarista em cada pelada.' });
+    expect((await responder(priv('não'), c))!.texto).toBe('Beleza, deixei como tá');
+    expect(guardarSugestao).not.toHaveBeenCalled();
+    expect(ferramentasDoOrganizador(priv('x'), ctx({})).map((x) => x.nome)).not.toContain('anotar_sugestao');
   });
 });
