@@ -849,7 +849,11 @@ export function ferramentasDeAcao(m: MensagemRecebida, c: ContextoDaResposta, ma
       nome: 'ver_lista',
       descricao: 'Mostra a lista completa da semana nesta conversa (com o que mudou desde a última do grupo). O robô manda o texto sozinho. Não manda nada no grupo.',
       parametros: semParametros,
-      executar: async () => new TextoPronto((await respostaLista(m, c)).texto, 'lista'),
+      executar: async () => {
+        // A lista já é a resposta inteira, numa mensagem só: a fala do modelo só a repetiria ("tá aí em cima, sem mudança").
+        const lista = (await respostaLista(m, c)).texto;
+        return new TextoPronto(lista, 'lista', undefined, [], true, [lista]);
+      },
     },
     {
       nome: 'quem_falta_confirmar',
