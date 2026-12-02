@@ -731,6 +731,41 @@ describe('rotina do mês', () => {
     expect(r).toMatch(/quem falta \(Bia e Caio\)/);
     expect(r).toMatch(/garantir o horário/);
   });
+  // 02/12, 15:12: a IA mostrou a lista, o lembrete e o aviso, um de cada vez; cada prévia apagava a anterior,
+  // o "certo" mandou só o aviso, e o segundo "certo" mandou o aviso de novo (recusado como repetido).
+  it('lista, lembrete e aviso pedidos juntos viram uma prévia só, e o "certo" manda tudo numa vez', async () => {
+    await abrir();
+    await diz('Ana pagou');
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    grupo = [];
+    const t = em('2026-12-02T15:12:00');
+    await m.executar({ tipo: 'divulgar' }, PEPE, t);
+    await m.executar({ tipo: 'lembrar' }, PEPE, t);
+    const r = (await m.executar({ tipo: 'aviso', texto: 'Galera, vamos garantir o horário da nossa pelada nesse mês de dezembro\n\nQuem pagar me manda o comprovante' }, PEPE, t)).join(' ');
+    expect(r).toMatch(/lista dos mensalistas/);
+    expect(r).toMatch(/Quem pagar me manda o comprovante/);
+    expect((await diz('certo', PEPE, em('2026-12-02T15:13:00')))![0]).toBe('Mandei lá no grupo');
+    expect(grupo).toHaveLength(1);
+    const msg = grupo[0].split(' | ');
+    expect(msg[0]).toMatch(/1\. Ana ✅\n2\. Bia ⏳\n3\. Caio ⏳/);
+    // A chamada já vai na cobrança: o aviso igual não sai duas vezes.
+    expect(msg.filter((x) => /vamos garantir o horário/.test(x))).toHaveLength(1);
+    expect(msg).toContain('Quem pagar me manda o comprovante');
+  });
+  it('dois avisos pedidos juntos viram um só', async () => {
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    await m.executar({ tipo: 'aviso', texto: 'Quarta começa 20h' }, PEPE, SEG);
+    const r = await m.executar({ tipo: 'aviso', texto: 'Tragam colete' }, PEPE, SEG);
+    expect(r.join(' ')).toMatch(/Quarta começa 20h[\s\S]*Tragam colete/);
+    await diz('sim', PEPE);
+    expect(grupo.at(-1)).toBe('Quarta começa 20h | Tragam colete');
+  });
+  it('pedidos separados (outra mensagem) não se juntam', async () => {
+    await gravarRecado(db, 'previas-do-grupo', '{}', SEG);
+    await m.executar({ tipo: 'aviso', texto: 'Quarta começa 20h' }, PEPE, SEG);
+    const r = await m.executar({ tipo: 'aviso', texto: 'Tragam colete' }, PEPE, em('2026-11-30T12:05:00'));
+    expect(r).toEqual(['Envio no grupo: "Tragam colete", certo?']);
+  });
   it('a data limite se combina com o dono antes de abrir: data, sem data, e muda depois', async () => {
     await M.definirValor(db, 4400, SEG);
     await diz('abre a mensalidade', PEPE);
