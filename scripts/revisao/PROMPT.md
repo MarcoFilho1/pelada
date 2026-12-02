@@ -22,6 +22,14 @@ Quedas de internet do aparelho onde o robô roda (ENOTFOUND, ETIMEDOUT, EHOSTUNR
 Veja `gh pr list --state open` e `gh pr diff <n>` dos que mexem em `src/robo/`. O que um PR aberto já corrige, ou o que a
 `develop` corrigiu depois da hora da conversa (`git log`), não se corrige de novo.
 
+## As sugestões dos organizadores
+`$SUGESTOES` tem as ideias que um organizador deu no WhatsApp e confirmou ("Anoto pra próxima revisão, pode ser?" → "pode"):
+cada uma com `nome`, `quem`, `quando` e `texto` (o que o robô entendeu). Elas já são decisão do organizador: faça a mais antiga
+que couber nesta rodada (uma por rodada, com testes, como uma correção), além dos defeitos. Ponha o `nome` dela em
+`sugestoes_feitas` e conte no `vi`/`corrigi` ("O pessoal pediu X" / "agora eu faço X"). Se pedir mexer nos limites anti-ban,
+banco de produção, migração de banco ou gasto novo, não faça: escreva em `corrigi` "isso precisa da tua decisão: ..." e não a
+ponha em `sugestoes_feitas`.
+
 ## O que avaliar em toda rodada
 Para cada conversa nova, além do erro: ele entendeu? respondeu só ao que se pediu, no tom de um amigo, curto? mandou mensagem
 demais ou repetida? falou com a pessoa certa, no lugar certo, sobre o assunto de agora (e não uma pergunta velha)? prometeu ou
@@ -53,8 +61,8 @@ aprovou, faça como ele disse (sem mexer nos limites anti-ban); se não, não tr
 3. Corrija com a menor mudança possível.
 4. `pnpm vitest run` e `pnpm tsc --noEmit -p .` precisam passar inteiros. Rode sempre em primeiro plano e espere:
    nada em segundo plano, e nunca termine a sua vez antes de escrever o arquivo de resultado.
-5. Um commit por problema, numa branch `$BRANCH`; no fim, `git push -u origin $BRANCH` e um
-   único PR para a `develop` (`gh pr create --base develop`), explicando cada problema (sem nome de pessoa: o repositório é público).
+5. Um commit por problema, numa branch `$BRANCH` (`git checkout -b $BRANCH`). Não faça push nem abra PR: o script faz isso
+   depois que você sai, a partir do `saida.json` com status `pronto` (abaixo). Deixe tudo commitado.
 No máximo um PR por rodada. Se não tiver certeza de que algo é defeito, não corrija: não invente problema.
 
 ## Regras que nunca podem ser quebradas
@@ -68,12 +76,12 @@ No máximo um PR por rodada. Se não tiver certeza de que algo é defeito, não 
 - Commits e PR sem `Co-Authored-By` e sem "Generated with Claude Code".
 - Não mexa em nada fora deste repositório além do arquivo de resultado abaixo.
 - Não leia arquivos `.env`, chaves ou qualquer coisa fora deste repositório além das três entradas acima.
-- `git push` só da sua branch `$BRANCH`; nunca para `develop` ou `main`.
+- Nunca faça `git push` nem `gh pr create`: o script faz, só da branch `$BRANCH`.
 
 ## Fim obrigatório: o arquivo de resultado
 Sempre termine escrevendo `$REVISAO_DIR/saida.json` (mesmo sem nada a corrigir; o script entrega ao robô depois que você sair). Formato:
 - Nada a corrigir: `{"quando":"<ISO>","status":"nada"}`
-- Com PR: `{"quando":"<ISO>","status":"pr","pr":<número>,"url":"<link>","problemas":[{"vi":"...","corrigi":"..."}]}`
+- Com correção commitada: `{"quando":"<ISO>","status":"pronto","titulo":"<título do PR>","corpo":"<texto do PR em markdown, um item por problema, sem nome de pessoa>","problemas":[{"vi":"...","corrigi":"..."}],"sugestoes_feitas":["<nome da sugestão>"]}`
 - Não conseguiu terminar: `{"quando":"<ISO>","status":"falhou","motivo":"..."}`
 `vi` e `corrigi` são mandados ao dono no WhatsApp, cada um numa mensagem, como se o próprio robô contasse a um amigo
 (primeira pessoa, "o João disse que não ia e eu respondi que ele não tava na lista"; o `corrigi` vem depois de "Já arrumei:",

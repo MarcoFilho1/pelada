@@ -5,6 +5,7 @@
 //   node scripts/revisao/ponte.mjs por <nome>      grava o recado <nome> com o JSON da entrada padrão
 //   node scripts/revisao/ponte.mjs tirar <nome>    escreve o recado <nome> e o apaga (nada, se não há)
 //   node scripts/revisao/ponte.mjs apagar <nome>
+//   node scripts/revisao/ponte.mjs listar <prefixo>  os recados cujo nome começa assim, em JSON (as sugestões: "sugestao:")
 //
 // O endereço do banco vem de DATABASE_URL ou do .env do robô. Só este script chega ao banco:
 // o Claude Code da revisão continua sem acesso a ele.
@@ -53,11 +54,15 @@ try {
     if (!a) parar('uso: ponte.mjs tirar <nome>');
     const r = await banco.query('delete from robo_recados where nome = $1 returning dados', [a]);
     if (r.rows[0]) process.stdout.write(r.rows[0].dados + '\n');
+  } else if (comando === 'listar') {
+    if (!a) parar('uso: ponte.mjs listar <prefixo>');
+    const r = await banco.query("select nome, dados from robo_recados where nome like $1 || '%' order by quando", [a]);
+    process.stdout.write(JSON.stringify(r.rows.map((x) => ({ nome: x.nome, ...JSON.parse(x.dados) }))) + '\n');
   } else if (comando === 'apagar') {
     if (!a) parar('uso: ponte.mjs apagar <nome>');
     await banco.query('delete from robo_recados where nome = $1', [a]);
   } else {
-    parar('comandos: baixar, por, tirar, apagar');
+    parar('comandos: baixar, por, tirar, apagar, listar');
   }
 } finally {
   await banco.end();
