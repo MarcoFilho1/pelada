@@ -147,6 +147,8 @@ export type ContextoDaResposta = {
   sigilo?: boolean;
   /** Conta no grupo de organização (em segundo plano). Ausente: não tem grupo. */
   contarNaOrg?: (texto: string) => void;
+  /** Guarda uma ideia aprovada para a auto-revisão fazer. Ausente: sem revisão. */
+  guardarSugestao?: (texto: string, quem: string, now: Date) => Promise<void>;
   /** Esta mensagem ficou sem resposta (a auto-revisão precisa ver). */
   ficouSem?: (motivo: string) => void;
   /** Recado no privado de outro organizador; `null`: não achei essa pessoa entre eles. */
@@ -681,6 +683,15 @@ async function responderEspera(e: Espera, m: MensagemRecebida, c: ContextoDaResp
       return respostaSortear(m, c, 4, e.incluirPendentes);
     case 'recado':
       return c.recadoAoOrganizador && m.remetenteTelefone ? mandarRecado(e, m, c) : null;
+    case 'sugestao':
+      if (!c.guardarSugestao) return null;
+      try {
+        await c.guardarSugestao(e.texto, jogadorDoRemetente(m, c) ?? quemPediu(m), m.quando);
+        return 'Anotei, entra na próxima revisão. Quando ficar pronto eu aviso aqui';
+      } catch (err) {
+        c.log(`sugestão não foi guardada: ${(err as Error).message}`);
+        return 'Não consegui anotar agora, tenta de novo daqui a pouco';
+      }
   }
 }
 
@@ -968,6 +979,24 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
       parametros: semParametros,
       executar: async () => new TextoPronto(await c.notas(m.quando), 'lista'),
     },
+    ...(c.guardarSugestao
+      ? [
+          {
+            nome: 'anotar_sugestao',
+            altera: true,
+            descricao:
+              'Um organizador deu uma ideia, um "feedback" ou pediu uma coisa nova que o robô ainda não faz ("dá pra fazer...", "feedback: ...", "seria bom se..."). Escreva, como você entendeu, o que vai mudar no seu jeito de agir, em 1 ou 2 frases na primeira pessoa ("Entendi que pra cobrar os diaristas eu devo guardar quem jogou e quem pagou, e quem não pagou não entra na próxima lista até pagar"). O robô mostra e espera o "pode"; só depois vai para a próxima revisão. Use também quando reclamarem de um jeito seu de agir que deve mudar. Nunca diga que já fez.',
+            parametros: comTextos({ entendi: 'O que você vai passar a fazer, como entendeu.' }),
+            async executar(args) {
+              const t = (args as { entendi?: unknown }).entendi;
+              if (typeof t !== 'string' || t.trim().length < 15) throw new ErroDeFerramenta('Escreva o que você entendeu, em 1 ou 2 frases.');
+              const texto = t.trim().slice(0, 600);
+              esperarDe(m, c, { tipo: 'sugestao', texto });
+              return prontoEmPartes([texto.replace(/[.!]+$/u, ''), 'Anoto pra próxima revisão, pode ser?'], 'acao');
+            },
+          } satisfies Ferramenta,
+        ]
+      : []),
     ...(c.recadoAoOrganizador
       ? [
           {
