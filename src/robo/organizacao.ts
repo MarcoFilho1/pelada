@@ -6,6 +6,7 @@ import { citacaoPedeResposta } from './citacao';
 import type { Contadores } from './contadores';
 import { lerPrazo, lerResposta, lerRespostaDaLista, valorSolto } from './mensalistas-comandos';
 import type { MensagemRecebida } from './responder';
+import { ehPodeMergear, lerDecisao } from './revisao';
 import type { Grupo } from './whatsapp';
 
 /** O `local` do grupo de organização nas perguntas e a chave dele na memória. */
@@ -139,6 +140,8 @@ export function pedidoNaOrg(m: MensagemRecebida, c: { apelidos: string[]; pergun
   const chamado = chamouPeloApelido(m.texto, c.apelidos);
   if (m.mencionaORobo) return m.texto;
   if (chamado !== null) return chamado;
+  // A resposta ao aviso da revisão vem sem marcar o robô (02/12: o "pode mergear" das 15:49 foi ignorado).
+  if (ehPodeMergear(m.texto) || lerDecisao(m.texto) !== null) return m.texto;
   // Respondeu (citou) outra pessoa: é com ela.
   if (m.citaOutro) return null;
   if (m.respondeAoRobo && (citacaoPedeResposta(m.texto, m.citou) || lerResposta(m.texto) !== null)) return m.texto;
