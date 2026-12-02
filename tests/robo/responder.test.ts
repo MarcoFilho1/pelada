@@ -648,6 +648,8 @@ describe('ferramentasDeAcao (comandos em linguagem natural pela IA)', () => {
     const textoLista = (await achar(fs, 'ver_lista').executar({})) as TextoPronto;
     expect(textoLista.como).toBe('lista');
     expect(textoLista.texto).toContain(textoWhatsApp(lista, lista.data));
+    // A lista já é a resposta inteira, numa mensagem só: a fala da IA ("a lista tá aí em cima, sem mudança") só a repetia.
+    expect(textoLista).toMatchObject({ semFala: true, partes: [textoLista.texto] });
     for (const [ferramenta, tipo] of [['ver_times', 'times'], ['artilheiros', 'artilheiro'], ['garcons', 'garcom'], ['ranking', 'ranking']] as const) {
       expect(await achar(fs, ferramenta).executar({})).toEqual(new TextoPronto('Quem mais fez gol em novembro\n🥇 Pepe 5', 'lista'));
       expect(c.consultar).toHaveBeenLastCalledWith(tipo, expect.any(Date));

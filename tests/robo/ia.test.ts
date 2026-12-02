@@ -352,6 +352,13 @@ describe('perguntar (Claude)', () => {
     expect(listaTexto.length).toBeGreaterThan(500);
   });
 
+  it('a lista que já é a resposta inteira (semFala) sai sozinha: a fala que diz "tá aí em cima, sem mudança" não vai junto', async () => {
+    const listaTexto = 'Não mudou nada desde a última\n\nPelada 11/11 - 20:30-22:30\n\n1. Zé (M) ✅\n\nInteressados pra diarista\n1.';
+    const verLista = ferramenta('ver_lista', async () => new TextoPronto(listaTexto, 'lista', undefined, [], true, [listaTexto]));
+    const { cliente } = falso(chamada('ver_lista', {}), texto('A lista tá aí em cima, sem mudança desde a última\n\nSó falta o Zé confirmar'));
+    expect(await perguntarEmPartes('qual a lista atual da pelada de hoje?', base(cliente, [verLista]))).toEqual([listaTexto]);
+  });
+
   describe('sorteio pela IA', () => {
     const PROPOSTA = '🎲 Times sorteados:\n\n⚪ Branco (7,0)\n- Ana 7,0\n\nConfirma? Responda *sim* em até 10 minutos ✅';
     const sorteio = (executar = vi.fn(async () => new TextoPronto(PROPOSTA, 'sorteio'))) => ferramenta('pedir_sorteio', executar, { sorteio: true });
