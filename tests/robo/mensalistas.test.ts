@@ -27,6 +27,8 @@ let privado: { i: number; partes: string[] }[];
 let diarias: { data: string; nomes: string[] }[];
 let soltas: number[][];
 let grupoFora: boolean;
+/** O motivo da recusa quando o grupo não recebe (sem dizer, o horário de silêncio). */
+let grupoErro: string | null;
 let m: Mensalistas;
 
 const novo = () =>
@@ -35,7 +37,7 @@ const novo = () =>
     gestores: 2,
     pixChave: 'chave@pix',
     enviarGrupo: async (partes) => {
-      if (grupoFora) throw new Error('silêncio');
+      if (grupoFora) throw new Error(grupoErro ?? 'silêncio');
       grupo.push(partes.join(' | '));
     },
     enviarGestor: async (i, partes) => void privado.push({ i, partes }),
@@ -68,7 +70,7 @@ beforeEach(async () => {
   ids = {};
   for (const nome of ['Ana', 'Bia', 'Caio', 'Davi', 'Zeca']) ids[nome] = (await db.insert(jogadores).values({ nome }).returning())[0].id;
   await definirMensalistas(db, '2026-11', [ids.Ana, ids.Bia, ids.Caio]);
-  [grupo, privado, diarias, soltas, grupoFora] = [[], [], [], [], false];
+  [grupo, privado, diarias, soltas, grupoFora, grupoErro] = [[], [], [], [], false, null];
   m = novo();
   await semApresentacao();
 });
@@ -699,6 +701,18 @@ describe('rotina do mês', () => {
     expect(r).toEqual(['Envio no grupo: "Quarta começa 20h", certo?']);
     await diz('sim', PEPE);
     expect(grupo.at(-1)).toBe('Quarta começa 20h');
+  });
+  it('mensagem repetida que o WhatsApp recusa não vira "entre 22h e 8h" às 15h', async () => {
+    await abrir();
+    grupoFora = true;
+    grupoErro = 'zapgate recusou (duplicate_content): o mesmo texto acabou de ir para esta conversa';
+    const r = (await m.executar({ tipo: 'aviso', texto: 'Galera, bora pagar' }, MARCO, em('2026-12-02T15:16:00'))).join(' ');
+    expect(r).not.toMatch(/22h/);
+    expect(r).toMatch(/acabou de ir/);
+    grupoErro = 'zapgate recusou (hourly_limit): limite de mensagens por hora';
+    expect((await diz('manda os mensalistas no grupo', MARCO, em('2026-12-02T15:20:00')))!.join(' ')).not.toMatch(/22h/);
+    grupoErro = null;
+    expect((await diz('manda os mensalistas no grupo', MARCO, em('2026-12-02T15:30:00')))!.join(' ')).toMatch(/22h e 8h/);
   });
   it('a data limite se combina com o dono antes de abrir: data, sem data, e muda depois', async () => {
     await M.definirValor(db, 4400, SEG);

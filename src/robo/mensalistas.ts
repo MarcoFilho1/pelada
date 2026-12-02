@@ -165,6 +165,8 @@ export type Novidades = { dia: string; linhas: string[] };
 export class Mensalistas {
   /** Quem fez a última mudança por aqui (o "desfaz" sozinho vale para ela até mexerem na lista da semana). */
   private desfazDe = new Set<number>();
+  /** Por que a última mensagem ao grupo não saiu. */
+  private ultimaFalhaNoGrupo = '';
 
   /** Quantas perguntas já fiz a cada um, e a quem a última coisa que eu disse foi uma pergunta minha. */
   private perguntas = new Map<number, number>();
@@ -1033,14 +1035,14 @@ export class Mensalistas {
       case 'divulgar': {
         const m = await M.lerMes(db, a.mes);
         if (!m) return [`A mensalidade de ${mesCurto(a.mes)} ainda não foi aberta`];
-        return (await this.tentarGrupo([...partesDaDivulgacao(m, this.d.pixChave, now, await this.querem(m)), ...(a.extra ? a.extra.split('\n') : [])])) ? feito('Mandei lá no grupo', [], 'mandou os mensalistas no grupo') : ['Não consegui mandar no grupo agora. Entre 22h e 8h eu não começo conversa'];
+        return (await this.tentarGrupo([...partesDaDivulgacao(m, this.d.pixChave, now, await this.querem(m)), ...(a.extra ? a.extra.split('\n') : [])])) ? feito('Mandei lá no grupo', [], 'mandou os mensalistas no grupo') : this.naoSaiuNoGrupo();
       }
       case 'lembrar': {
         const ok = await this.lembrarNoGrupo(a.mes, now, a.extra);
-        return ok === 'ninguem' ? ['Não tem ninguém pra lembrar'] : ok ? feito('Lembrei no grupo', [], 'lembrei no grupo quem falta pagar') : ['Não consegui mandar agora, entre 22h e 8h eu não começo conversa'];
+        return ok === 'ninguem' ? ['Não tem ninguém pra lembrar'] : ok ? feito('Lembrei no grupo', [], 'lembrei no grupo quem falta pagar') : this.naoSaiuNoGrupo();
       }
       case 'aviso':
-        return (await this.tentarGrupo([...a.partes, ...(a.extra ? a.extra.split('\n') : [])])) ? feito('Mandei lá no grupo', [], 'mandou um aviso no grupo') : ['Não consegui mandar no grupo agora. Entre 22h e 8h eu não começo conversa'];
+        return (await this.tentarGrupo([...a.partes, ...(a.extra ? a.extra.split('\n') : [])])) ? feito('Mandei lá no grupo', [], 'mandou um aviso no grupo') : this.naoSaiuNoGrupo();
       case 'agendar': {
         const partes = [...(a.partes ?? []), ...(a.extra ? a.extra.split('\n') : [])];
         await agendar(db, { em: a.em, oque: a.oque, quem: g.indice, ...(partes.length ? { partes } : {}) }, now);
@@ -1234,9 +1236,18 @@ export class Mensalistas {
       await this.d.enviarGrupo(partes);
       return true;
     } catch (e) {
+      this.ultimaFalhaNoGrupo = (e as Error).message;
       this.d.log(`mensalistas: mensagem no grupo não saiu: ${(e as Error).message}`);
       return false;
     }
+  }
+
+  /** O porquê de verdade quando o grupo não recebeu (não culpa o horário de silêncio por tudo). */
+  private naoSaiuNoGrupo(): string[] {
+    const e = this.ultimaFalhaNoGrupo;
+    if (/duplicate_content/.test(e)) return ['Não saiu: essa mesma mensagem acabou de ir pro grupo, e o WhatsApp não deixa repetir igualzinho'];
+    if (/silêncio|silencio|quiet_hours|23:00/.test(e)) return ['Não consegui mandar no grupo agora. Entre 22h e 8h eu não começo conversa'];
+    return ['Não consegui mandar no grupo agora, o WhatsApp não deixou. Tenta de novo daqui a pouco'];
   }
 
   /** O aviso de abertura no grupo (uma vez por mês). */
