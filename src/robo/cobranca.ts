@@ -16,6 +16,8 @@ export type Pagamento = {
   /** Nome de quem pagou, lido no comprovante. */
   pagador?: string | null;
   valor?: number | null;
+  /** Sem dono e já contado ao dono: não volta nos próximos avisos (03/12: voltava em todos). */
+  avisado?: boolean;
 };
 
 export type Cobranca = {
@@ -144,10 +146,12 @@ export function horaDeAvisarDono(c: Cobranca | null | undefined, now: Date): boo
 }
 
 /** A situação para o dono: quem pagou, quem falta e comprovantes sem dono. */
-export function textoParaODono(c: Cobranca): string {
+/** `todos`: quando perguntam, os sem dono já avisados também aparecem. */
+export function textoParaODono(c: Cobranca, op: { todos?: boolean } = {}): string {
   const pagaram = c.diaristas.filter((d) => jaPagou(c, d.jogadorId));
   const faltam = c.diaristas.filter((d) => !jaPagou(c, d.jogadorId));
-  const semDono = c.pagos.filter((p) => p.jogadorId === null);
+  // Sem dono e ainda não contado; a mesma mensagem guardada duas vezes (antes do conserto de 03/12) conta uma.
+  const semDono = c.pagos.filter((p, i) => p.jogadorId === null && (op.todos || !p.avisado) && c.pagos.findIndex((x) => x.jogadorId === null && x.mensagemId === p.mensagemId) === i);
   const dia = diaMes(c.data);
   const linhas = !faltam.length
     ? [`Do Pix de ${dia} todo mundo pagou`]
@@ -159,6 +163,11 @@ export function textoParaODono(c: Cobranca): string {
     linhas.push(`${semDono.length === 1 ? 'Chegou um comprovante' : 'Chegaram comprovantes'} de ${nomes(semDono.map((p) => (p.pagador ? `${p.nome} (no comprovante: ${p.pagador})` : p.nome)))} e não sei quem ${semDono.length === 1 ? 'é' : 'são'}`);
   }
   return linhas.join('\n\n');
+}
+
+/** Depois do aviso ao dono: os comprovantes sem dono já foram contados e não voltam no próximo. */
+export function semDonoAvisados(c: Cobranca): Cobranca {
+  return { ...c, pagos: c.pagos.map((p) => (p.jogadorId === null ? { ...p, avisado: true } : p)) };
 }
 
 /** Os diaristas que ainda não pagaram. */
