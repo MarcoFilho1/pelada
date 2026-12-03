@@ -3,6 +3,7 @@ import {
   ESPERA_AVISO_DONO_MS,
   casarDiarista,
   cobrancaAtiva,
+  comprovanteJaGuardado,
   horaDeAvisarDono,
   novaCobranca,
   prazoDaCobranca,
@@ -72,6 +73,25 @@ describe('cobrança do Pix', () => {
     expect(textoParaODono(c)).toBe(
       'Do Pix de 25/11, já pagaram Caio e João Pedro\n\nFalta João Victor e Renan\n\nChegou um comprovante de Zé do Zap (no comprovante: JOSE SANTOS) e não sei quem é',
     );
+  });
+
+  it('o mesmo comprovante chegando de novo (mesma mensagem) não vira dois comprovantes sem dono', () => {
+    const now = t('2026-11-25T22:50:00-03:00');
+    const zeca = { jogadorId: null, nome: 'Zeca', quando: now.toISOString(), mensagemId: 'MSG1', pagador: 'JOSE CARLOS' };
+    let c = registrarPagamento(c0(), zeca, now);
+    expect(comprovanteJaGuardado(c, 'MSG1')).toBe(true);
+    expect(comprovanteJaGuardado(c, 'MSG2')).toBe(false);
+    c = registrarPagamento(c, zeca, new Date(now.getTime() + 30_000));
+    expect(c.pagos).toHaveLength(1);
+    expect(textoParaODono(c)).toContain('Chegou um comprovante de Zeca (no comprovante: JOSE CARLOS) e não sei quem é');
+    // Outra mensagem da mesma pessoa (pagou por dois) continua contando.
+    c = registrarPagamento(c, { ...zeca, mensagemId: 'MSG2' }, now);
+    expect(c.pagos).toHaveLength(2);
+    // As marcações na mão dividem o mesmo id: nenhuma delas é "repetida".
+    c = registrarPagamento(c, { jogadorId: 1, nome: 'Caio', quando: '', mensagemId: 'manual' }, now);
+    c = registrarPagamento(c, { jogadorId: 2, nome: 'João Pedro', quando: '', mensagemId: 'manual' }, now);
+    expect(comprovanteJaGuardado(c, 'manual')).toBe(false);
+    expect(c.pagos).toHaveLength(4);
   });
 
   it('todo mundo pagou', () => {

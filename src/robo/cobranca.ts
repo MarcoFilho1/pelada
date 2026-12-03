@@ -124,8 +124,14 @@ export function jaPagou(c: Cobranca, jogadorId: number): boolean {
   return c.pagos.some((p) => p.jogadorId === jogadorId);
 }
 
+/** A mesma mensagem já virou pagamento? O ZapGate pode entregar a mesma foto de novo; as marcações na mão dividem o id 'manual'. */
+export function comprovanteJaGuardado(c: Cobranca, mensagemId: string): boolean {
+  return mensagemId !== 'manual' && c.pagos.some((p) => p.mensagemId === mensagemId);
+}
+
 /** Guarda o comprovante e marca o aviso ao dono (o primeiro de uma leva espera os próximos). */
 export function registrarPagamento(c: Cobranca, p: Pagamento, now: Date): Cobranca {
+  if (comprovanteJaGuardado(c, p.mensagemId)) return c;
   return {
     ...c,
     pagos: [...c.pagos, p],
