@@ -35,7 +35,7 @@ import { apelidosDoEnv, calvinhoDoEnv, configDasRespostas, podeGravarLista, resp
 import { anuncioDeGuardado, anuncioParaGuardar, deGuardada, ehAdmin, importarTimesColados, paraGuardar, propostaVencida, salvarProposta, sortearTimesDaNoite, trocarNaProposta, type Proposta } from './sorteio-zap';
 import { PedidosDoPrivado } from './juntar';
 import { Mensalistas, type Gestor, type Novidades } from './mensalistas';
-import { decidirComprovante } from './mensalistas-comprovante';
+import { decidirComprovante, diaristaDaLegenda } from './mensalistas-comprovante';
 import { apelidosDoRobo, chamouPeloApelido } from './chamado';
 import { legendaEhNome } from './mensalistas-comandos';
 import { acharJogador } from '@/domain/nome';
@@ -1049,7 +1049,8 @@ async function laco(): Promise<void> {
     const nomesDeQuemMandou = m.privado ? [m.texto] : [telefoneDoJogador, m.remetenteNome];
     // Diária antiga (de pelada que já fechou) de quem mandou: o comprovante pode ser dela.
     const antigas = (await historicoDiarias.todos(now).catch(() => [])).filter((r) => r.data !== c?.data);
-    const devedorAntigo = casarPessoa(devedores(dividas(antigas)), nomesDeQuemMandou);
+    const quemDeve = devedores(dividas(antigas));
+    const devedorAntigo = (m.privado ? null : diaristaDaLegenda(quemDeve, m.texto)) ?? casarPessoa(quemDeve, nomesDeQuemMandou);
     if (!c && !aPagar.some((x) => x.deve) && !devedorAntigo) return false;
     if (!ia || !clienteIA) {
       log('comprovante: a IA está desligada, não dá para conferir a imagem');
@@ -1062,7 +1063,7 @@ async function laco(): Promise<void> {
       return false;
     }
     // Quem já pagou tudo pode mandar foto à vontade (resenha, print): não gasta IA.
-    const pelosNomes = c ? casarDiarista(c, nomesDeQuemMandou) : null;
+    const pelosNomes = c ? casarDiarista(c, m.privado ? nomesDeQuemMandou : [diaristaDaLegenda(c.diaristas, m.texto)?.nome, ...nomesDeQuemMandou]) : null;
     const deveMensalidade = casarPessoa(aPagar.filter((x) => x.deve), nomesDeQuemMandou);
     if (c && pelosNomes && jaPagou(c, pelosNomes.jogadorId) && !deveMensalidade) return false;
     const wa = await conexao!;
@@ -1090,6 +1091,7 @@ async function laco(): Promise<void> {
       leitura,
       doTelefone: telefoneDoJogador,
       remetente: m.privado ? m.texto : m.remetenteNome,
+      legenda: m.privado ? null : m.texto,
       doMes: aPagar,
       diaristas: c?.diaristas ?? null,
       diariaCentavos: pix ? lerValor(pix.valor) : null,
