@@ -798,6 +798,8 @@ export class Mensalistas {
     const deve = (i: M.ItemDoMes) => ['aberta', 'retirada', 'dispensada'].includes(i.situacao);
     const porMes = new Map<string, { m: M.MesAberto; pessoas: M.ItemDoMes[] }>();
     const diarias: string[] = [];
+    /** Pagaram a mensalidade sem estar na lista: entram no mês atual já pagos, depois do sim. */
+    const novos: Pessoa[] = [];
     for (const t of p.nomes) {
       const naDiaria = p.certo ? null : this.d.diariaDe(t);
       const achados: { m: M.MesAberto; i: M.ItemDoMes }[] = [];
@@ -828,11 +830,10 @@ export class Mensalistas {
         porMes.set(m.mes, l);
       } else if (naDiaria) diarias.push(naDiaria.nome);
       else if (achados.length) return [`${achados[0].i.nome} já tava com a mensalidade paga`];
-      else if (p.certo && meses[0].mes === mesDaVez(now) && p.nomes.length === 1 && (await this.jogadorUnico(t))) {
-        // Pagou a mensalidade sem estar na lista (03/12): entra no mês atual já pago, depois do sim.
+      else if (p.certo && meses[0].mes === mesDaVez(now) && (await this.jogadorUnico(t))) {
+        // Pagou a mensalidade sem estar na lista (03/12), sozinho ou junto com outros nomes.
         const r = (await this.jogadorUnico(t))!;
-        if ((await M.nomesDosMensalistas(this.d.db, meses[0].mes)).length >= MAX_MENSALISTAS) return ['Não tem vaga de mensalista agora'];
-        return this.confirmar({ acao: 'botar', mes: meses[0].mes, pessoas: [{ jogadorId: r.jogadorId, nome: r.nome }], pago: true }, g, now);
+        if (!novos.some((x) => x.jogadorId === r.jogadorId)) novos.push({ jogadorId: r.jogadorId, nome: r.nome });
       } else {
         const s = sugerirNome(t, meses.flatMap((m) => m.itens));
         this.duvidaDeNome = { errado: t, ...(s ? { sugestao: s.nome } : {}) };
@@ -840,8 +841,14 @@ export class Mensalistas {
       }
     }
     if (porMes.size > 1) return ['Essas pessoas devem meses diferentes. Me manda uma de cada vez'];
+    if (novos.length && (await M.nomesDosMensalistas(this.d.db, meses[0].mes)).length + novos.length > MAX_MENSALISTAS) return ['Não tem vaga de mensalista agora'];
     const saida = diarias.map((t) => this.d.marcarDiaria(t, now));
     const unico = [...porMes.values()][0];
+    if (novos.length) {
+      const botar: Acao = { acao: 'botar', mes: meses[0].mes, pessoas: novos, pago: true };
+      const pagou: Acao[] = unico ? [{ acao: 'pagou', mes: unico.m.mes, pessoas: unico.pessoas.map((x) => ({ jogadorId: x.jogadorId, nome: x.nome })) }] : [];
+      return [...saida, ...(await this.confirmar(pagou.length ? { acao: 'varias', acoes: [...pagou, botar] } : botar, g, now))];
+    }
     if (!unico) {
       // Só diária: é outro assunto.
       this.fim = null;
