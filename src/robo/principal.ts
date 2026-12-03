@@ -35,7 +35,7 @@ import { apelidosDoEnv, calvinhoDoEnv, configDasRespostas, podeGravarLista, resp
 import { anuncioDeGuardado, anuncioParaGuardar, deGuardada, ehAdmin, importarTimesColados, paraGuardar, propostaVencida, salvarProposta, sortearTimesDaNoite, trocarNaProposta, type Proposta } from './sorteio-zap';
 import { PedidosDoPrivado } from './juntar';
 import { Mensalistas, type Gestor, type Novidades } from './mensalistas';
-import { decidirComprovante } from './mensalistas-comprovante';
+import { decidirComprovante, diaristaDaLegenda } from './mensalistas-comprovante';
 import { apelidosDoRobo, chamouPeloApelido } from './chamado';
 import { legendaEhNome } from './mensalistas-comandos';
 import { acharJogador } from '@/domain/nome';
@@ -43,7 +43,7 @@ import { rotinaDosMensalistas } from './mensalistas-rotina';
 import * as Mensalidades from '@/server/mensalidades';
 import { mesDaVez, lerValor, quartasDoMes } from '@/domain/mensalidade';
 import { comMaisDiaristas, semDiaristas, MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, casarPessoa, cobrancaAtiva, comprovanteJaGuardado, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
-import { lerComprovante } from './comprovante';
+import { legendaViraConversa, lerComprovante, olharComoComprovante } from './comprovante';
 import { MAX_NATURAIS_POR_DIA, naturalizar } from './natural';
 import { marcaDe } from '@/domain/lista';
 import { fimDePeladaDaVez, paraDeEsperar, textosDoResumo } from './resumo-da-noite';
@@ -516,8 +516,7 @@ async function laco(): Promise<void> {
     if (naturaisDoDia.quantos >= MAX_NATURAIS_POR_DIA) return texto;
     naturaisDoDia.quantos++;
     contadores.gravar('naturais', naturaisDoDia);
-    const novo = await naturalizar(texto, { cliente: clienteIA, modelo: ia.modelo || 'claude-haiku-5-5', para, fixos, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, aoUsar: registrarUso });
-    if (novo === texto) log('aviso natural: a reescrita não serviu ou a IA falhou; foi o texto fixo');
+    const novo = await naturalizar(texto, { cliente: clienteIA, modelo: ia.modelo || 'claude-haiku-5-5', para, fixos, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, aoUsar: registrarUso, aoFalhar: (motivo) => log(`aviso natural: foi o texto fixo (${motivo})`) });
     return novo;
   };
 
@@ -1050,7 +1049,8 @@ async function laco(): Promise<void> {
     const nomesDeQuemMandou = m.privado ? [m.texto] : [telefoneDoJogador, m.remetenteNome];
     // Diária antiga (de pelada que já fechou) de quem mandou: o comprovante pode ser dela.
     const antigas = (await historicoDiarias.todos(now).catch(() => [])).filter((r) => r.data !== c?.data);
-    const devedorAntigo = casarPessoa(devedores(dividas(antigas)), nomesDeQuemMandou);
+    const quemDeve = devedores(dividas(antigas));
+    const devedorAntigo = (m.privado ? null : diaristaDaLegenda(quemDeve, m.texto)) ?? casarPessoa(quemDeve, nomesDeQuemMandou);
     if (!c && !aPagar.some((x) => x.deve) && !devedorAntigo) return false;
     if (!ia || !clienteIA) {
       log('comprovante: a IA está desligada, não dá para conferir a imagem');
@@ -1063,7 +1063,7 @@ async function laco(): Promise<void> {
       return false;
     }
     // Quem já pagou tudo pode mandar foto à vontade (resenha, print): não gasta IA.
-    const pelosNomes = c ? casarDiarista(c, nomesDeQuemMandou) : null;
+    const pelosNomes = c ? casarDiarista(c, m.privado ? nomesDeQuemMandou : [diaristaDaLegenda(c.diaristas, m.texto)?.nome, ...nomesDeQuemMandou]) : null;
     const deveMensalidade = casarPessoa(aPagar.filter((x) => x.deve), nomesDeQuemMandou);
     if (c && pelosNomes && jaPagou(c, pelosNomes.jogadorId) && !deveMensalidade) return false;
     const wa = await conexao!;
@@ -1091,6 +1091,7 @@ async function laco(): Promise<void> {
       leitura,
       doTelefone: telefoneDoJogador,
       remetente: m.privado ? m.texto : m.remetenteNome,
+      legenda: m.privado ? null : m.texto,
       doMes: aPagar,
       diaristas: c?.diaristas ?? null,
       diariaCentavos: pix ? lerValor(pix.valor) : null,
@@ -1508,13 +1509,13 @@ async function laco(): Promise<void> {
       const pedido = chamouPeloApelido(m.texto, apelidosQueChamam);
       if (pedido !== null) m = { ...m, texto: pedido, mencionaORobo: true };
     }
-    // Foto ou PDF no grupo (sem marcar o robô): pode ser comprovante de Pix.
+    // Foto ou PDF no grupo (marcando o robô ou não): pode ser comprovante de Pix.
     const grupoDoPix = m.grupoId === grupoId || (grupoDeTesteDoPix !== null && m.grupoId === grupoDeTesteDoPix);
-    if (m.midia && !m.privado && grupoDoPix && !m.mencionaORobo) {
+    if (olharComoComprovante(m, grupoDoPix)) {
       void emFila(async () => {
-        // Comprovante mandado como resposta ao lembrete também vale; não sendo, a legenda é conversa com o robô.
+        // Comprovante mandado como resposta ao lembrete ou marcando o robô também vale; não sendo, a legenda é conversa com o robô.
         const era = await talvezComprovante(m);
-        if (!era && m.respondeAoRobo && m.texto.trim()) await tratar({ ...m, midia: undefined });
+        if (!era && legendaViraConversa(m)) await tratar({ ...m, midia: undefined });
       }).catch((err) => log(`comprovante: ${(err as Error).message}`));
       return;
     }

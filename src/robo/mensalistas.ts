@@ -25,7 +25,9 @@ export type Acao =
   | { acao: 'aviso'; partes: string[]; visto?: boolean; extra?: string }
   | { acao: 'agendar'; oque: 'lembrar' | 'divulgar' | 'aviso'; em: string; partes?: string[]; visto?: boolean; extra?: string }
   | { acao: 'lembrete_marcado'; mes: string; dia: string; hora: number }
-  | { acao: 'pagou' | 'nao_pagou' | 'dispensa' | 'botar'; mes: string; pessoas: Pessoa[] }
+  | { acao: 'pagou' | 'nao_pagou' | 'dispensa'; mes: string; pessoas: Pessoa[] }
+  /** `pago`: entra já com o mês pago (pagou a mensalidade sem estar na lista). */
+  | { acao: 'botar'; mes: string; pessoas: Pessoa[]; pago?: boolean }
   | { acao: 'tirar'; mes: string; pessoas: Pessoa[]; porNaoPagar: boolean; presenca?: 'joga' | 'nao_joga' }
   | { acao: 'trocar'; mes: string; sai: Pessoa; entra: Pessoa; presenca?: 'joga' | 'nao_joga' }
   /** Vários pedidos na mesma mensagem: um "sim" só. */
@@ -212,6 +214,8 @@ export class Mensalistas {
   /** Quantas perguntas já fiz a cada um, e a quem a última coisa que eu disse foi uma pergunta minha. */
   private perguntas = new Map<number, number>();
   private ultimaFoiPergunta = new Map<number, string>();
+  /** A quem foi a última pergunta (no grupo de organização, o mesmo índice é de todos). */
+  private perguntadoA = new Map<number, string>();
 
   /** O nome que não deu para resolver no pedido de agora. */
   private duvidaDeNome: { errado: string; sugestao?: string } | null = null;
@@ -257,9 +261,18 @@ export class Mensalistas {
     return this.perguntas.get(indice) ?? 0;
   }
 
-  /** Respondi a esta pessoa: se não foi com uma pergunta nova, um "sim" solto já não é para a antiga. */
-  respondeu(indice: number, antes: number, local = ''): void {
-    if (this.quantasPerguntas(indice) === antes && this.ultimaFoiPergunta.get(indice) === local) this.ultimaFoiPergunta.delete(indice);
+  /**
+   * Respondi a esta pessoa: se não foi com uma pergunta nova, um "sim" solto já não é para a antiga.
+   * No grupo de organização a pergunta é de todos: responder outro organizador, de outro assunto, não tira a vez de quem pediu.
+   */
+  respondeu(indice: number, antes: number, local = '', quem?: string): void {
+    if (this.quantasPerguntas(indice) !== antes) {
+      if (quem) this.perguntadoA.set(indice, quem);
+      else this.perguntadoA.delete(indice);
+      return;
+    }
+    const outro = !!quem && !!this.perguntadoA.get(indice) && this.perguntadoA.get(indice) !== quem;
+    if (this.ultimaFoiPergunta.get(indice) === local && !outro) this.ultimaFoiPergunta.delete(indice);
   }
 
   /** O robô mandou outra coisa no privado dos organizadores (times, bateria, Pix). */
@@ -489,6 +502,12 @@ export class Mensalistas {
     const a = acharJogador(texto, candidatos);
     if (!a) return null;
     return 'jogador' in a ? a.jogador : a;
+  }
+
+  /** O jogador cadastrado com esse nome, se só um combina. */
+  private async jogadorUnico(texto: string): Promise<Pessoa | null> {
+    const r = this.achar(texto, await this.todos());
+    return r && !('varios' in r) ? r : null;
   }
 
   private async todos(): Promise<Pessoa[]> {
@@ -809,7 +828,12 @@ export class Mensalistas {
         porMes.set(m.mes, l);
       } else if (naDiaria) diarias.push(naDiaria.nome);
       else if (achados.length) return [`${achados[0].i.nome} já tava com a mensalidade paga`];
-      else {
+      else if (p.certo && meses[0].mes === mesDaVez(now) && p.nomes.length === 1 && (await this.jogadorUnico(t))) {
+        // Pagou a mensalidade sem estar na lista (03/12): entra no mês atual já pago, depois do sim.
+        const r = (await this.jogadorUnico(t))!;
+        if ((await M.nomesDosMensalistas(this.d.db, meses[0].mes)).length >= MAX_MENSALISTAS) return ['Não tem vaga de mensalista agora'];
+        return this.confirmar({ acao: 'botar', mes: meses[0].mes, pessoas: [{ jogadorId: r.jogadorId, nome: r.nome }], pago: true }, g, now);
+      } else {
         const s = sugerirNome(t, meses.flatMap((m) => m.itens));
         this.duvidaDeNome = { errado: t, ...(s ? { sugestao: s.nome } : {}) };
         return s ? [naoAchei(t, meses.flatMap((m) => m.itens))] : [`Não achei ${t} nos mensalistas desse mês`, 'Como é o nome? Se for pagamento de diária, me fala também'];
@@ -948,9 +972,10 @@ export class Mensalistas {
         if (a.presenca === 'nao_joga') return `Vou tirar ${nomes(a.pessoas)} dos mensalistas de ${mesCurto(a.mes)} e da lista de quarta também`;
         return `Vou tirar ${nomes(a.pessoas)} da lista de mensalistas de ${mesCurto(a.mes)}. ${plural(a.pessoas.length, 'Continua', 'Continuam')} no grupo e ${plural(a.pessoas.length, 'pode', 'podem')} jogar como diarista`;
       case 'botar':
+        if (a.pago) return `Vou colocar ${nomes(a.pessoas)} de mensalista em ${mesCurto(a.mes)} e marcar como ${plural(a.pessoas.length, 'pago', 'pagos')}`;
         return a.mes === mesDaVez(now)
           ? `Vou colocar ${nomes(a.pessoas)} de mensalista em ${mesCurto(a.mes)}`
-          : `${mesCurto(mesDaVez(now))} já começou, então ${nomes(a.pessoas)} ${plural(a.pessoas.length, 'entra', 'entram')} de mensalista em ${mesCurto(a.mes)}. Até lá joga como diarista`;
+          : `Vou colocar ${nomes(a.pessoas)} de mensalista a partir de ${mesCurto(a.mes)}, porque ${mesCurto(mesDaVez(now))} já começou. Até lá ${plural(a.pessoas.length, 'ele joga', 'eles jogam')} como diarista${a.pessoas.length > 1 ? 's' : ''}`;
       case 'varias': {
         const l: string[] = [];
         for (const x of a.acoes) l.push(await this.frase(x, now));
@@ -1121,6 +1146,12 @@ export class Mensalistas {
           return feito(`Fechado, ${nomes(a.pessoas)} ${plural(a.pessoas.length, 'entra', 'entram')} em ${mesCurto(a.mes)}`);
         }
         await M.botarMensalistas(db, a.mes, quais, d);
+        if (a.pago) {
+          await M.marcarPagas(db, a.mes, quais, { ...op(`marcar ${nomes(a.pessoas)} como ${plural(a.pessoas.length, 'pago', 'pagos')}`), origem: 'manual' });
+          // Pagou o mês: a primeira quarta, que ele jogou como diarista, já está dentro da mensalidade.
+          if (primeiraQuarta(a.mes) <= dataDe(now)) this.d.naoCobrarDiaria(primeiraQuarta(a.mes), quais);
+          return feito(`Pronto, ${nomes(a.pessoas)} ${plural(a.pessoas.length, 'é mensalista', 'são mensalistas')} em ${mesCurto(a.mes)} e já ${plural(a.pessoas.length, 'tá pago', 'tão pagos')}`, [await this.quantoFalta(a.mes)]);
+        }
         return feito(`${nomes(a.pessoas)} ${plural(a.pessoas.length, 'é mensalista', 'são mensalistas')} em ${mesCurto(a.mes)}`);
       }
       case 'trocar': {

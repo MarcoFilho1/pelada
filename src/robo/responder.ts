@@ -37,7 +37,7 @@ import { INICIO_CANCELADA, montarMensagem } from './mensagem';
 import { TEXTO_SEM_TIMES } from './consultas';
 import { emMensagensCurtas, variar } from './persona';
 import { TEXTO_SO_GESTOR, type Gestor, type Mensalistas } from './mensalistas';
-import { interpretarMensalistas, lerNomes, lerResposta, simNatural, numeroDoMes, querSerMensalista, pedeParaSairDosMensalistas, type Pedido } from './mensalistas-comandos';
+import { agoraNao, interpretarMensalistas, lerNomes, lerResposta, simNatural, numeroDoMes, querSerMensalista, pedeParaSairDosMensalistas, type Pedido } from './mensalistas-comandos';
 import { MODELO_PADRAO, TEXTO_MAX_MUDANCAS } from './ia';
 import { EnvioIncerto, ErroDeLimite } from './limite';
 import { listaNoTexto } from './listas-vivas';
@@ -1711,7 +1711,7 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
     ferramenta('mensalidade_valor', 'Define o valor da mensalidade. Só quando o organizador disser o valor novo.', comTextos({ valor: 'O valor, ex.: "44".' }), (a) => ({ tipo: 'valor', valor: campo(a, 'valor') })),
     {
       nome: 'mensalidade_responder',
-      descricao: 'A resposta do organizador à pergunta de mensalistas que está em aberto. Só se ele respondeu claramente; "exceto" traz os nomes que ele pediu para deixar de fora, e "somente" os únicos que ele quer (vazios se nenhum). Na dúvida entre os dois, pergunte.',
+      descricao: 'A resposta do organizador à pergunta de mensalistas que está em aberto. Só se ele respondeu claramente; se ele pede de novo o mesmo que a pergunta propõe (mesmo começando com "não", como em "não, coloca a partir do mês que vem" para "vou colocar ele a partir de janeiro"), é "sim". "exceto" traz os nomes que ele pediu para deixar de fora, e "somente" os únicos que ele quer (vazios se nenhum). Na dúvida entre os dois, pergunte.',
       parametros: comTextos({ resposta: '"sim" ou "nao".', exceto: 'Nomes para deixar de fora, separados por vírgula, ou vazio.', somente: 'Os únicos nomes que valem, separados por vírgula, ou vazio.' }),
       altera: true,
       async executar(args) {
@@ -1788,10 +1788,11 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
   if (quemCuida && r) {
     const { conversa } = c.mensalistas!;
     const perguntou = conversa.quantasPerguntas(quemCuida.indice) !== perguntasAntes;
-    conversa.respondeu(quemCuida.indice, perguntasAntes, quemCuida.local);
+    conversa.respondeu(quemCuida.indice, perguntasAntes, quemCuida.local, quemCuida.nome);
     // Respondeu outro assunto com uma pergunta de mensalidade no ar: ela volta no fim, para o assunto não se perder.
     const pediuAjuda = cmd.tipo === 'ajuda' || cmd.tipo === 'ajuda_completa';
-    if (!deMensalista && !perguntou && !pediuAjuda && !/\?\s*$/u.test(r.texto)) {
+    // Quem disse que vê depois ("quando chegar do trabalho eu resolvo") não recebe a pergunta de volta.
+    if (!deMensalista && !perguntou && !pediuAjuda && !agoraNao(m.texto) && !/\?\s*$/u.test(r.texto)) {
       const volta = await conversa.retomar(quemCuida.indice, m.quando, quemCuida.local).catch(() => null);
       if (volta) {
         try {

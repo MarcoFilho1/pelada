@@ -443,6 +443,8 @@ describe('resenha e mensagens em partes', () => {
     expect(SISTEMA).toMatch(/CR7, Messi ou Jonas/);
     expect(SISTEMA).toMatch(/Nunca invente jogador, número ou data/);
     expect(SISTEMA).toMatch(/nunca use a palavra "careca"/i);
+    // 03/12: no próprio grupo, disse que não conferia comprovante e mandou "mandar no grupo".
+    expect(SISTEMA).toContain('peça a foto ali mesmo, sem dizer que não confere e sem mandar ir para o grupo onde a pessoa já está');
   });
 
   it('a fala sai em uma mensagem por parágrafo; os textos prontos vêm inteiros depois', async () => {
@@ -637,5 +639,22 @@ describe('o que o robô sabe de cor', () => {
   });
   it('o endereço da pelada está nas instruções (25/11: pediram no grupo e ele não sabia)', () => {
     expect(SISTEMA).toContain('Rua Dr. San Juan, 193 - Estados, João Pessoa - PB, CEP 58030-226');
+  });
+  // 03/12: "Gianluca eu vou marcar como pago em dezembro, bora?" saiu junto com a pergunta pronta, que já pedia o sim.
+  it('a pergunta pronta da ferramenta não sai repetida pela fala da IA', async () => {
+    const mensal = ferramenta('mensalidade_pagou', vi.fn(async () => new TextoPronto('Vou marcar Gianluca como pago em dezembro\n\nPosso fazer?', 'acao', undefined, [], true, ['Vou marcar Gianluca como pago em dezembro', 'Posso fazer?'])), { altera: true });
+    const pix = ferramenta('marcar_pagamento_do_pix', vi.fn(async () => new TextoPronto('Marquei Lucas Santana', 'acao', undefined, ['Lucas Santana'])), { altera: true });
+    const { cliente } = falso(chamada('mensalidade_pagou', { nomes: ['gianluca'] }), chamada('marcar_pagamento_do_pix', { nome: 'lucas santana' }), texto('Gianluca eu vou marcar como pago em dezembro, bora?\n\nLucas Santana marcado'));
+    const saida = await perguntarEmPartes('gianluca pagou mensal e lucas santana a diaria', base(cliente, [mensal, pix]));
+    expect(saida.filter((p) => p.endsWith('?'))).toEqual(['Vou marcar Gianluca como pago em dezembro\n\nPosso fazer?']);
+    expect(saida).toContain('Marquei Lucas Santana');
+  });
+
+  it('pergunta da fala sobre outra coisa continua', async () => {
+    const mensal = ferramenta('mensalidade_pagou', vi.fn(async () => new TextoPronto('Vou marcar Gianluca como pago em dezembro\n\nPosso fazer?', 'acao', undefined, [], true, ['Vou marcar Gianluca como pago em dezembro', 'Posso fazer?'])), { altera: true });
+    const pix = ferramenta('marcar_pagamento_do_pix', vi.fn(async () => new TextoPronto('Marquei Lucas Santana', 'acao', undefined, ['Lucas Santana'])), { altera: true });
+    const { cliente } = falso(chamada('mensalidade_pagou', { nomes: ['gianluca'] }), chamada('marcar_pagamento_do_pix', { nome: 'lucas santana' }), texto('E o Bartolomeu, já pagou a quarta passada?'));
+    const saida = await perguntarEmPartes('gianluca pagou mensal e lucas santana a diaria', base(cliente, [mensal, pix]));
+    expect(saida).toContain('E o Bartolomeu, já pagou a quarta passada?');
   });
 });

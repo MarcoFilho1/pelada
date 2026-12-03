@@ -12,6 +12,8 @@ export type Entrada = {
   doTelefone?: string | null;
   /** O nome do WhatsApp de quem mandou (ou a legenda, no privado de quem cuida). */
   remetente?: string | null;
+  /** A legenda da foto no grupo ("Diaria de Lucas"): diz de quem é a diária, mesmo quando outro manda. */
+  legenda?: string | null;
   /** Todo mundo do mês, inclusive quem já pagou: sem eles, o comprovante de um cairia em outro de nome parecido. */
   doMes: (Pessoa & { valorCentavos: number; deve: boolean })[];
   /** A cobrança dos diaristas, se está aberta. */
@@ -46,9 +48,25 @@ function inteiro<T extends Pessoa>(pessoas: T[], texto: string | null | undefine
   return melhores.length === 1 ? melhores[0] : null;
 }
 
+/**
+ * O único diarista que a legenda cita, pelo nome inteiro ou pelo primeiro nome ("Diaria de Lucas" → Lucas Santana).
+ * Cita mais de um, ou ninguém: `null`.
+ */
+export function diaristaDaLegenda(diaristas: Pessoa[], legenda: string | null | undefined): Pessoa | null {
+  if (!legenda?.trim()) return null;
+  const ps = new Set(pedacos(legenda));
+  const inteiros = diaristas.filter((d) => pedacos(d.nome).every((x) => ps.has(x)));
+  const citados = inteiros.length ? inteiros : diaristas.filter((d) => ps.has(pedacos(d.nome)[0]));
+  return citados.length === 1 ? citados[0] : null;
+}
+
 export function decidirComprovante(e: Entrada): Decisao {
   const { leitura: l, doMes, diaristas } = e;
   if (!l.ehComprovante) return { tipo: 'ignorar' };
+  // A legenda diz de quem é a diária (03/12: um mensalista pagou a de outro e escreveu "Diaria de Lucas").
+  const daLegenda = diaristas ? diaristaDaLegenda(diaristas, e.legenda) : null;
+  const centavosLidos = l.valor === null ? null : Math.round(l.valor * 100);
+  if (daLegenda && (centavosLidos === null || centavosLidos === e.diariaCentavos)) return { tipo: 'diaria', pessoa: daLegenda };
   const nomes = [e.doTelefone, e.remetente, l.pagador];
   const diarista = diaristas ? casarPessoa(diaristas, nomes) : null;
   const daDiaria: Decisao = diaristas ? { tipo: 'diaria', pessoa: diarista } : { tipo: 'ignorar' };
