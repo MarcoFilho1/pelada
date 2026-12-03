@@ -1894,7 +1894,7 @@ describe('mensalistas no responder', () => {
     const { k, c } = com(conversa(), { anuncio: { atual: { texto: 'x', quemPropos: ADMIN, quemProposNome: 'Zeca', peladaId: 1, criadoEm: t('2026-11-10T15:00:00') } as AnuncioPendente } });
     await responder(privado('sim'), c);
     expect(k.tratar).toHaveBeenCalledWith('sim', expect.anything(), expect.any(Date), { temTimes: true });
-    expect(k.respondeu).toHaveBeenCalledWith(0, 0, undefined);
+    expect(k.respondeu).toHaveBeenCalledWith(0, 0, undefined, expect.any(String));
   });
   it('a lista da semana toma de volta o "desfaz"', async () => {
     const k = conversa();
@@ -1920,6 +1920,16 @@ describe('mensalistas no responder', () => {
     k.retomou.mockClear();
     await responder(privado('e aí'), { ...c, perguntar: vi.fn(async () => 'Quer ver a lista?') });
     expect(k.retomou).not.toHaveBeenCalled();
+  });
+  it('quem disse que vê depois não recebe a pergunta de volta no fim (03/12)', async () => {
+    const { k, c } = com();
+    k.tratar.mockResolvedValue(null);
+    k.retomar.mockResolvedValue('E sobre Fulano, confirma?');
+    for (const t of ['chegar em casa vejo isso', 'depois eu vejo', 'quando chegar em casa eu olho']) {
+      k.retomar.mockClear();
+      await responder(privado(t), { ...c, perguntar: vi.fn(async () => 'Beleza, fica pra depois') });
+      expect([t, k.retomar.mock.calls.length]).toEqual([t, 0]);
+    }
   });
   it('as ferramentas da IA só existem para quem cuida e chamam o mesmo pedido', async () => {
     const { k, c } = com();

@@ -37,7 +37,7 @@ import { INICIO_CANCELADA, montarMensagem } from './mensagem';
 import { TEXTO_SEM_TIMES } from './consultas';
 import { emMensagensCurtas, variar } from './persona';
 import { TEXTO_SO_GESTOR, type Gestor, type Mensalistas } from './mensalistas';
-import { interpretarMensalistas, lerNomes, lerResposta, simNatural, numeroDoMes, querSerMensalista, pedeParaSairDosMensalistas, type Pedido } from './mensalistas-comandos';
+import { agoraNao, interpretarMensalistas, lerNomes, lerResposta, simNatural, numeroDoMes, querSerMensalista, pedeParaSairDosMensalistas, type Pedido } from './mensalistas-comandos';
 import { MODELO_PADRAO, TEXTO_MAX_MUDANCAS } from './ia';
 import { EnvioIncerto, ErroDeLimite } from './limite';
 import { listaNoTexto } from './listas-vivas';
@@ -1791,7 +1791,8 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
     conversa.respondeu(quemCuida.indice, perguntasAntes, quemCuida.local, quemCuida.nome);
     // Respondeu outro assunto com uma pergunta de mensalidade no ar: ela volta no fim, para o assunto não se perder.
     const pediuAjuda = cmd.tipo === 'ajuda' || cmd.tipo === 'ajuda_completa';
-    if (!deMensalista && !perguntou && !pediuAjuda && !/\?\s*$/u.test(r.texto)) {
+    // Quem disse que vê depois ("chegar em casa vejo isso") não recebe a pergunta de volta.
+    if (!deMensalista && !perguntou && !pediuAjuda && !agoraNao(m.texto) && !/\?\s*$/u.test(r.texto)) {
       const volta = await conversa.retomar(quemCuida.indice, m.quando, quemCuida.local).catch(() => null);
       if (volta) {
         try {
