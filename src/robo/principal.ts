@@ -42,7 +42,7 @@ import { acharJogador } from '@/domain/nome';
 import { rotinaDosMensalistas } from './mensalistas-rotina';
 import * as Mensalidades from '@/server/mensalidades';
 import { mesDaVez, lerValor, quartasDoMes } from '@/domain/mensalidade';
-import { comMaisDiaristas, semDiaristas, MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, casarPessoa, cobrancaAtiva, comprovanteJaGuardado, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
+import { comMaisDiaristas, semDiaristas, MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, casarPessoa, cobrancaAtiva, comprovanteJaGuardado, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, semDonoAvisados, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
 import { legendaViraConversa, lerComprovante, olharComoComprovante } from './comprovante';
 import { MAX_NATURAIS_POR_DIA, naturalizar } from './natural';
 import { marcaDe } from '@/domain/lista';
@@ -1264,7 +1264,7 @@ async function laco(): Promise<void> {
       conversaMensalistas?.falouOutraCoisa();
       const naOrg = await avisarNaOrg(emMensagensCurtas(textoParaODono(c)));
       if (!naOrg) await enviarSeparado(await conexao!, destino, textoParaODono(c));
-      estado = { ...estado, cobranca: { ...c, avisarDonoEm: null } };
+      estado = { ...estado, cobranca: { ...semDonoAvisados(c), avisarDonoEm: null } };
       log('aviso do Pix mandado ao dono da pelada');
       // A cópia (para quem acompanha) não atrasa nem desfaz o aviso: falha só fica no log.
       if (telefoneDaCopia && !naOrg) {
@@ -1287,7 +1287,7 @@ async function laco(): Promise<void> {
 
   /** O Pix para os organizadores no privado: a situação e marcar um pagamento na mão. */
   const pixDosOrganizadores = {
-    situacao: () => (cobrancaAtiva(estado.cobranca, new Date()) ? textoParaODono(estado.cobranca) : null),
+    situacao: () => (cobrancaAtiva(estado.cobranca, new Date()) ? textoParaODono(estado.cobranca, { todos: true }) : null),
     /** Na cobrança aberta (o caminho de sempre, sem banco). */
     marcarNaCobranca: (nome: string, now: Date): string => {
       const c = estado.cobranca;
