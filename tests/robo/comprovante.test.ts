@@ -1,6 +1,29 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LeituraIncompleta, lerComprovante, lerResposta } from '@/robo/comprovante';
+import { LeituraIncompleta, fotoNoGrupoDoPix, legendaPedeResposta, lerComprovante, lerResposta } from '@/robo/comprovante';
 import type { ClienteIA } from '@/robo/ia';
+
+describe('foto no grupo do Pix', () => {
+  const foto = { id: 'm1', tipo: 'imagem' as const, mime: 'image/jpeg' };
+  it('marcando o robô na legenda, a foto ainda é conferida como comprovante (03/12)', () => {
+    // "toma aí o comprovante, @robo": a foto ia direto para a conversa e a IA dizia que não conferia comprovante.
+    const m = { midia: foto, privado: false, texto: 'toma ai o comprovante', mencionaORobo: true, respondeAoRobo: false };
+    expect(fotoNoGrupoDoPix(m, true)).toBe(true);
+    // Não sendo comprovante, a legenda que marcou o robô ainda é respondida.
+    expect(legendaPedeResposta(m)).toBe(true);
+  });
+  it('sem foto, no privado ou fora do grupo do Pix, não é conferida', () => {
+    const m = { midia: foto, privado: false, texto: '', mencionaORobo: false, respondeAoRobo: false };
+    expect(fotoNoGrupoDoPix({ ...m, midia: undefined }, true)).toBe(false);
+    expect(fotoNoGrupoDoPix({ ...m, privado: true }, true)).toBe(false);
+    expect(fotoNoGrupoDoPix(m, false)).toBe(false);
+  });
+  it('a legenda só é respondida se falou com o robô e tem texto', () => {
+    const m = { texto: 'olha aí', mencionaORobo: false, respondeAoRobo: false };
+    expect(legendaPedeResposta(m)).toBe(false);
+    expect(legendaPedeResposta({ ...m, respondeAoRobo: true })).toBe(true);
+    expect(legendaPedeResposta({ ...m, texto: ' ', mencionaORobo: true })).toBe(false);
+  });
+});
 
 describe('lerResposta', () => {
   it('lê o JSON, mesmo com texto em volta', () => {

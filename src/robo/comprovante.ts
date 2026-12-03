@@ -26,6 +26,16 @@ const PERGUNTA =
 /** O raciocínio do modelo conta no limite: com 300, a resposta vinha cortada e o comprovante sumia sem aviso (01/12). */
 const MAX_TOKENS_DA_LEITURA = 2000;
 
+/**
+ * Foto ou PDF no grupo do Pix: primeiro vê se é comprovante, mesmo marcando o robô na legenda
+ * ("toma aí o comprovante, @robo"; 03/12, a foto ia direto para a conversa e a IA dizia que não conferia).
+ */
+export const fotoNoGrupoDoPix = (m: { midia?: unknown; privado?: boolean }, grupoDoPix: boolean): boolean => !!m.midia && !m.privado && grupoDoPix;
+
+/** Não sendo comprovante, a legenda que falou com o robô (marcação ou resposta a ele) é conversa. */
+export const legendaPedeResposta = (m: { texto: string; mencionaORobo?: boolean; respondeAoRobo?: boolean }): boolean =>
+  !!m.texto.trim() && !!(m.mencionaORobo || m.respondeAoRobo);
+
 /** A imagem não foi lida: pode ser um comprovante. */
 export class LeituraIncompleta extends Error {}
 

@@ -43,7 +43,7 @@ import { rotinaDosMensalistas } from './mensalistas-rotina';
 import * as Mensalidades from '@/server/mensalidades';
 import { mesDaVez, lerValor, quartasDoMes } from '@/domain/mensalidade';
 import { comMaisDiaristas, semDiaristas, MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, casarPessoa, cobrancaAtiva, comprovanteJaGuardado, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
-import { lerComprovante } from './comprovante';
+import { fotoNoGrupoDoPix, legendaPedeResposta, lerComprovante } from './comprovante';
 import { MAX_NATURAIS_POR_DIA, naturalizar } from './natural';
 import { marcaDe } from '@/domain/lista';
 import { fimDePeladaDaVez, paraDeEsperar, textosDoResumo } from './resumo-da-noite';
@@ -1508,13 +1508,13 @@ async function laco(): Promise<void> {
       const pedido = chamouPeloApelido(m.texto, apelidosQueChamam);
       if (pedido !== null) m = { ...m, texto: pedido, mencionaORobo: true };
     }
-    // Foto ou PDF no grupo (sem marcar o robô): pode ser comprovante de Pix.
+    // Foto ou PDF no grupo (marcando o robô ou não): pode ser comprovante de Pix.
     const grupoDoPix = m.grupoId === grupoId || (grupoDeTesteDoPix !== null && m.grupoId === grupoDeTesteDoPix);
-    if (m.midia && !m.privado && grupoDoPix && !m.mencionaORobo) {
+    if (fotoNoGrupoDoPix(m, grupoDoPix)) {
       void emFila(async () => {
         // Comprovante mandado como resposta ao lembrete também vale; não sendo, a legenda é conversa com o robô.
         const era = await talvezComprovante(m);
-        if (!era && m.respondeAoRobo && m.texto.trim()) await tratar({ ...m, midia: undefined });
+        if (!era && legendaPedeResposta(m)) await tratar({ ...m, midia: undefined });
       }).catch((err) => log(`comprovante: ${(err as Error).message}`));
       return;
     }
