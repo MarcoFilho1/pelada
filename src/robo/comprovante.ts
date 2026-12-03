@@ -2,6 +2,7 @@
 // pagou e quanto. Uma pergunta curta, sem ferramentas.
 import type Anthropic from '@anthropic-ai/sdk';
 import type { ClienteIA, UsoDaIA } from './ia';
+import type { MensagemRecebida } from './responder';
 
 export type LeituraDoComprovante = {
   ehComprovante: boolean;
@@ -25,16 +26,6 @@ const PERGUNTA =
 
 /** O raciocínio do modelo conta no limite: com 300, a resposta vinha cortada e o comprovante sumia sem aviso (01/12). */
 const MAX_TOKENS_DA_LEITURA = 2000;
-
-/**
- * Foto ou PDF no grupo do Pix: primeiro vê se é comprovante, mesmo marcando o robô na legenda
- * ("toma aí o comprovante, @robo"; 03/12, a foto ia direto para a conversa e a IA dizia que não conferia).
- */
-export const fotoNoGrupoDoPix = (m: { midia?: unknown; privado?: boolean }, grupoDoPix: boolean): boolean => !!m.midia && !m.privado && grupoDoPix;
-
-/** Não sendo comprovante, a legenda que falou com o robô (marcação ou resposta a ele) é conversa. */
-export const legendaPedeResposta = (m: { texto: string; mencionaORobo?: boolean; respondeAoRobo?: boolean }): boolean =>
-  !!m.texto.trim() && !!(m.mencionaORobo || m.respondeAoRobo);
 
 /** A imagem não foi lida: pode ser um comprovante. */
 export class LeituraIncompleta extends Error {}
@@ -95,4 +86,17 @@ export async function lerComprovante(
     if (r.stop_reason !== 'max_tokens' && temJson(texto)) return lerResposta(texto);
   }
   throw new LeituraIncompleta('a IA não terminou de ler a imagem');
+}
+
+/**
+ * Foto ou PDF no grupo do Pix: olhada como comprovante antes de tudo, mesmo com o robô marcado na legenda
+ * (03/12: "toma aí o comprovante" com marcação foi direto para a conversa, e a IA disse que não confere comprovante).
+ */
+export function olharComoComprovante(m: MensagemRecebida, grupoDoPix: boolean): boolean {
+  return !!m.midia && !m.privado && grupoDoPix;
+}
+
+/** A foto não era comprovante: a legenda é conversa com o robô só se ela chamou ou respondeu o robô. */
+export function legendaViraConversa(m: MensagemRecebida): boolean {
+  return !!m.texto.trim() && (!!m.mencionaORobo || !!m.respondeAoRobo);
 }

@@ -119,6 +119,27 @@ describe('comandos', () => {
     expect(lista[1]).toBe('Entrou R$ 44 de R$ 132');
     expect((await diz('quem falta pagar a mensalidade'))!.join()).toContain('Faltam Bia e Caio');
   });
+  // 03/12: "bartolomeu pagou mensal" de quem ainda não era mensalista virou "Não achei", e o pagamento se perdeu.
+  it('"pagou mensal" de quem não é mensalista: entra no mês atual já pago, depois do sim', async () => {
+    await abrir();
+    expect(await diz('Davi pagou a mensalidade')).toEqual(['Vou colocar Davi de mensalista em dezembro e marcar como pago', 'Confirma?']);
+    expect(await membros()).not.toContain('Davi');
+    await diz('sim');
+    expect(await membros()).toContain('Davi');
+    expect(await sit('Davi')).toBe('paga');
+  });
+  it('entrando já pago depois da primeira quarta, não deve a diária dela', async () => {
+    await abrir();
+    const qui = em('2026-12-03T10:00:00');
+    await diz('Davi pagou a mensalidade', MARCO, qui);
+    await diz('sim', MARCO, qui);
+    expect(await sit('Davi')).toBe('paga');
+    expect(soltas).toEqual([[ids.Davi]]);
+  });
+  it('"pagou" sem dizer mensal, de quem não é mensalista nem deve diária: pergunta como antes', async () => {
+    await abrir();
+    expect((await diz('Davi pagou'))![0]).toBe('Não achei Davi nos mensalistas desse mês');
+  });
   it('"pagou" de um diarista vai para a diária', async () => {
     await abrir();
     expect(await diz('Zeca pagou')).toEqual(['diária de Zeca']);

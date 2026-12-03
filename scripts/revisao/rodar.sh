@@ -132,6 +132,8 @@ git fetch -q origin && git reset -q --hard && git clean -qfd && git checkout -q 
 pnpm install --frozen-lockfile --silent || falhou "a instalação das dependências falhou"
 # Tipos que o Next gera (PageProps…): sem eles o tsc falha em páginas que a revisão nem tocou.
 pnpm -s next typegen >/dev/null || falhou "não consegui gerar os tipos do Next"
+# A branch da rodada já sai daqui (03/12, 09:30: o git checkout -b do Claude Code pediu aprovação e a correção ficou sem commit).
+git checkout -q -B "$BRANCH" || falhou "não consegui criar a branch $BRANCH"
 
 # A suíte de testes leva minutos: roda em primeiro plano, com prazo folgado. Sem isto o Claude Code a deixava em
 # segundo plano, terminava a vez esperando e saía sem escrever o resultado (25/11). Quem limita o total é a trava de 45 min.
@@ -165,6 +167,9 @@ if grep -q '"status" *: *"pronto"' "$REVISAO_DIR/saida.json"; then
   (( NOVOS > 0 )) || falhou "a correção não tem commit"
   git status --porcelain | grep -q . && falhou "sobrou mudança sem commit na correção"
   python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); print((r.get("titulo") or "Auto-revisão do robô")[:120]); open(sys.argv[2],"w").write(r.get("corpo") or "\n".join("- "+p.get("vi","")+": "+p.get("corrigi","") for p in r.get("problemas") or []))' "$REVISAO_DIR/saida.json" "$REVISAO_DIR/pr-corpo.md" > "$REVISAO_DIR/pr-titulo.txt" || falhou "o resultado da correção veio ilegível"
+  # Um commit só, com o título do PR: as mensagens dos commits do meio (e fixups) não vão para o histórico público
+  # (03/12: a rodada das 08:30 parou porque duas mensagens tinham uma frase real do grupo de organização).
+  git reset -q --soft origin/develop && git commit -q -m "$(cat "$REVISAO_DIR/pr-titulo.txt")" -m "$(cat "$REVISAO_DIR/pr-corpo.md")" || falhou "não consegui juntar os commits da correção"
   git push -q -u origin "$BRANCH" || falhou "não consegui mandar a branch $BRANCH para o GitHub"
   URL="$(gh pr create --base develop --head "$BRANCH" --title "$(cat "$REVISAO_DIR/pr-titulo.txt")" --body-file "$REVISAO_DIR/pr-corpo.md")" || falhou "a branch $BRANCH foi, mas o PR não abriu"
   NUM="${URL##*/}"

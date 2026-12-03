@@ -227,6 +227,17 @@ function ultimaDeCadaPessoa(acoes: string[], nomesDe: Map<string, string[]> | un
     return !n || !acoes.slice(i + 1).some((d) => de(d) === n);
   });
 }
+/** Palavras que dizem do que se fala (nomes, verbos, meses): as curtas ("vou", "em") não contam. */
+const palavrasFortes = (t: string) => new Set(SEM_ACENTO(t).split(/[^\p{L}]+/u).filter((w) => w.length >= 5));
+/**
+ * A pergunta da fala que repete a pergunta pronta de uma ferramenta ("Vou marcar Gianluca como pago em dezembro /
+ * Posso fazer?"): a pronta já pede o sim, e com as duas a pessoa recebia a mesma pergunta duas vezes (03/12).
+ */
+function repetePerguntaPronta(paragrafo: string, prontas: string[]): boolean {
+  if (!SEM_ACENTO(paragrafo).trim().endsWith('?')) return false;
+  const minhas = palavrasFortes(paragrafo);
+  return prontas.some((t) => [...palavrasFortes(t)].some((w) => minhas.has(w)));
+}
 const tirar = (texto: string, partes: string[]) => partes.reduce((t, p) => t.split(p).join(''), texto).trim();
 
 /**
@@ -252,8 +263,9 @@ function montar(prosa: string, a: Anuncios): string[] {
   // Link que já vai no texto pronto: o parágrafo da fala que repete esse link sai (senão o link chega duas vezes).
   const links = new Set(faltam.flatMap((t) => t.match(/https?:\/\/\S+/g) ?? []));
   const nomes = a.nomes ?? [];
+  const perguntasProntas = integrais.filter((t) => t.trim().endsWith('?'));
   const semRepetir = (ps: string[]) =>
-    ps.filter((p) => !(links.size && [...links].some((l) => p.includes(l))) && !(nomes.length && soComentaAMudanca(p)));
+    ps.filter((p) => !(links.size && [...links].some((l) => p.includes(l))) && !(nomes.length && soComentaAMudanca(p)) && !repetePerguntaPronta(p, perguntasProntas));
   // Só os de mais de um parágrafo (lista, ranking) seriam picotados; uma linha no meio da frase fica onde está.
   const grandes = integrais.filter((t) => /\n\s*\n/.test(t));
   if (prosa.length <= MAX_RESPOSTA) return juntar([...emMensagensComProntos(prosa, grandes, semRepetir), ...faltam]);

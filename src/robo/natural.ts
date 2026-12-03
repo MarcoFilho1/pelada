@@ -15,6 +15,8 @@ export type OpcoesDoNatural = {
   /** As linhas do caderno da resenha: o jeito de falar do grupo. */
   caderno?: string[];
   aoUsar?: (u: UsoDaIA) => void;
+  /** Por que foi o texto fixo: 'demorou', 'erro: …' ou 'não serviu'. A IA devolver o mesmo texto não é falha. */
+  aoFalhar?: (motivo: string) => void;
   prazoMs?: number;
 };
 
@@ -76,12 +78,18 @@ export async function naturalizar(texto: string, op: OpcoesDoNatural): Promise<s
     });
     const prazo = new Promise<null>((r) => setTimeout(() => r(null), op.prazoMs ?? PRAZO_MS));
     const r = await Promise.race([chamada, prazo]);
-    if (!r) return texto;
+    if (!r) {
+      op.aoFalhar?.('demorou');
+      return texto;
+    }
     const u = r.usage;
     if (u) op.aoUsar?.({ entrada: u.input_tokens ?? 0, cacheLido: u.cache_read_input_tokens ?? 0, cacheGravado: u.cache_creation_input_tokens ?? 0, saida: u.output_tokens ?? 0 });
     const novo = limpar(r.content.map((b) => (b.type === 'text' ? b.text : '')).join(''));
-    return serve(texto, novo, op.fixos ?? []) ? novo : texto;
-  } catch {
+    if (serve(texto, novo, op.fixos ?? [])) return novo;
+    op.aoFalhar?.('não serviu');
+    return texto;
+  } catch (e) {
+    op.aoFalhar?.(`erro: ${(e as Error).message}`);
     return texto;
   }
 }

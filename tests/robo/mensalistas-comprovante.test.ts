@@ -83,3 +83,17 @@ it('quem não pagou e jogou entra na cobrança da noite; volta a sair se não pa
   expect(comMaisDiaristas(novaCobranca('2026-12-09', []), '2026-12-02', [p(1, 'Caio')])).toBeNull();
   expect(comMaisDiaristas({ ...c, semLembrete: true }, '2026-12-02', [p(2, 'Ana')])!.semLembrete).toBe(true);
 });
+
+describe('a legenda do comprovante', () => {
+  // 03/12: um mensalista mandou o comprovante com "Diaria de Lucas", e a diária ficou sem dono.
+  it('a legenda que diz de quem é a diária vale mais que quem mandou', () => {
+    const diaristas = [p(3, 'Lucas Santana'), p(4, 'Davi')];
+    expect(decidirComprovante(e({ diaristas, remetente: 'Ana', legenda: 'Diaria de Lucas', valor: 12 }))).toEqual({ tipo: 'diaria', pessoa: p(3, 'Lucas Santana') });
+    expect(decidirComprovante(e({ diaristas, remetente: 'Ana', legenda: 'pix do davi e do lucas', valor: 24 }))).not.toMatchObject({ pessoa: p(3, 'Lucas Santana') });
+    expect(decidirComprovante(e({ diaristas, remetente: 'Ana', legenda: 'diária do Lucas Santana', valor: null }))).toEqual({ tipo: 'diaria', pessoa: p(3, 'Lucas Santana') });
+  });
+  it('legenda sem nome de diarista ou valor da mensalidade: decide como antes', () => {
+    expect(decidirComprovante(e({ remetente: 'Ana', legenda: 'toma ai' }))).toEqual({ tipo: 'mensalidade', pessoa: p(2, 'Ana') });
+    expect(decidirComprovante(e({ remetente: 'Ana', legenda: 'Davi', valor: 44 }))).toEqual({ tipo: 'mensalidade', pessoa: p(2, 'Ana') });
+  });
+});
