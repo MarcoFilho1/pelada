@@ -1711,7 +1711,7 @@ export function ferramentasDeMensalistas(m: MensagemRecebida, c: ContextoDaRespo
     ferramenta('mensalidade_valor', 'Define o valor da mensalidade. Só quando o organizador disser o valor novo.', comTextos({ valor: 'O valor, ex.: "44".' }), (a) => ({ tipo: 'valor', valor: campo(a, 'valor') })),
     {
       nome: 'mensalidade_responder',
-      descricao: 'A resposta do organizador à pergunta de mensalistas que está em aberto. Só se ele respondeu claramente; se ele pede de novo o mesmo que a pergunta propõe (mesmo começando com "não", como em "não, bota ele em janeiro" para "vou colocar ele a partir de janeiro"), é "sim". "exceto" traz os nomes que ele pediu para deixar de fora, e "somente" os únicos que ele quer (vazios se nenhum). Na dúvida entre os dois, pergunte.',
+      descricao: 'A resposta do organizador à pergunta de mensalistas que está em aberto. Só se ele respondeu claramente; se ele pede de novo o mesmo que a pergunta propõe (mesmo começando com "não", como em "não, coloca a partir do mês que vem" para "vou colocar ele a partir de janeiro"), é "sim". "exceto" traz os nomes que ele pediu para deixar de fora, e "somente" os únicos que ele quer (vazios se nenhum). Na dúvida entre os dois, pergunte.',
       parametros: comTextos({ resposta: '"sim" ou "nao".', exceto: 'Nomes para deixar de fora, separados por vírgula, ou vazio.', somente: 'Os únicos nomes que valem, separados por vírgula, ou vazio.' }),
       altera: true,
       async executar(args) {
