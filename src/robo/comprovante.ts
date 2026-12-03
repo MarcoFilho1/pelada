@@ -2,6 +2,7 @@
 // pagou e quanto. Uma pergunta curta, sem ferramentas.
 import type Anthropic from '@anthropic-ai/sdk';
 import type { ClienteIA, UsoDaIA } from './ia';
+import type { MensagemRecebida } from './responder';
 
 export type LeituraDoComprovante = {
   ehComprovante: boolean;
@@ -85,4 +86,17 @@ export async function lerComprovante(
     if (r.stop_reason !== 'max_tokens' && temJson(texto)) return lerResposta(texto);
   }
   throw new LeituraIncompleta('a IA não terminou de ler a imagem');
+}
+
+/**
+ * Foto ou PDF no grupo do Pix: olhada como comprovante antes de tudo, mesmo com o robô marcado na legenda
+ * (03/12: "toma aí o comprovante" com marcação foi direto para a conversa, e a IA disse que não confere comprovante).
+ */
+export function olharComoComprovante(m: MensagemRecebida, grupoDoPix: boolean): boolean {
+  return !!m.midia && !m.privado && grupoDoPix;
+}
+
+/** A foto não era comprovante: a legenda é conversa com o robô só se ela chamou ou respondeu o robô. */
+export function legendaViraConversa(m: MensagemRecebida): boolean {
+  return !!m.texto.trim() && (!!m.mencionaORobo || !!m.respondeAoRobo);
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { LeituraIncompleta, lerComprovante, lerResposta } from '@/robo/comprovante';
+import { LeituraIncompleta, legendaViraConversa, lerComprovante, lerResposta, olharComoComprovante } from '@/robo/comprovante';
 import type { ClienteIA } from '@/robo/ia';
+import type { MensagemRecebida } from '@/robo/responder';
 
 describe('lerResposta', () => {
   it('lê o JSON, mesmo com texto em volta', () => {
@@ -69,5 +70,27 @@ describe('leitura cortada (01/12: um comprovante sumiu sem aviso)', () => {
     const c = cliente({ texto: '{"comprovante": false, "pagador": null, "valor": null}' });
     expect((await ler(c)).ehComprovante).toBe(false);
     expect(c.pedidos).toHaveLength(1);
+  });
+});
+
+describe('foto no grupo da pelada', () => {
+  const base: MensagemRecebida = { grupoId: 'g', texto: '', quando: new Date('2026-12-03T11:32:00Z'), privado: false, remetenteNome: 'Fulano', remetenteTelefone: null, mencionaORobo: false, respondeAoRobo: false, midia: { id: 'm1', tipo: 'imagem', mime: 'image/jpeg' } };
+
+  it('com o robô marcado na legenda, ainda é olhada como comprovante (03/12: "toma aí o comprovante" virou conversa)', () => {
+    expect(olharComoComprovante({ ...base, texto: 'toma ai o comprovante', mencionaORobo: true }, true)).toBe(true);
+    expect(olharComoComprovante(base, true)).toBe(true);
+  });
+
+  it('fora do grupo do Pix, no privado ou sem mídia, não', () => {
+    expect(olharComoComprovante(base, false)).toBe(false);
+    expect(olharComoComprovante({ ...base, privado: true }, true)).toBe(false);
+    expect(olharComoComprovante({ ...base, midia: undefined }, true)).toBe(false);
+  });
+
+  it('não sendo comprovante, a legenda vira conversa só se chamou ou respondeu o robô', () => {
+    expect(legendaViraConversa({ ...base, texto: 'olha isso, Bald', mencionaORobo: true })).toBe(true);
+    expect(legendaViraConversa({ ...base, texto: 'e aí?', respondeAoRobo: true })).toBe(true);
+    expect(legendaViraConversa({ ...base, texto: 'gol de placa' })).toBe(false);
+    expect(legendaViraConversa({ ...base, texto: '  ', mencionaORobo: true })).toBe(false);
   });
 });

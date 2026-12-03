@@ -43,7 +43,7 @@ import { rotinaDosMensalistas } from './mensalistas-rotina';
 import * as Mensalidades from '@/server/mensalidades';
 import { mesDaVez, lerValor, quartasDoMes } from '@/domain/mensalidade';
 import { comMaisDiaristas, semDiaristas, MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, casarPessoa, cobrancaAtiva, comprovanteJaGuardado, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
-import { lerComprovante } from './comprovante';
+import { legendaViraConversa, lerComprovante, olharComoComprovante } from './comprovante';
 import { MAX_NATURAIS_POR_DIA, naturalizar } from './natural';
 import { marcaDe } from '@/domain/lista';
 import { fimDePeladaDaVez, paraDeEsperar, textosDoResumo } from './resumo-da-noite';
@@ -516,8 +516,7 @@ async function laco(): Promise<void> {
     if (naturaisDoDia.quantos >= MAX_NATURAIS_POR_DIA) return texto;
     naturaisDoDia.quantos++;
     contadores.gravar('naturais', naturaisDoDia);
-    const novo = await naturalizar(texto, { cliente: clienteIA, modelo: ia.modelo || 'claude-haiku-5-5', para, fixos, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, aoUsar: registrarUso });
-    if (novo === texto) log('aviso natural: a reescrita não serviu ou a IA falhou; foi o texto fixo');
+    const novo = await naturalizar(texto, { cliente: clienteIA, modelo: ia.modelo || 'claude-haiku-5-5', para, fixos, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, aoUsar: registrarUso, aoFalhar: (motivo) => log(`aviso natural: foi o texto fixo (${motivo})`) });
     return novo;
   };
 
@@ -1510,11 +1509,11 @@ async function laco(): Promise<void> {
     }
     // Foto ou PDF no grupo (sem marcar o robô): pode ser comprovante de Pix.
     const grupoDoPix = m.grupoId === grupoId || (grupoDeTesteDoPix !== null && m.grupoId === grupoDeTesteDoPix);
-    if (m.midia && !m.privado && grupoDoPix && !m.mencionaORobo) {
+    if (olharComoComprovante(m, grupoDoPix)) {
       void emFila(async () => {
-        // Comprovante mandado como resposta ao lembrete também vale; não sendo, a legenda é conversa com o robô.
+        // Comprovante mandado como resposta ao lembrete ou marcando o robô também vale; não sendo, a legenda é conversa com o robô.
         const era = await talvezComprovante(m);
-        if (!era && m.respondeAoRobo && m.texto.trim()) await tratar({ ...m, midia: undefined });
+        if (!era && legendaViraConversa(m)) await tratar({ ...m, midia: undefined });
       }).catch((err) => log(`comprovante: ${(err as Error).message}`));
       return;
     }
