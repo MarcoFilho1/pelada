@@ -63,7 +63,10 @@ aprovou, faça como ele disse (sem mexer nos limites anti-ban); se não, não tr
    aqui ela passava dos 45 minutos (02/12). Rode em primeiro plano e espere; nada em segundo plano, e nunca termine a sua vez
    antes de escrever o arquivo de resultado. Faltando 10 minutos para os 45, pare, commite o que passou e escreva o resultado.
 5. Um commit por problema, numa branch `$BRANCH` (`git checkout -b $BRANCH`). Não faça push nem abra PR: o script faz isso
-   depois que você sai, a partir do `saida.json` com status `pronto` (abaixo). Deixe tudo commitado.
+   depois que você sai, a partir do `saida.json` com status `pronto` (abaixo). Deixe tudo commitado. Antes de subir, o script
+   junta os seus commits num só, com o título do PR: a mensagem dos commits daqui não vai para o GitHub. Se uma mensagem ou um
+   teste ficou com frase do grupo de organização ou do privado, corrija o arquivo num commit novo e siga com status `pronto`;
+   o que sobe é só o código final.
 No máximo um PR por rodada. Se não tiver certeza de que algo é defeito, não corrija: não invente problema.
 
 ## Regras que nunca podem ser quebradas
