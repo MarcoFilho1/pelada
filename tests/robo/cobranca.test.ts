@@ -11,6 +11,7 @@ import {
   registrarPagamento,
   textoDoLembrete,
   textoParaODono,
+  semDonoAvisados,
   MAX_ANALISES,
   analisadasHoje,
   aposLembrar,
@@ -156,5 +157,26 @@ describe('lembrete diário do Pix', () => {
     expect(analisadasHoje(contarAnalise(c, t('2026-11-26T09:00:00-03:00')), t('2026-11-26T10:00:00-03:00'))).toBe(1);
     // Estado antigo, sem o dia: a conta é do dia da pelada.
     expect(analisadasHoje({ ...c0(), analisadas: 7 }, t('2026-11-25T23:10:00-03:00'))).toBe(7);
+  });
+});
+
+// 03/12: "Chegaram comprovantes de Israel (...) e Israel (...) e não sei quem são" voltava em todo aviso ao dono.
+describe('comprovante sem dono no aviso ao dono', () => {
+  const now = new Date('2026-12-02T23:33:00-03:00');
+  const israel = { jogadorId: null, nome: 'Israel', quando: now.toISOString(), mensagemId: 'M1', pagador: 'ISRAEL LEONEL PEREIRA' };
+  const base = () => ({ ...novaCobranca('2026-12-02', [{ jogadorId: 1, nome: 'Lucas Santana' }, { jogadorId: 2, nome: 'Aercio' }]) });
+
+  it('a mesma mensagem guardada duas vezes aparece uma vez só', () => {
+    const c = { ...base(), pagos: [israel, { ...israel }] };
+    expect(textoParaODono(c)).toContain('Chegou um comprovante de Israel (no comprovante: ISRAEL LEONEL PEREIRA) e não sei quem é');
+  });
+
+  it('depois de avisado uma vez, não volta nos próximos avisos', () => {
+    const c = semDonoAvisados({ ...base(), pagos: [israel] });
+    expect(textoParaODono(c)).not.toContain('não sei quem');
+    // Quando um organizador pergunta, ainda aparece.
+    expect(textoParaODono(c, { todos: true })).toContain('Chegou um comprovante de Israel');
+    const outro = { ...israel, nome: 'Zeca', mensagemId: 'M2', pagador: 'JOSE' };
+    expect(textoParaODono({ ...c, pagos: [...c.pagos, outro] })).toContain('Chegou um comprovante de Zeca (no comprovante: JOSE) e não sei quem é');
   });
 });
