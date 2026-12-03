@@ -128,6 +128,17 @@ describe('comandos', () => {
     expect(await membros()).toContain('Davi');
     expect(await sit('Davi')).toBe('paga');
   });
+  it('"pagaram a mensal" com um mensalista e um que não é: uma pergunta só, e os dois ficam pagos', async () => {
+    await abrir();
+    const r = (await diz('a Ana e o Davi pagaram a mensal'))!.join(' | ');
+    expect(r).toContain('Ana');
+    expect(r).toContain('Vou colocar Davi de mensalista em dezembro e marcar como pago');
+    expect(await sit('Ana')).toBe('aberta');
+    await diz('sim');
+    expect(await sit('Ana')).toBe('paga');
+    expect(await sit('Davi')).toBe('paga');
+    expect(await membros()).toContain('Davi');
+  });
   it('entrando já pago depois da primeira quarta, não deve a diária dela', async () => {
     await abrir();
     const qui = em('2026-12-03T10:00:00');

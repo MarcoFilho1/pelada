@@ -1,5 +1,6 @@
 #!/bin/zsh
-# Agenda a revisão: LaunchAgent com.pelada.revisao, a cada 30 minutos (o script só trabalha das 8h às 22h).
+# Agenda a revisão: LaunchAgent com.pelada.revisao, uma vez por dia às 8h (desde 03/12; antes era a cada 30 minutos).
+# A rodada das 8h revê tudo desde a anterior: o dia de ontem inteiro, com o fim da noite.
 # Uso: scripts/revisao/instalar.sh            (instala ou atualiza)
 #      scripts/revisao/instalar.sh remover
 set -e
@@ -7,7 +8,6 @@ ROTULO=com.pelada.revisao
 PLIST="$HOME/Library/LaunchAgents/$ROTULO.plist"
 launchctl bootout "gui/$(id -u)/$ROTULO" 2>/dev/null || true
 if [[ "${1:-}" == remover ]]; then rm -f "$PLIST"; echo "revisão desagendada"; exit 0; fi
-em() { echo "    <dict><key>Minute</key><integer>$1</integer></dict>"; }
 cat > "$PLIST" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -22,10 +22,7 @@ cat > "$PLIST" <<PL
     <string>--meia-hora</string>
   </array>
   <key>StartCalendarInterval</key>
-  <array>
-$(em 0)
-$(em 30)
-  </array>
+  <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
   <key>StandardOutPath</key>
   <string>$HOME/Library/Logs/PeladaRobo/revisao.log</string>
   <key>StandardErrorPath</key>
@@ -37,4 +34,4 @@ $(em 30)
 PL
 plutil -lint "$PLIST" >/dev/null
 launchctl bootstrap "gui/$(id -u)" "$PLIST"
-echo "revisão agendada: a cada 30 min, das 8h às 22h ($PLIST)"
+echo "revisão agendada: uma vez por dia, às 8h ($PLIST)"
