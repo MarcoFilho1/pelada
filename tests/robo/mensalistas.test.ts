@@ -329,7 +329,8 @@ describe('rotina do mês', () => {
   it('depois que o mês começou, novo só entra no seguinte e a vaga fica com os diaristas', async () => {
     await abrir();
     const t = em('2026-12-03T12:00:00');
-    expect((await diz('bota o Davi de mensalista', MARCO, t))!.join()).toContain('Davi entra de mensalista em janeiro. Até lá joga como diarista');
+    // A pergunta começa pelo que eu vou fazer: "dezembro já começou, então..." soava como recusa, e o "Confirma?" confundia (03/12).
+    expect((await diz('bota o Davi de mensalista', MARCO, t))![0]).toBe('Vou colocar Davi de mensalista a partir de janeiro, porque dezembro já começou. Até lá ele joga como diarista');
     await diz('sim', MARCO, t);
     expect(await membros()).toEqual(['Ana', 'Bia', 'Caio']);
     expect((await diz('troca o Caio pelo Zeca nos mensalistas', MARCO, t))!.join()).toContain('Vou tirar Caio agora, e Zeca entra de mensalista em janeiro');

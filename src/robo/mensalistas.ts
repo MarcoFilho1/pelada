@@ -961,7 +961,7 @@ export class Mensalistas {
       case 'botar':
         return a.mes === mesDaVez(now)
           ? `Vou colocar ${nomes(a.pessoas)} de mensalista em ${mesCurto(a.mes)}`
-          : `${mesCurto(mesDaVez(now))} já começou, então ${nomes(a.pessoas)} ${plural(a.pessoas.length, 'entra', 'entram')} de mensalista em ${mesCurto(a.mes)}. Até lá joga como diarista`;
+          : `Vou colocar ${nomes(a.pessoas)} de mensalista a partir de ${mesCurto(a.mes)}, porque ${mesCurto(mesDaVez(now))} já começou. Até lá ${plural(a.pessoas.length, 'ele joga', 'eles jogam')} como diarista${a.pessoas.length > 1 ? 's' : ''}`;
       case 'varias': {
         const l: string[] = [];
         for (const x of a.acoes) l.push(await this.frase(x, now));
