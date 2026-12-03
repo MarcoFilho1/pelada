@@ -64,4 +64,14 @@ describe('avisos naturais', () => {
     expect(pedido).toContain('calvinho');
     expect(pedido).toContain(AVISO);
   });
+  // 03/12: o registro dizia "a reescrita não serviu ou a IA falhou" toda vez que a IA devolvia o aviso igual.
+  it('diz por que não usou a reescrita; texto igual não é falha', async () => {
+    const aoFalhar = vi.fn();
+    expect(await naturalizar(AVISO, { ...op(cliente(AVISO), ['Pepe']), aoFalhar })).toBe(AVISO);
+    expect(aoFalhar).not.toHaveBeenCalled();
+    await naturalizar(AVISO, { ...op(cliente('Jonas confirmou, falta 1, *sim*'), ['Pepe']), aoFalhar });
+    await naturalizar(AVISO, { ...op(cliente(new Error('sem crédito')), ['Pepe']), aoFalhar });
+    await naturalizar(AVISO, { ...op(cliente(new Promise<never>(() => {})), ['Pepe']), prazoMs: 20, aoFalhar });
+    expect(aoFalhar.mock.calls.map((c) => c[0])).toEqual(['não serviu', 'erro: sem crédito', 'demorou']);
+  });
 });
