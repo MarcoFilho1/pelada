@@ -1791,7 +1791,7 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
     conversa.respondeu(quemCuida.indice, perguntasAntes, quemCuida.local, quemCuida.nome);
     // Respondeu outro assunto com uma pergunta de mensalidade no ar: ela volta no fim, para o assunto não se perder.
     const pediuAjuda = cmd.tipo === 'ajuda' || cmd.tipo === 'ajuda_completa';
-    // Quem disse que vê depois ("chegar em casa vejo isso") não recebe a pergunta de volta.
+    // Quem disse que vê depois ("quando chegar do trabalho eu resolvo") não recebe a pergunta de volta.
     if (!deMensalista && !perguntou && !pediuAjuda && !agoraNao(m.texto) && !/\?\s*$/u.test(r.texto)) {
       const volta = await conversa.retomar(quemCuida.indice, m.quando, quemCuida.local).catch(() => null);
       if (volta) {

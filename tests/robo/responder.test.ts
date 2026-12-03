@@ -1925,7 +1925,7 @@ describe('mensalistas no responder', () => {
     const { k, c } = com();
     k.tratar.mockResolvedValue(null);
     k.retomar.mockResolvedValue('E sobre Fulano, confirma?');
-    for (const t of ['chegar em casa vejo isso', 'depois eu vejo', 'quando chegar em casa eu olho']) {
+    for (const t of ['quando chegar do trabalho eu resolvo', 'depois eu vejo', 'ao chegar la eu olho']) {
       k.retomar.mockClear();
       await responder(privado(t), { ...c, perguntar: vi.fn(async () => 'Beleza, fica pra depois') });
       expect([t, k.retomar.mock.calls.length]).toEqual([t, 0]);
