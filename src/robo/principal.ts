@@ -1509,7 +1509,7 @@ async function laco(): Promise<void> {
       const pedido = chamouPeloApelido(m.texto, apelidosQueChamam);
       if (pedido !== null) m = { ...m, texto: pedido, mencionaORobo: true };
     }
-    // Foto ou PDF no grupo (sem marcar o robô): pode ser comprovante de Pix.
+    // Foto ou PDF no grupo (marcando o robô ou não): pode ser comprovante de Pix.
     const grupoDoPix = m.grupoId === grupoId || (grupoDeTesteDoPix !== null && m.grupoId === grupoDeTesteDoPix);
     if (olharComoComprovante(m, grupoDoPix)) {
       void emFila(async () => {

@@ -360,7 +360,7 @@ export const querVer = (texto: string): boolean => !QUER_A_LISTA.test(normalizar
 /** "não quero mexer agora", "depois vejo isso", "outra hora". */
 export function agoraNao(texto: string): boolean {
   const t = normalizarNome(texto);
-  return t.split(/\s+/).length <= 8 && !/\d/u.test(t) && /(?:^| )(?:nao quero|agora nao|depois (?:eu |a gente )?(?:vejo|ve|vemos|falo|falamos)|outra hora|mais tarde|deixa (?:pra la|quieto|pra depois)|amanha (?:eu )?vejo)(?: |$|[.!])/u.test(t);
+  return t.split(/\s+/).length <= 8 && !/\d/u.test(t) && /(?:^| )(?:nao quero|agora nao|depois (?:eu |a gente )?(?:vejo|ve|vemos|falo|falamos)|outra hora|mais tarde|deixa (?:pra la|quieto|pra depois)|amanha (?:eu )?vejo|(?:quando |ao )?(?:eu )?chegar (?:em casa|do trabalho|la) (?:eu )?(?:vejo|olho|resolvo|falo))(?: |$|[.!])/u.test(t);
 }
 
 /** Um valor dito solto ("é 44 msm", "bota 50", "n, deixa 44"); `null`: não é só um valor. */

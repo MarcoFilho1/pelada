@@ -214,6 +214,8 @@ export class Mensalistas {
   /** Quantas perguntas já fiz a cada um, e a quem a última coisa que eu disse foi uma pergunta minha. */
   private perguntas = new Map<number, number>();
   private ultimaFoiPergunta = new Map<number, string>();
+  /** A quem foi a última pergunta (no grupo de organização, o mesmo índice é de todos). */
+  private perguntadoA = new Map<number, string>();
 
   /** O nome que não deu para resolver no pedido de agora. */
   private duvidaDeNome: { errado: string; sugestao?: string } | null = null;
@@ -259,9 +261,18 @@ export class Mensalistas {
     return this.perguntas.get(indice) ?? 0;
   }
 
-  /** Respondi a esta pessoa: se não foi com uma pergunta nova, um "sim" solto já não é para a antiga. */
-  respondeu(indice: number, antes: number, local = ''): void {
-    if (this.quantasPerguntas(indice) === antes && this.ultimaFoiPergunta.get(indice) === local) this.ultimaFoiPergunta.delete(indice);
+  /**
+   * Respondi a esta pessoa: se não foi com uma pergunta nova, um "sim" solto já não é para a antiga.
+   * No grupo de organização a pergunta é de todos: responder outro organizador, de outro assunto, não tira a vez de quem pediu.
+   */
+  respondeu(indice: number, antes: number, local = '', quem?: string): void {
+    if (this.quantasPerguntas(indice) !== antes) {
+      if (quem) this.perguntadoA.set(indice, quem);
+      else this.perguntadoA.delete(indice);
+      return;
+    }
+    const outro = !!quem && !!this.perguntadoA.get(indice) && this.perguntadoA.get(indice) !== quem;
+    if (this.ultimaFoiPergunta.get(indice) === local && !outro) this.ultimaFoiPergunta.delete(indice);
   }
 
   /** O robô mandou outra coisa no privado dos organizadores (times, bateria, Pix). */
@@ -964,7 +975,7 @@ export class Mensalistas {
         if (a.pago) return `Vou colocar ${nomes(a.pessoas)} de mensalista em ${mesCurto(a.mes)} e marcar como ${plural(a.pessoas.length, 'pago', 'pagos')}`;
         return a.mes === mesDaVez(now)
           ? `Vou colocar ${nomes(a.pessoas)} de mensalista em ${mesCurto(a.mes)}`
-          : `${mesCurto(mesDaVez(now))} já começou, então ${nomes(a.pessoas)} ${plural(a.pessoas.length, 'entra', 'entram')} de mensalista em ${mesCurto(a.mes)}. Até lá joga como diarista`;
+          : `Vou colocar ${nomes(a.pessoas)} de mensalista a partir de ${mesCurto(a.mes)}, porque ${mesCurto(mesDaVez(now))} já começou. Até lá ${plural(a.pessoas.length, 'ele joga', 'eles jogam')} como diarista${a.pessoas.length > 1 ? 's' : ''}`;
       case 'varias': {
         const l: string[] = [];
         for (const x of a.acoes) l.push(await this.frase(x, now));
