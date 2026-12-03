@@ -1019,6 +1019,25 @@ describe('grupo de organização: uma pergunta só, e vale onde foi feita', () =
     await k.tratar('Agora vamos organizar os mensalistas', ana, SEG);
     expect((await k.tratar('sim', biaPriv, SEG))![0]).toBe('Tenho uma pergunta aberta lá no grupo');
   });
+  it('no grupo, responder outro organizador sem perguntar não tira a vez da pergunta de quem pediu (03/12)', async () => {
+    const k = comOrg();
+    const antes = k.quantasPerguntas(0);
+    await k.tratar('bota o Davi de mensalista', ana, SEG);
+    k.respondeu(0, antes, ORG, 'Ana');
+    // A Bia falou de outra coisa e eu respondi sem perguntar nada.
+    k.respondeu(0, k.quantasPerguntas(0), ORG, 'Bia');
+    const r = (await k.responderPelaIA('sim', {}, ana, SEG)).join();
+    expect(r).not.toContain('Vou colocar');
+    expect((await M.nomesDosMensalistas(db, MES)).map((x) => x.nome)).toContain('Davi');
+  });
+  it('no grupo, quem pediu mudar de assunto ainda tira a vez da pergunta', async () => {
+    const k = comOrg();
+    const antes = k.quantasPerguntas(0);
+    await k.tratar('bota o Davi de mensalista', ana, SEG);
+    k.respondeu(0, antes, ORG, 'Ana');
+    k.respondeu(0, k.quantasPerguntas(0), ORG, 'Ana');
+    expect((await k.responderPelaIA('sim', {}, ana, SEG)).join()).toContain('Vou colocar');
+  });
   it('a pergunta do grupo não é retomada no privado', async () => {
     const k = comOrg();
     await k.tratar('Agora vamos organizar os mensalistas. O valor é 44', ana, SEG);

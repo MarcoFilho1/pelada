@@ -1788,7 +1788,7 @@ async function responderNoPrivado(m: MensagemRecebida, c: ContextoDaResposta): P
   if (quemCuida && r) {
     const { conversa } = c.mensalistas!;
     const perguntou = conversa.quantasPerguntas(quemCuida.indice) !== perguntasAntes;
-    conversa.respondeu(quemCuida.indice, perguntasAntes, quemCuida.local);
+    conversa.respondeu(quemCuida.indice, perguntasAntes, quemCuida.local, quemCuida.nome);
     // Respondeu outro assunto com uma pergunta de mensalidade no ar: ela volta no fim, para o assunto não se perder.
     const pediuAjuda = cmd.tipo === 'ajuda' || cmd.tipo === 'ajuda_completa';
     if (!deMensalista && !perguntou && !pediuAjuda && !/\?\s*$/u.test(r.texto)) {
