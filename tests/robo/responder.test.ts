@@ -1414,6 +1414,13 @@ describe('privado: conversa em mensagens curtas e tudo por linguagem natural', (
     expect(c.salvar).toHaveBeenCalledWith(expect.any(Date), expect.objectContaining({ votos: [OUTRO_ADMIN, ADMIN] }));
   });
 
+  it('confirmar_times: o texto do voto é a resposta inteira, sem a fala da IA que o repetia ("os times tão salvos" + "agora é você mandar")', async () => {
+    const c = ctx();
+    c.proposta.atual = proposta({ criadaEm: t('2026-11-10T15:30:00'), quemPropos: OUTRO_ADMIN, votos: [OUTRO_ADMIN] });
+    const f = ferramentasDoOrganizador(noPrivado('sim bald'), c).find((x) => x.nome === 'confirmar_times')!;
+    expect(((await f.executar({})) as TextoPronto).semFala).toBe(true);
+  });
+
   it('importar_times: lê os times da própria mensagem (sem a linha do pedido) e vira proposta', async () => {
     const c = ctx();
     const f = ferramentasDoOrganizador(noPrivado('importa esses times aí\nTime 1\nAna\n\nTime 2\nBia'), c).find((x) => x.nome === 'importar_times')!;

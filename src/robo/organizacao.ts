@@ -85,6 +85,9 @@ export const VALIDADE_DA_PERGUNTA_MS = 10 * 60_000;
 /** Por quanto tempo a fala de quem pediu ainda é resposta à pergunta, sem precisar chamar. */
 export const VALIDADE_DA_CONTINUACAO_MS = 3 * 60_000;
 
+/** A pergunta do robô é a votação dos times sorteados. */
+const VOTACAO = /responde \*sim\*|falta \d+ confirmar/iu;
+
 /** A última coisa que o robô disse ali, se foi uma pergunta, e se alguém já falou de outra coisa depois. */
 export class ConversaDaOrg {
   private pergunta: { texto: string; quando: number; para: string | null } | null = null;
@@ -93,7 +96,7 @@ export class ConversaDaOrg {
   /** `para`: o telefone de quem o robô respondeu (aviso que ele começou: ninguém). */
   disse(partes: string[], now: Date, para: string | null = null): void {
     const texto = partes.join('\n');
-    this.pergunta = /\?/u.test(partes.at(-1) ?? '') || /\?\s*$/mu.test(texto) || /responde \*sim\*|falta \d+ confirmar/iu.test(texto) ? { texto, quando: now.getTime(), para } : null;
+    this.pergunta = /\?/u.test(partes.at(-1) ?? '') || /\?\s*$/mu.test(texto) || VOTACAO.test(texto) ? { texto, quando: now.getTime(), para } : null;
     this.falaramDepois = false;
   }
 
@@ -142,6 +145,9 @@ export function pedidoNaOrg(m: MensagemRecebida, c: { apelidos: string[]; pergun
   if (chamado !== null) return chamado;
   // A resposta ao aviso da revisão vem sem marcar o robô (02/12: o "pode mergear" das 15:49 foi ignorado).
   if (ehPodeMergear(m.texto) || lerDecisao(m.texto) !== null) return m.texto;
+  // Votação dos times aberta: o "sim" solto de um organizador é voto, mesmo citando quem o chamou para votar
+  // (02/12: o "Sim" que respondia à marcação de outro organizador ficou sem resposta).
+  if (m.citaOutro && c.pergunta && VOTACAO.test(c.pergunta) && lerResposta(m.texto)?.tipo === 'sim' && normalizarNome(m.texto).split(/\s+/u).length <= 3) return m.texto;
   // Respondeu (citou) outra pessoa: é com ela.
   if (m.citaOutro) return null;
   if (m.respondeAoRobo && (citacaoPedeResposta(m.texto, m.citou) || lerResposta(m.texto) !== null)) return m.texto;
