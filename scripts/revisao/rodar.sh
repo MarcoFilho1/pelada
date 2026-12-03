@@ -132,6 +132,8 @@ git fetch -q origin && git reset -q --hard && git clean -qfd && git checkout -q 
 pnpm install --frozen-lockfile --silent || falhou "a instalação das dependências falhou"
 # Tipos que o Next gera (PageProps…): sem eles o tsc falha em páginas que a revisão nem tocou.
 pnpm -s next typegen >/dev/null || falhou "não consegui gerar os tipos do Next"
+# A branch da rodada já sai daqui (03/12, 09:30: o git checkout -b do Claude Code pediu aprovação e a correção ficou sem commit).
+git checkout -q -B "$BRANCH" || falhou "não consegui criar a branch $BRANCH"
 
 # A suíte de testes leva minutos: roda em primeiro plano, com prazo folgado. Sem isto o Claude Code a deixava em
 # segundo plano, terminava a vez esperando e saía sem escrever o resultado (25/11). Quem limita o total é a trava de 45 min.
