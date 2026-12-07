@@ -73,11 +73,16 @@ describe('registrarSinal / lerSinal / problemaDoSinal', () => {
     expect(problemaDoSinal(e)).toBeNull();
   });
 
-  it('sem sinal há mais de 5 minutos: sumiu', async () => {
-    await registrarSinal(db, bom, new Date(AGORA.getTime() - 11 * 60_000));
+  it('sem sinal há mais de 25 minutos: sumiu', async () => {
+    await registrarSinal(db, bom, new Date(AGORA.getTime() - 26 * 60_000));
     const e = await lerSinal(db, AGORA);
     expect(e?.sumido).toBe(true);
-    expect(problemaDoSinal(e)).toBe('O robô do celular sumiu: o último sinal foi há 11 min.');
+    expect(problemaDoSinal(e)).toBe('O robô do celular sumiu: o último sinal foi há 26 min.');
+  });
+
+  it('um sinal de 11 minutos atrás ainda não é sumiço (o app manda de 10 em 10 minutos)', async () => {
+    await registrarSinal(db, bom, new Date(AGORA.getTime() - 11 * 60_000));
+    expect((await lerSinal(db, AGORA))?.sumido).toBe(false);
   });
 
   it('no ar, mas com o WhatsApp desconectado ou o robô parado', async () => {
