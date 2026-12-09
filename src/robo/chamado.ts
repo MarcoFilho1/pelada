@@ -32,7 +32,8 @@ const FALAM_DELE = /(?:^|\s)(?:o|a|os|as|do|da|de|no|na|pro|pra|para|pelo|com|se
  */
 export function chamouPeloApelido(texto: string, apelidos: string[]): string | null {
   if (!apelidos.length) return null;
-  const m = new RegExp(`^\\s*(?:(?:ei|oi|ol[áa]|opa|fala|salve|[oôó]|e a[íi]|bom dia|boa tarde|boa noite)[\\s,!]+)?@?(?:${apelidos.map(escapar).join('|')})(?![\\p{L}\\p{N}_])(?:\\s+ball(?![\\p{L}\\p{N}_]))?[\\s,:;.!?–-]*`, 'iu').exec(texto);
+  // Uma aspa ou pontuação que escapou no começo ('"bald, ...') não tira o chamado.
+  const m = new RegExp(`^[\\s"'“”‘’«».,;:*_~-]*(?:(?:ei|oi|ol[áa]|opa|fala|salve|[oôó]|e a[íi]|bom dia|boa tarde|boa noite)[\\s,!]+)?@?(?:${apelidos.map(escapar).join('|')})(?![\\p{L}\\p{N}_])(?:\\s+ball(?![\\p{L}\\p{N}_]))?[\\s,:;.!?–-]*`, 'iu').exec(texto);
   if (!m) {
     const f = new RegExp(`(?<![\\p{L}\\p{N}_@])(?:${apelidos.map(escapar).join('|')})(?:\\s+ball)?(?:\\s+(?:por favor|pfv?|a[íi]|k{2,}))*[\\s.!?,;:]*$`, 'iu').exec(texto);
     if (!f) return null;
