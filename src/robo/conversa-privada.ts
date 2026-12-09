@@ -25,8 +25,8 @@ export const MAX_FALAS = 24;
 export const MAX_TEXTO_FALA = 700;
 /** A conversa do grupo, como se fosse mais uma. */
 const GRUPO = 'grupo';
-export const VALIDADE_DO_GRUPO_MS = 2 * 60 * 60_000;
-export const MAX_FALAS_DO_GRUPO = 12;
+export const VALIDADE_DO_GRUPO_MS = 12 * 60 * 60_000;
+export const MAX_FALAS_DO_GRUPO = 20;
 /** Quantas mensagens com mudança na lista dá para desfazer, da mais nova para a mais velha. */
 export const MAX_DESFAZER = 5;
 
@@ -135,7 +135,7 @@ export class ConversasPrivadas {
     this.por(GRUPO, [{ papel: 'user', texto: `${nome}: ${pergunta}`.slice(0, 220), quando: now.getTime() }, { papel: 'assistant', texto: resposta.slice(0, 300), quando: now.getTime() }], now);
   }
 
-  /** As últimas respostas no grupo, das últimas 2 horas. */
+  /** As últimas respostas no grupo, das últimas 12 horas. */
   historicoDoGrupo(now: Date): Fala[] {
     return this.historico(GRUPO, now, VALIDADE_DO_GRUPO_MS).slice(-MAX_FALAS_DO_GRUPO);
   }

@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { GrupoRecente } from '@/robo/grupo-recente';
+import { CONTEXTO_MAX, CONTEXTO_MIN, GrupoRecente } from '@/robo/grupo-recente';
 
 const T = new Date('2026-12-01T10:00:00-03:00');
 const mais = (min: number) => new Date(T.getTime() + min * 60_000);
@@ -21,6 +21,31 @@ describe('GrupoRecente', () => {
     g.ouviu(fala('C', 'Bald?'), T);
     expect(g.semResposta(mais(24 * 60 + 1))).toEqual([]);
   });
+  it('a conversa desde a última resposta: sem a mensagem atual, com mínimo, máximo e 12 horas', () => {
+    const g = new GrupoRecente();
+    g.ouviu(fala('velha', 'isso foi ontem', false, mais(-13 * 60)), T);
+    for (let i = 0; i < 30; i++) g.ouviu(fala(`a${i}`, `antes ${i}`, false, mais(i)), mais(i));
+    g.ouviu(fala('p', 'Bald, quem vai?', true, mais(31)), mais(31));
+    g.respondeu('p', mais(31));
+    for (let i = 0; i < 20; i++) g.ouviu(fala(`d${i}`, `depois ${i}`, false, mais(32 + i)), mais(32 + i));
+    g.ouviu(fala('agora', 'Bald, e o Pepe?', true, mais(60)), mais(60));
+    const desde = g.conversaDesdeAUltimaResposta(mais(60), 'agora').map((f) => f.texto);
+    expect(desde).toHaveLength(20);
+    expect(desde[0]).toBe('depois 0');
+    expect(desde).not.toContain('Bald, e o Pepe?');
+    // Respondeu agora há pouco: ainda vê as últimas falas, para não ficar sem contexto.
+    g.respondeu('agora', mais(60));
+    const logo = g.conversaDesdeAUltimaResposta(mais(61));
+    expect(logo).toHaveLength(CONTEXTO_MIN);
+    // Conversa enorme: só as últimas, e nada de mais de 12 horas.
+    const cheio = new GrupoRecente();
+    for (let i = 0; i < 150; i++) cheio.ouviu(fala(`x${i}`, `fala ${i}`, false, mais(i)), mais(i));
+    const muitas = cheio.conversaDesdeAUltimaResposta(mais(150));
+    expect(muitas).toHaveLength(CONTEXTO_MAX);
+    expect(muitas.at(-1)!.texto).toBe('fala 149');
+    expect(g.conversaDesdeAUltimaResposta(mais(60)).map((f) => f.texto)).not.toContain('isso foi ontem');
+  });
+
   it('a resposta oferecida só conta quando sai no grupo; se não sair, volta', () => {
     const g = new GrupoRecente();
     g.ouviu(fala('A', 'Bald, quem falta?'), T);

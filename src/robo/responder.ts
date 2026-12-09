@@ -144,7 +144,7 @@ export type ContextoDaResposta = {
   /** A resposta da IA: um texto ou, em mensagens, a fala e os textos prontos (o privado manda uma por uma). */
   perguntar: (
     texto: string,
-    op: { agora: () => Date; acoes: Ferramenta[]; quem: string; ehJonas: boolean; jogador: string | null; privado: boolean; historico?: Fala[]; contexto?: string; citou?: string; org?: boolean },
+    op: { agora: () => Date; acoes: Ferramenta[]; quem: string; ehJonas: boolean; jogador: string | null; privado: boolean; historico?: Fala[]; contexto?: string; grupo?: string[]; citou?: string; org?: boolean },
   ) => Promise<string | string[]>;
   /** adicionar/confirmar/remover pelo nome, com as regras do jogador no site; `mudanca`: como desfazer. */
   /** `pronto`: o texto vai como está (a cobrança de quem deve diária: a IA não reescreve o Pix). */
@@ -558,8 +558,10 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
     }),
   );
   // No privado, a IA vê as últimas falas: "troca o Caio pelo Jonas" e "desfaz" dependem do que veio antes.
-  // No grupo, as últimas coisas que ele respondeu ali (2 horas): "e ele?", "isso", "foi o que tu disse".
+  // No grupo, as últimas coisas que ele respondeu ali (12 horas): "e ele?", "isso", "foi o que tu disse";
+  // e o que o grupo falou desde a última resposta dele, para entender a conversa e a resenha.
   const historico = m.privado ? (conversaDe(m) ? c.memoria?.historico(conversaDe(m)!, m.quando) : undefined) : c.memoria?.historicoDoGrupo(m.quando);
+  const grupo = m.privado ? undefined : c.grupoRecente?.conversaDesdeAUltimaResposta(m.quando, m.id).map((f) => `${f.quem}: ${f.texto}`);
   const gestor = gestorDe(m, c);
   const contexto = gestor ? await c.mensalistas!.conversa.textoDaPergunta(gestor.indice, m.quando).catch(() => null) : null;
   const r = await c.perguntar(texto, {
@@ -571,6 +573,7 @@ async function respostaPergunta(texto: string, m: MensagemRecebida, c: ContextoD
     privado: m.privado === true,
     ...(historico?.length ? { historico } : {}),
     ...(contexto ? { contexto } : {}),
+    ...(grupo?.length ? { grupo } : {}),
     ...(m.citou ? { citou: m.citou } : {}),
     ...(m.org ? { org: true } : {}),
   });
