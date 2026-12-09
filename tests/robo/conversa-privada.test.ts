@@ -45,13 +45,14 @@ describe('ConversasPrivadas', () => {
     expect(m.historico('5583999990000', T0).map((f) => f.texto)).toEqual(['Posso abrir?\nOs mensalistas são 3', '[18:00] pode', 'Abri']);
   });
 
-  it('o grupo tem a sua memória: 2 horas, com o nome de quem falou, sem misturar com o privado', () => {
+  it('o grupo tem a sua memória: 12 horas, com o nome de quem falou, sem misturar com o privado', () => {
     const m = new ConversasPrivadas();
     m.registrarGrupo('Jonas', 'quem vai?', 'Ana e Bia', T0);
     m.registrar('5583999990000', 'oi', 'fala', T0);
     expect(m.historicoDoGrupo(depois(60_000)).map((f) => f.texto)).toEqual(['[18:00] Jonas: quem vai?', 'Ana e Bia']);
     expect(m.historico('5583999990000', T0)).toHaveLength(2);
-    expect(m.historicoDoGrupo(depois(2 * 60 * 60_000))).toEqual([]);
+    expect(m.historicoDoGrupo(depois(2 * 60 * 60_000))).toHaveLength(2);
+    expect(m.historicoDoGrupo(depois(12 * 60 * 60_000))).toEqual([]);
   });
 
   it('sobrevive ao reinício, sem o telefone inteiro no arquivo; arquivo estragado começa vazio', () => {

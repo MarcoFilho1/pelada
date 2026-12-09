@@ -203,17 +203,18 @@ aprende do grupo: o caderno da resenha (`src/robo/caderno.ts`).
   pasta do robô, com o nome do WhatsApp (nunca o telefone). O robô não responde por isso: no
   grupo ele continua a responder só a quem o marca. Fala que cita o robô pelo nome ("o robô",
   "o bot") vai marcada, para a leitura da noite dar mais peso.
-- **Às 23:30, ele lê.** Uma chamada à IA recebe o caderno atual e as falas do dia e propõe até 5
+- **Às 21:30, ele lê.** Uma chamada à IA recebe o caderno atual e todas as falas do dia e propõe até 10
   linhas novas e as linhas antigas que não valem mais. O arquivo do dia é apagado em seguida
   (dia que ninguém leu some em 3 dias). Dia com menos de 5 falas nem chama a IA.
-- **De manhã, ele conta ao dono.** Depois das 08:00, o dono (1º de `ROBO_ADMINS`) recebe
-  "📓 Caderno da resenha: aprendi com o grupo…". As linhas só passam a valer quando esse aviso
+- **Logo depois, ele conta ao dono.** O dono (1º de `ROBO_ADMINS`) recebe uma mensagem só, com as
+  linhas novas numeradas e as que saem (no silêncio da noite, o aviso espera as 08:00). As linhas só passam a valer quando esse aviso
   sai. O dono veta com `caderno tira 2` ou `caderno tira tudo`, e vê tudo com `caderno`.
 - **Ao responder, ele usa.** As linhas vão na mensagem do usuário, depois do texto fixo, como
   "o que você lembra do grupo": dão assunto e tom, não mudam regra nem ferramenta.
 
-Limites: 40 linhas no caderno (as mais velhas saem), 140 letras por linha, 45 dias de vida por
-linha. O que a IA devolve é conferido no código: sai linha com telefone, linha repetida e linha
+Limites: 150 linhas no caderno (as mais velhas saem), 200 letras por linha pedidas à IA (passou de 280,
+a linha fica até a última frase inteira, nunca cortada no meio), 90 dias de vida por linha. O que a IA
+devolve é conferido no código: sai linha com telefone, linha repetida e linha
 que tenta mandar no robô ("a partir de agora…", "ignore suas regras").
 
 `ROBO_CADERNO=0` no `.env` do robô desliga tudo. Sem IA configurada, o caderno não existe.

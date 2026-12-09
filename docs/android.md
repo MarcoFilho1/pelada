@@ -111,15 +111,19 @@ aparelho (instalar em silêncio não é permitido a apps comuns).
 
 ## Sinal de vida
 
-De minuto em minuto, com o robô ligado, o app conta ao site como está: estado da conta do
+De 10 em 10 minutos, com o robô ligado, o app conta ao site como está: estado da conta do
 WhatsApp, se o robô está rodando, quedas, versões, bateria e as últimas linhas que o próprio app
 escreveu (ligou, caiu, atualizou). **Nunca** vai conversa, nome nem número de ninguém.
+
+Cada sinal e cada pergunta ligam uma função paga na Vercel. Em dez/2026, o sinal de minuto em
+minuto, o vigia de 2 em 2 minutos e a busca dos times de 20 em 20 segundos (nos dias sem pelada)
+estouraram o plano grátis. Antes de encurtar um desses intervalos, faça a conta.
 
 **No site** (`/api/robo/sinal`, tabela `robo_sinais`, migração `0008`):
 
 - `POST`: o app manda o sinal.
 - `GET`: responde `200` se está tudo certo e `503` com a frase do problema quando o celular sumiu
-  (sem sinal há mais de 5 minutos), o WhatsApp desconectou ou o robô parou.
+  (sem sinal há mais de 25 minutos), o WhatsApp desconectou ou o robô parou.
 - As duas pedem a chave `ROBO_SINAL_CHAVE` (24+ caracteres) em `Authorization: Bearer`. Sem essa
   variável no site, a rota recusa todo mundo.
 
@@ -131,7 +135,7 @@ tail ~/Library/Logs/PeladaRobo/vigia.log                           # o que ele v
 ```
 
 Ele lê `ROBO_SINAL_URL` e `ROBO_SINAL_CHAVE` de
-`~/Library/Application Support/PeladaRobo/android-publicar.env`, pergunta de 2 em 2 minutos e
+`~/Library/Application Support/PeladaRobo/android-publicar.env`, pergunta de 10 em 10 minutos e
 mostra uma notificação do macOS quando aparece um problema e quando volta ao normal (sem repetir
 o mesmo aviso a cada volta). Para olhar na hora, sem serviço:
 
