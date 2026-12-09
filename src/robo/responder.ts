@@ -21,7 +21,7 @@ import {
   type Comando,
   type Consulta,
 } from './comandos';
-import { citacaoPedeResposta, respondeSeVai } from './citacao';
+import { citacaoPedeResposta, respondePerguntaDoRobo, respondeSeVai } from './citacao';
 import { lerAcaoNaPelada, lerNotasQueFaltavam, nomeSugerido, type AcaoNaPelada, type Espera } from './fio';
 import { lerCadastro, MAX_CADASTROS_POR_MENSAGEM, pedirNotas, TEXTO_COMO_CADASTRAR, TEXTO_MAX_CADASTROS, TEXTO_SO_ADMIN_CADASTRO, type PessoaPedida } from './cadastro-zap';
 import { textoDoSite } from './organizador-zap';
@@ -1514,6 +1514,8 @@ export async function responder(m: MensagemRecebida, c: ContextoDaResposta): Pro
   let cmd: Comando = daPresenca ? { tipo: 'pergunta', texto: m.texto } : interpretar(m.texto);
   // Com o grupo de organização, nada de times se decide aqui: o "sim" é conversa, e o sorteio não sai no grupo.
   if (c.sigilo && cmd.tipo === 'sim') cmd = { tipo: 'pergunta', texto: m.texto };
+  // "sim" a uma pergunta do robô ("Tirar o Beto de novo?"), sem times esperando voto: a IA vê o que foi citado e faz.
+  if (cmd.tipo === 'sim' && !c.proposta.atual && m.respondeAoRobo && respondePerguntaDoRobo(m.texto, m.citou)) cmd = { tipo: 'pergunta', texto: m.texto };
   // Sem marcação, só respondendo à mensagem do robô: o "sim" com proposta guardada ou o que for conversa com ele.
   const soCitou = !m.mencionaORobo;
   if (soCitou && !(m.respondeAoRobo && ((cmd.tipo === 'sim' && c.proposta.atual) || citacaoPedeResposta(m.texto, m.citou)))) {

@@ -998,6 +998,13 @@ describe('responder: marcação ignorada (log) e aviso do limite', () => {
     expect(c.proposta.atual!.votos).toEqual([]);
   });
 
+  it.each(['Isso', 'sim', 'pode'])('"%s" citando uma pergunta do robô ("Tirar o Beto de novo?"): vai para a IA com a pergunta', async (texto) => {
+    const c = ctx();
+    await responder(citando(texto, 'Tirar o Beto de novo, Dudu?'), c);
+    expect(c.perguntar).toHaveBeenCalledWith(texto, expect.objectContaining({ citou: 'Tirar o Beto de novo, Dudu?' }));
+    expect(c.enviar).toHaveBeenCalledTimes(1);
+  });
+
   it('acabaram as perguntas do dia: quem só citou não recebe aviso', async () => {
     const c = ctx();
     for (let i = 0; i < LIMITE_PERGUNTAS; i++) c.freio.registrarPergunta();

@@ -141,6 +141,9 @@ const INICIO_DE_PEDIDO = new Set([
   'por', 'favor', 'na', 'no', 'pra', 'para',
 ]);
 
+// Palavras de frase que nunca fazem parte de um nome de jogador.
+const NAO_E_NOME = new Set(['como', 'que', 'sao', 'mesma', 'mesmo', 'pessoa', 'igual', 'porque', 'pq', 'mas', 'tambem', 'ele', 'ela']);
+
 /**
  * Nome que é, na verdade, o resto de um pedido em frase ("em seguida adicione na lista"): mais de 4
  * palavras, pontuação de frase ou aspas no meio, ou começa com palavra de pedido. Aí a mensagem toda vai
@@ -149,6 +152,8 @@ const INICIO_DE_PEDIDO = new Set([
 function pareceFrase(nome: string): boolean {
   const palavras = nome.trim().split(/\s+/);
   if (palavras.length > 4) return true;
+  // "cadastre Beto Silva como Beto, são a mesma pessoa": é juntar dois nomes, não cadastrar um.
+  if (palavras.some((p) => NAO_E_NOME.has(normalizarNome(p).replace(/[.,;:!?]+$/u, '')))) return true;
   if (/[.!?:"“”]/u.test(nome)) return true;
   return INICIO_DE_PEDIDO.has(normalizarNome(palavras[0] ?? ''));
 }

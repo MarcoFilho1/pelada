@@ -275,6 +275,12 @@ describe('pedido em frase vai para a IA, não para o comando fixo', () => {
     expect(interpretar('adicione kaio na lista e mande no grupo').tipo).toBe('pergunta');
     expect(interpretar('adicionar Caio - 2,5 e depois manda a lista').tipo).toBe('pergunta');
   });
+  it('"cadastre X como Y, são a mesma pessoa" não vira nome: vai para a IA', () => {
+    for (const t of ['Cadastre beto silva como beto, sao a mesma pessoa', 'cadastra o Dudu Lima como Dudu que é ele mesmo', 'cadastre Caio Souza igual ao Caio']) {
+      expect([t, interpretar(t).tipo]).toEqual([t, 'pergunta']);
+      expect([t, interpretarPrivado(t).tipo]).toEqual([t, 'pergunta']);
+    }
+  });
   it('listas simples continuam no comando fixo', () => {
     expect(interpretar('cadastre kaio com nota 4')).toEqual({ tipo: 'cadastrar', pessoas: [{ nome: 'Kaio', nota: 4 }], excedeu: false });
     expect(interpretar('cadastrar Caio - 2,5 João da Silva - 3').tipo).toBe('cadastrar');

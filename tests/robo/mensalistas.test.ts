@@ -331,11 +331,13 @@ describe('rotina do mês', () => {
     expect(perguntas).toHaveLength(3);
     expect(perguntas[0]).toContain('faltam Bia e Caio');
     expect(await membros()).toHaveLength(3);
+    const noGrupo = grupo.length;
     const r = await diz('pode tirar', PEPE, em('2026-12-05T11:00:00'));
     expect(r!.join()).toMatch(/Tirei Bia e Caio[\s\S]*Caio jogou dia 02\/12/);
     expect(diarias).toEqual([{ data: '2026-12-02', nomes: ['Caio'] }]);
     expect(await membros()).toEqual(['Ana']);
-    expect(grupo.at(-1)).toContain('Dá pra jogar como diarista');
+    // A saída dos mensalistas fica entre os organizadores: nada vai para o grupo da pelada.
+    expect(grupo).toHaveLength(noGrupo);
     // Desfazer devolve a vaga e solta a diária.
     await diz('desfaz', PEPE, em('2026-12-05T11:01:00'));
     await diz('sim', PEPE, em('2026-12-05T11:02:00'));
