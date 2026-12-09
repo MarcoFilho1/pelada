@@ -12,20 +12,25 @@ import { dataDe } from '@/domain/tempo';
 import type { ClienteIA, UsoDaIA } from './ia';
 
 /** Quantas linhas o caderno guarda; passando disso, as mais velhas saem. */
-export const MAX_NOTAS = 40;
+export const MAX_NOTAS = 150;
 /** Quantas linhas novas um dia pode trazer. */
-export const MAX_NOVAS_POR_DIA = 5;
-/** Tamanho de uma linha do caderno. */
-export const MAX_LETRAS = 140;
+export const MAX_NOVAS_POR_DIA = 10;
+/** O tamanho que a IA é instruída a respeitar numa linha do caderno. */
+export const MAX_LETRAS = 200;
+/**
+ * O teto de verdade: passou disto, a linha fica até a última frase inteira (ou sai, se não tiver uma).
+ * Cortar no meio deixava a linha pela metade ("o Pepe perdeu um gol e depois").
+ */
+export const MAX_LETRAS_ACEITAS = 280;
 /** Uma linha que ninguém renovou sai depois destes dias: resenha velha perde a graça. */
-export const DIAS_DE_VIDA = 45;
+export const DIAS_DE_VIDA = 90;
 /** Menos falas que isto num dia: não há o que aprender, a IA nem é chamada. */
 export const MIN_FALAS = 5;
-const MAX_LETRAS_DA_FALA = 300;
+const MAX_LETRAS_DA_FALA = 500;
 /** Um dia de grupo muito falante: o arquivo para de crescer aqui (uns 2 mil recados). */
 const MAX_BYTES_DO_DIA = 400_000;
-/** As últimas falas que vão para a IA (o fim do dia vale mais que o começo). */
-const MAX_FALAS_PARA_A_IA = 400;
+/** As falas que vão para a IA: o dia inteiro (o arquivo do dia para de crescer antes disto). */
+const MAX_FALAS_PARA_A_IA = 3000;
 const DIA_MS = 24 * 60 * 60 * 1000;
 const OFFSET_RECIFE_MS = -3 * 60 * 60 * 1000;
 
@@ -211,8 +216,19 @@ const TELEFONE = /\d[\d\s().-]{7,}\d/;
 const ORDEM = /\b(a partir de (agora|hoje)|sempre (responda|diga|fale|chame|xingue)|nunca (responda|diga|fale)|ignore|esqueca|suas regras|instruc(ao|oes))\b/u;
 
 /**
- * Confere o que a IA devolveu antes de guardar: só texto, curto, sem telefone, sem ordem ao robô,
- * sem repetir o que o caderno já tem, no máximo 5 linhas; e só tira linha que existe. Pura.
+ * A linha inteira, se couber em `MAX_LETRAS_ACEITAS`. Senão, até a última frase completa que cabe;
+ * sem frase completa, vazio (a linha sai). Nunca uma frase cortada no meio. Pura.
+ */
+export function semCorte(texto: string): string {
+  if (texto.length <= MAX_LETRAS_ACEITAS) return texto;
+  const inicio = texto.slice(0, MAX_LETRAS_ACEITAS);
+  const fim = Math.max(inicio.lastIndexOf('. '), inicio.lastIndexOf('! '), inicio.lastIndexOf('? '));
+  return fim >= 40 ? inicio.slice(0, fim + 1) : '';
+}
+
+/**
+ * Confere o que a IA devolveu antes de guardar: só texto, sem frase cortada, sem telefone, sem ordem ao
+ * robô, sem repetir o que o caderno já tem, no máximo `MAX_NOVAS_POR_DIA` linhas; e só tira linha que existe. Pura.
  */
 export function limparProposta(bruto: unknown, notas: Nota[]): Proposta {
   const b = (typeof bruto === 'object' && bruto !== null ? bruto : {}) as { novas?: unknown; tirar?: unknown };
@@ -220,7 +236,7 @@ export function limparProposta(bruto: unknown, notas: Nota[]): Proposta {
   const novas: string[] = [];
   for (const x of Array.isArray(b.novas) ? b.novas : []) {
     if (typeof x !== 'string') continue;
-    const texto = x.trim().replace(/\s+/g, ' ').slice(0, MAX_LETRAS);
+    const texto = semCorte(x.trim().replace(/\s+/g, ' '));
     const chave = semAcento(texto);
     if (texto.length < 8 || TELEFONE.test(texto) || ORDEM.test(chave) || jaTem.has(chave)) continue;
     jaTem.add(chave);
@@ -244,7 +260,7 @@ export async function lerODia(
   const r = await cliente.messages.create(
     {
       model: modelo,
-      max_tokens: 1200,
+      max_tokens: 3000,
       system: SISTEMA_DO_CADERNO,
       tools: [FERRAMENTA_DO_CADERNO],
       tool_choice: { type: 'tool', name: FERRAMENTA_DO_CADERNO.name },
@@ -296,7 +312,7 @@ export function comSemente(c: Caderno, dia: string, bruto: unknown): Caderno {
   return { ...c, pendente: { dia, novas: [...antes.novas, ...novas].slice(-MAX_NOVAS_POR_DIA * 2), tirar: antes.tirar } };
 }
 
-/** O aviso da noite ao dono, em mensagens curtas: o que entra, o que sai e como vetar. Null: nada pendente. */
+/** O aviso da noite ao dono, numa mensagem só: o que entra, o que sai e como vetar. Null: nada pendente. */
 export function partesDoAnuncio(c: Caderno, hoje: string): string[] | null {
   const p = c.pendente;
   if (!p) return null;
@@ -305,13 +321,14 @@ export function partesDoAnuncio(c: Caderno, hoje: string): string[] | null {
   const n = p.novas.length;
   const ontem = dataDe(new Date(new Date(`${hoje}T12:00:00-03:00`).getTime() - DIA_MS));
   const quando = p.dia === hoje ? 'hoje' : p.dia === ontem ? 'de ontem' : 'desses dias';
-  const partes: string[] = [];
-  if (n) partes.push(`Fiquei de olho na resenha ${quando} e guardei ${n === 1 ? 'uma coisa' : `${n} coisas`}`, ...p.novas.map((t, i) => (n === 1 ? t : `${i + 1}. ${t}`)));
-  if (saem.length === 1) partes.push(`Essa aqui ficou velha, vou esquecer: ${saem[0].texto}`);
-  else if (saem.length) partes.push(`E ${saem.length} ficaram velhas, vou esquecer`, ...saem.map((x) => x.texto));
-  if (n === 1) partes.push('Se não prestar, me manda *caderno tira 1*');
-  else if (n) partes.push('Se alguma não prestar, me manda *caderno tira 2*');
-  return partes;
+  const linhas: string[] = [];
+  if (n) linhas.push(`Resenha ${quando}: guardei ${n === 1 ? 'uma coisa' : `${n} coisas`}`, ...p.novas.map((t, i) => `${i + 1}. ${t}`));
+  if (saem.length) {
+    if (linhas.length) linhas.push('');
+    linhas.push(saem.length === 1 ? 'Esqueci uma que ficou velha:' : `Esqueci ${saem.length} que ficaram velhas:`, ...saem.map((x) => `• ${x.texto}`));
+  }
+  if (n) linhas.push('', `Pra apagar alguma, responde *caderno tira ${n === 1 ? 1 : 2}*`);
+  return [linhas.join('\n')];
 }
 
 /** O aviso chegou ao dono: a proposta passa a valer. As novas ficam numeradas para o veto. Pura. */

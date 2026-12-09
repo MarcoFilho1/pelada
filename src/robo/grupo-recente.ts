@@ -6,6 +6,10 @@ import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 const DIA_MS = 24 * 3_600_000;
 const MAX_FALAS = 200;
 const MAX_LETRAS = 300;
+/** A conversa do grupo que vai junto de cada pergunta ao robô no grupo (ver `conversaDesdeAUltimaResposta`). */
+export const CONTEXTO_MIN = 15;
+export const CONTEXTO_MAX = 80;
+export const CONTEXTO_MS = 12 * 3_600_000;
 /** Uma resposta esperando o "certo" do organizador deixa de segurar a pergunta depois disto. */
 const OFERTA_MS = 2 * 3_600_000;
 
@@ -62,6 +66,18 @@ export class GrupoRecente {
 
   ultimas(now: Date, quantas = 30): FalaRecente[] {
     return this.g.falas.filter((f) => now.getTime() - f.quando < DIA_MS).slice(-quantas);
+  }
+
+  /**
+   * O que se falou desde a última resposta do robô no grupo (sem a mensagem `semId`, a que ele está respondendo):
+   * no mínimo as últimas `CONTEXTO_MIN` falas, no máximo `CONTEXTO_MAX`, e nada mais velho que `CONTEXTO_MS`.
+   */
+  conversaDesdeAUltimaResposta(now: Date, semId?: string): FalaRecente[] {
+    const recentes = this.g.falas.filter((f) => now.getTime() - f.quando < CONTEXTO_MS && (!semId || f.id !== semId));
+    let ultima = -1;
+    for (let i = recentes.length - 1; i >= 0; i--) if (recentes[i].respondida) { ultima = i; break; }
+    const desde = recentes.length - (ultima + 1);
+    return recentes.slice(-Math.min(CONTEXTO_MAX, Math.max(CONTEXTO_MIN, desde)));
   }
 
   /** Texto escrito para responder às falas `ns`; vira resposta quando sair no grupo. */

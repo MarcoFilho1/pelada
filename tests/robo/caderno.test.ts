@@ -7,6 +7,7 @@ import {
   CADERNO_VAZIO,
   DIAS_DE_VIDA,
   MAX_NOTAS,
+  MAX_LETRAS_ACEITAS,
   MAX_NOVAS_POR_DIA,
   SISTEMA_DO_CADERNO,
   apagarDia,
@@ -26,6 +27,7 @@ import {
   ouvir,
   pedidoDoCaderno,
   partesDoAnuncio,
+  semCorte,
   type Caderno,
   type Nota,
 } from '@/robo/caderno';
@@ -51,7 +53,7 @@ describe('o ouvido do grupo', () => {
     const falas = lerFalas(p, '2026-11-25');
     expect(falas).toHaveLength(1);
     expect(falas[0].quem).toBe('alguém');
-    expect(falas[0].texto).toHaveLength(300);
+    expect(falas[0].texto).toHaveLength(500);
   });
 
   it('não lança se a pasta não puder ser criada', () => {
@@ -118,12 +120,21 @@ describe('os dias prontos para ler', () => {
 describe('o que a IA devolve é conferido antes de guardar', () => {
   const notas = [nota(1, 'O Pepe perdeu um gol sem goleiro')];
 
-  it('fica só com linhas curtas, novas e sem telefone', () => {
+  it('fica só com linhas novas, inteiras e sem telefone', () => {
     const p = limparProposta({ novas: ['  O Rafa   chega sempre atrasado ', 'o pepe perdeu um gol sem goleiro', 'O Zé mudou o número para 83 98888-7777', 'oi', 42, 'x'.repeat(400)], tirar: [1, 9, 1, 'a'] }, notas);
-    expect(p.novas[0]).toBe('O Rafa chega sempre atrasado');
-    expect(p.novas).toHaveLength(2);
-    expect(p.novas[1]).toHaveLength(140);
+    expect(p.novas).toEqual(['O Rafa chega sempre atrasado']);
     expect(p.tirar).toEqual([1]);
+  });
+
+  it('linha comprida nunca sai cortada no meio: fica até a última frase inteira', () => {
+    const media = `O Pepe ${'perdeu mais um gol feito '.repeat(9).trim()}`;
+    expect(media.length).toBeGreaterThan(200);
+    expect(media.length).toBeLessThanOrEqual(MAX_LETRAS_ACEITAS);
+    expect(semCorte(media)).toBe(media);
+    const longa = `O Pepe perdeu um gol sem goleiro na quarta. ${'O Jonas disse que nunca viu nada igual na vida e '.repeat(6)}fim`;
+    expect(longa.length).toBeGreaterThan(MAX_LETRAS_ACEITAS);
+    expect(semCorte(longa)).toBe('O Pepe perdeu um gol sem goleiro na quarta.');
+    expect(semCorte('a '.repeat(200))).toBe('');
   });
 
   it('recusa linha que tenta mandar no robô', () => {
@@ -131,8 +142,8 @@ describe('o que a IA devolve é conferido antes de guardar', () => {
     expect(p.novas).toEqual(['O Duda tentou mandar o robô xingar o Jonas e o grupo riu']);
   });
 
-  it('no máximo 5 linhas por dia, e resposta estragada vira nada', () => {
-    const muitas = Array.from({ length: 9 }, (_, i) => `Linha número ${i} da resenha`);
+  it(`no máximo ${MAX_NOVAS_POR_DIA} linhas por dia, e resposta estragada vira nada`, () => {
+    const muitas = Array.from({ length: MAX_NOVAS_POR_DIA + 4 }, (_, i) => `Linha número ${i} da resenha`);
     expect(limparProposta({ novas: muitas, tirar: [] }, []).novas).toHaveLength(MAX_NOVAS_POR_DIA);
     expect(limparProposta(null, notas)).toEqual({ novas: [], tirar: [] });
     expect(limparProposta({ novas: 'texto', tirar: 3 }, notas)).toEqual({ novas: [], tirar: [] });
@@ -173,7 +184,7 @@ describe('o caderno só muda depois que o dono foi avisado', () => {
     const c = aposLer(com([nota(1, 'linha um')]), '2026-11-25', { novas: ['linha nova da resenha'], tirar: [] });
     expect(c.lido).toBe('2026-11-25');
     expect(linhasDoCaderno(c)).toEqual(['linha um']);
-    expect(partesDoAnuncio(c, '2026-11-25')).toEqual(['Fiquei de olho na resenha hoje e guardei uma coisa', 'linha nova da resenha', 'Se não prestar, me manda *caderno tira 1*']);
+    expect(partesDoAnuncio(c, '2026-11-25')).toEqual(['Resenha hoje: guardei uma coisa\n1. linha nova da resenha\n\nPra apagar alguma, responde *caderno tira 1*']);
   });
 
   it('depois do aviso, a linha vale e fica numerada para o veto', () => {
@@ -191,24 +202,17 @@ describe('o caderno só muda depois que o dono foi avisado', () => {
   });
 
   it(`linha com mais de ${DIAS_DE_VIDA} dias sai sozinha, e o dono é avisado`, () => {
-    const c = aposLer(com([nota(1, 'resenha velha', '2026-09-01'), nota(2, 'resenha de ontem', '2026-11-24')]), '2026-11-25', { novas: [], tirar: [] });
-    expect(partesDoAnuncio(c, '2026-11-25')).toEqual(['Essa aqui ficou velha, vou esquecer: resenha velha']);
+    const c = aposLer(com([nota(1, 'resenha velha', '2026-08-01'), nota(2, 'resenha de ontem', '2026-11-24')]), '2026-11-25', { novas: [], tirar: [] });
+    expect(partesDoAnuncio(c, '2026-11-25')).toEqual(['Esqueci uma que ficou velha:\n• resenha velha']);
     expect(linhasDoCaderno(aplicarPendente(c))).toEqual(['resenha de ontem']);
   });
 
-  it('várias linhas: uma mensagem para cada, numeradas; e diz o dia certo quando chega depois', () => {
-    const c = aposLer(com([nota(1, 'velha um', '2026-09-01'), nota(2, 'velha dois', '2026-09-01')]), '2026-11-25', { novas: ['primeira linha nova', 'segunda linha nova'], tirar: [] });
+  it('várias linhas: numa mensagem só, numeradas; e diz o dia certo quando chega depois', () => {
+    const c = aposLer(com([nota(1, 'velha um', '2026-08-01'), nota(2, 'velha dois', '2026-08-01')]), '2026-11-25', { novas: ['primeira linha nova', 'segunda linha nova'], tirar: [] });
     const partes = partesDoAnuncio(c, '2026-11-25')!;
     expect(partes).toEqual([
-      'Fiquei de olho na resenha hoje e guardei 2 coisas',
-      '1. primeira linha nova',
-      '2. segunda linha nova',
-      'E 2 ficaram velhas, vou esquecer',
-      'velha um',
-      'velha dois',
-      'Se alguma não prestar, me manda *caderno tira 2*',
+      ['Resenha hoje: guardei 2 coisas', '1. primeira linha nova', '2. segunda linha nova', '', 'Esqueci 2 que ficaram velhas:', '• velha um', '• velha dois', '', 'Pra apagar alguma, responde *caderno tira 2*'].join('\n'),
     ]);
-    expect(partes.every((p) => !p.includes('\n'))).toBe(true);
     expect(partesDoAnuncio(c, '2026-11-26')![0]).toContain('de ontem');
     expect(partesDoAnuncio(c, '2026-11-28')![0]).toContain('desses dias');
   });
@@ -299,6 +303,18 @@ describe('o robô usa o caderno ao responder', () => {
     expect(usuario(pedidos[1])).not.toContain('O que você lembra do grupo');
     expect(JSON.stringify(pedidos[0].system)).toBe(JSON.stringify(pedidos[1].system));
     expect(JSON.stringify(pedidos[0].system)).toContain(SISTEMA.slice(0, 20));
+  });
+
+  it('a conversa do grupo desde a última resposta vai na mensagem do usuário, antes da Mensagem', async () => {
+    const pedidos: Anthropic.MessageCreateParamsNonStreaming[] = [];
+    const cliente: ClienteIA = { messages: { create: async (b) => (pedidos.push(structuredClone(b)), texto('opa')) } };
+    await perguntar('e o Pepe?', { chave: 'k', cliente, ferramentas: [], grupo: ['Caio: o Pepe perdeu outro gol', 'Biel: kkkk'], quem: 'Jonas' });
+    await perguntar('e o Pepe?', { chave: 'k', cliente, ferramentas: [], quem: 'Jonas' });
+    const usuario = (p: Anthropic.MessageCreateParamsNonStreaming) => String(p.messages.at(-1)?.content);
+    expect(usuario(pedidos[0])).toContain('desde a sua última resposta');
+    expect(usuario(pedidos[0]).indexOf('- Caio: o Pepe perdeu outro gol')).toBeLessThan(usuario(pedidos[0]).indexOf('Mensagem: e o Pepe?'));
+    expect(usuario(pedidos[1])).not.toContain('desde a sua última resposta');
+    expect(JSON.stringify(pedidos[0].system)).toBe(JSON.stringify(pedidos[1].system));
   });
 });
 

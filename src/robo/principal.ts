@@ -937,8 +937,8 @@ async function laco(): Promise<void> {
         renomear: (de, para, conferir) => renomearJogador(db, de, para, conferir),
         urlSite,
         // Leitura primeiro, ações depois: a ordem das ferramentas é fixa (prefixo do cache).
-        perguntar: (texto, { agora, acoes, quem, ehJonas, jogador, privado, historico, contexto, citou, org: naOrg }) =>
-          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { pix, timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico, contexto, ...(citou ? { citou } : {}), ...(naOrg ? { org: true } : {}), ...(privado ? { feitos: feitosNoGrupo() } : {}) }),
+        perguntar: (texto, { agora, acoes, quem, ehJonas, jogador, privado, historico, contexto, grupo, citou, org: naOrg }) =>
+          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { pix, timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico, contexto, ...(grupo ? { grupo } : {}), ...(citou ? { citou } : {}), ...(naOrg ? { org: true } : {}), ...(privado ? { feitos: feitosNoGrupo() } : {}) }),
         enviar: async (texto: string, op?: { cancelavel?: () => boolean }) => {
           const r = await enviar(texto, op);
           if (r !== 'cancelada') enviado.push(texto);
