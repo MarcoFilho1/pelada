@@ -86,14 +86,14 @@ describe('merge que falhou', () => {
     await gravarRecado(db, 'merge', JSON.stringify({ quando: '', status: 'falhou', pr: 70, motivo: 'precisa ser refeita' }), new Date());
     await caixa.resultadoDoMerge();
     expect(await caixa.comecarMerge()).toBeNull();
-    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'precisa ser refeita' })).toHaveLength(2);
+    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'precisa ser refeita' })).toEqual(['Não consegui pôr a correção no ar (precisa ser refeita)']);
   });
 });
 
 describe('avisoDoMerge no celular', () => {
   it('diz que a correção chega pela atualização, não que já está no ar', () => {
-    expect(avisoDoMerge({ quando: '', status: 'ok', pr: 70 }, true)).toEqual(['Pronto, juntei a correção', 'Daqui a pouco já tô usando']);
-    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'os testes falharam' }, true)).toEqual(['Não consegui juntar a correção, ficou tudo como estava', 'O motivo: os testes falharam', 'Quer que eu tente de novo? Responde *pode mergear*']);
+    expect(avisoDoMerge({ quando: '', status: 'ok', pr: 70 }, true)).toEqual(['Correção no ar, em alguns minutos já tô usando']);
+    expect(avisoDoMerge({ quando: '', status: 'falhou', pr: 70, motivo: 'os testes falharam' }, true)).toEqual(['Não consegui pôr a correção no ar (os testes falharam). Pra tentar de novo, responde *pode mergear*']);
   });
 });
 
