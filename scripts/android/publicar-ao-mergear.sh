@@ -5,7 +5,7 @@
 # A cada volta: busca a `main`; se ela mudou desde a última publicação E a mudança mexe no robô,
 # instala as dependências, empacota, assina com a chave que só existe neste Mac e publica.
 # Mudança que não mexe no robô (só o site, só documentação) é só anotada, sem publicar.
-# Se algo falhar, a mesma versão é tentada de novo na volta seguinte.
+# Se algo falhar, a mesma versão é tentada de novo na volta seguinte (o aviso de falha sai uma vez só).
 set -u
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 cd "$(dirname "$0")/../.."
@@ -13,6 +13,13 @@ cd "$(dirname "$0")/../.."
 MARCA="$HOME/Library/Application Support/PeladaRobo/android-publicado.txt"
 hora() { date "+%Y-%m-%d %H:%M"; }
 avisar() { osascript -e "display notification \"$2\" with title \"$1\"" >/dev/null 2>&1 || true; }
+# A falha volta a cada 5 minutos enquanto durar (site fora do ar, por exemplo): avisa uma vez por versão.
+FALHA_AVISADA="$HOME/Library/Application Support/PeladaRobo/android-falha-avisada.txt"
+avisarFalha() {
+  [ "$(cat "$FALHA_AVISADA" 2>/dev/null)" = "$NOVA" ] && return 0
+  echo "$NOVA" > "$FALHA_AVISADA"
+  avisar "Robô da Pelada" "$1"
+}
 
 # Com o robô num celular, o "pode mergear" do dono chega pelo banco: se há um pedido, junta o PR
 # (testes antes, sempre) antes de olhar a main. O merge muda a main, e a publicação sai logo abaixo.
@@ -41,7 +48,7 @@ fi
 
 echo "$(hora) main em ${NOVA:0:7}: publicando"
 git checkout -q --detach "$NOVA" || { echo "$(hora) não consegui ir para ${NOVA:0:7}"; exit 1; }
-pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 || { echo "$(hora) pnpm install falhou"; avisar "Robô da Pelada" "A atualização ${NOVA:0:7} não foi publicada: as dependências não instalaram."; exit 1; }
+pnpm install --frozen-lockfile --prefer-offline >/dev/null 2>&1 || { echo "$(hora) pnpm install falhou"; avisarFalha "A atualização ${NOVA:0:7} não foi publicada: as dependências não instalaram. Tento de novo a cada 5 minutos."; exit 1; }
 if SAIDA=$(node scripts/android/publicar-robo.mjs --subir 2>&1); then
   echo "$NOVA" > "$MARCA"
   VERSAO=$(echo "$SAIDA" | sed -n 's/.*pronto em .*: robô \([^,]*\).*/\1/p' | tail -1)
@@ -50,6 +57,6 @@ if SAIDA=$(node scripts/android/publicar-robo.mjs --subir 2>&1); then
 else
   echo "$(hora) a publicação falhou:"
   echo "$SAIDA" | tail -5
-  avisar "Robô da Pelada" "A atualização ${NOVA:0:7} não foi publicada. Veja ~/Library/Logs/PeladaRobo/publicar.log"
+  avisarFalha "A atualização ${NOVA:0:7} não foi publicada. Tento de novo a cada 5 minutos. Veja ~/Library/Logs/PeladaRobo/publicar.log"
   exit 1
 fi
