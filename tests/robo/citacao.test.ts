@@ -28,6 +28,13 @@ describe('quem cita o robô', () => {
     expect(ehPerguntaOuPedido(t)).toBe(true);
     for (const citou of [LISTA, PIX, undefined]) expect(citacaoPedeResposta(t, citou)).toBe(true);
   });
+  it.each(['Beto nao vai, remove ele', 'o Caio desistiu. tira ele', 'Dudu vai sim, confirma ele aí', 'Confirms o Caio na lista', 'confirmaa o Caio'])('"%s" (pedido depois do aviso ou com erro de digitação) citando a lista: responde', (t) => {
+    expect(ehPerguntaOuPedido(t)).toBe(true);
+    for (const citou of [LISTA, PIX, undefined]) expect(citacaoPedeResposta(t, citou)).toBe(true);
+  });
+  it.each(['o Caio confirmou, show', 'ele tirou onda ontem', 'cara, isso me tira do sério'])('"%s" citando a lista: comentário, fica quieto', (t) => {
+    for (const citou of [LISTA, PIX, undefined]) expect(citacaoPedeResposta(t, citou)).toBe(false);
+  });
   it('"sim" e "vou" só valem como presença se ele perguntou se a pessoa vai', () => {
     const pendentes = `Bia, vc vai quarta?\n\n${LISTA}`;
     for (const t of ['sim', 'Vou!', 'não', 'to dentro']) expect(respondeSeVai(t, pendentes)).toBe(true);

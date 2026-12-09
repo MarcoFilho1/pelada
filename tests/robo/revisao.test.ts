@@ -77,6 +77,30 @@ describe('avisoDaRevisao', () => {
   });
 });
 
+describe('revisão parada esperando o "pode mergear"', () => {
+  const ESPERANDO: ResultadoDaRevisao = { quando: '2026-12-09T08:00:00-03:00', status: 'esperando', pr: 183, url: 'https://github.com/x/y/pull/183', desde: '2026-12-04T08:09:00-03:00' };
+  it('lembra o dono de quando está parada e de onde está o PR', () => {
+    expect(avisoDaRevisao(ESPERANDO, new Date('2026-12-09T08:01:00-03:00'))).toEqual([
+      'Tô sem olhar as conversas desde 04/12: a correção de lá ainda espera o teu *pode mergear*',
+      'Ela tá aqui: https://github.com/x/y/pull/183',
+      'Enquanto ela não entra, eu não reviso mais nada',
+    ]);
+  });
+  it('é aceito na caixa e não troca o PR pendente', () => {
+    const p = pasta();
+    gravar(p, 'pendente.json', COM_PR);
+    gravar(p, 'resultado.json', ESPERANDO);
+    const c = new CaixaDaRevisao(p, () => AGORA);
+    expect(c.novoResultado()).toEqual(ESPERANDO);
+    expect(JSON.parse(readFileSync(join(p, 'pendente.json'), 'utf8'))).toEqual(COM_PR);
+  });
+  it('sem número do PR é ilegível', () => {
+    const p = pasta();
+    gravar(p, 'resultado.json', { quando: 'x', status: 'esperando' });
+    expect(new CaixaDaRevisao(p, () => AGORA).novoResultado()?.status).toBe('falhou');
+  });
+});
+
 describe('avisoDoMerge', () => {
   it('ok e falhou', () => {
     expect(avisoDoMerge({ quando: '', status: 'ok', pr: 70 })).toEqual(['Pronto, juntei a correção', 'Já tô usando']);

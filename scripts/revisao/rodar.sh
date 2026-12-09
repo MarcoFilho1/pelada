@@ -68,7 +68,21 @@ if (( MEIA_HORA )); then
   # Um PR dela esperando o "pode mergear": outra rodada o trocaria por baixo de quem vai aprovar.
   ABERTOS="$(cd "$(dirname "$0")" && gh pr list --state open --json number,headRefName --jq '[.[] | select(.headRefName | startswith("revisao/")) | "#\(.number)"] | join(" ")')" || { echo "$(date '+%F %R') sem acesso ao GitHub, a revisão fica para a próxima"; exit 0; }
   # Parada sem linha no registro parecia revisão quebrada (02/12): diz por que não rodou.
-  [[ -z "$ABERTOS" ]] || { echo "$(date '+%F %R') revisão parada: o PR $ABERTOS espera o \"pode mergear\""; exit 0; }
+  if [[ -n "$ABERTOS" ]]; then
+    echo "$(date '+%F %R') revisão parada: o PR $ABERTOS espera o \"pode mergear\""
+    # Parada só no registro do Mac, ninguém via: ficou 5 dias sem revisão esperando o #183 (04–09/12).
+    # Uma vez por dia, lembra o dono pelo robô, a partir do dia seguinte ao aviso do PR.
+    if [[ "$(cat "$REVISAO_DIR/esperando-avisado.txt" 2>/dev/null)" != "$HOJE" ]]; then
+      ESPERA="$(cd "$(dirname "$0")" && gh pr list --state open --json number,url,createdAt,headRefName --jq '[.[] | select(.headRefName | startswith("revisao/"))] | sort_by(.createdAt) | .[0] | "\(.number) \(.url) \(.createdAt)"' 2>/dev/null)"
+      read -r NUM_ESPERA URL_ESPERA DESDE_ESPERA <<< "$ESPERA"
+      DESDE_S="$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$DESDE_ESPERA" +%s 2>/dev/null || echo 0)"
+      if [[ "$NUM_ESPERA" == <-> ]] && (( DESDE_S > 0 && $(date +%s) - DESDE_S > 20 * 3600 )); then
+        printf '{"quando":"%s","status":"esperando","pr":%d,"url":"%s","desde":"%s"}\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$NUM_ESPERA" "$URL_ESPERA" "$DESDE_ESPERA" > "$REVISAO_DIR/esperando.tmp"
+        entregar "$REVISAO_DIR/esperando.tmp" && echo "$HOJE" > "$REVISAO_DIR/esperando-avisado.txt"
+      fi
+    fi
+    exit 0
+  fi
 fi
 
 # Trava: uma revisão por vez. Uma trava com mais de 2 h é sobra de uma rodada que morreu (reboot, kill).

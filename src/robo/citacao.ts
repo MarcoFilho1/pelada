@@ -1,7 +1,7 @@
 // Responder (citar) a uma mensagem do robô no grupo é falar com ele, sem precisar marcar. Menos quando
 // é só reação ("kkk", "valeu", emoji). Citando a lista ou o Pix, todo mundo comenta: aí só vale pergunta
 // ou pedido. Sem saber o que foi citado (mensagem de antes de ele reiniciar), também.
-import { normalizarNome } from '@/domain/nome';
+import { levenshtein, normalizarNome } from '@/domain/nome';
 import { pedeAPropriaPresenca } from './chamado';
 import { interpretar } from './comandos';
 
@@ -44,6 +44,20 @@ export function respondeSeVai(texto: string, citou: string | undefined): boolean
   return !!citou && PERGUNTOU_SE_VAI.test(citou.split('\n')[0]) && /^(?:(?:eu )?(?:nao )?vou|sim|nao|s|n|ss|nn|to dentro|to fora|confirmado|pode confirmar)$/u.test(limpo(texto));
 }
 
+const VERBOS_DE_PEDIDO = 'manda|mandar|mostra|mostrar|explica|explicar|diz|dizer|confirma|confirmar|bota|botar|coloca|colocar|poe|tira|tirar|retira|retirar|retire|adiciona|adicionar|remove|remover|sorteia|sortear|avisa|avisar|lembra|lembrar|troca|trocar|atualiza|atualizar|corrige|corrigir|mande|mostre|explique|confirme|bote|coloque|ponha|tire|adicione|remova|sorteie|avise|lembre|troque|atualize|corrija'.split('|');
+const PEDIDO = new RegExp(`^(?:pode )?(?:me )?(?:${VERBOS_DE_PEDIDO.join('|')}) `, 'u');
+/** "confirma o Caio", "me manda a lista" (mas não "me tira do sério"). Recebe o texto já limpo. */
+function comecaComPedido(t: string): boolean {
+  return PEDIDO.test(t) && !/^me (?:tira|bota|tire|bote) do /u.test(t);
+}
+/** Uma letra a mais, a menos ou trocada no verbo do começo ("confirms", "confirmaa") vira o verbo certo. */
+function semErroNoVerbo(t: string): string {
+  const [primeira, ...resto] = t.split(' ');
+  if (primeira.length < 6 || !resto.length) return t;
+  const certo = VERBOS_DE_PEDIDO.find((v) => v.length >= 6 && levenshtein(primeira, v) === 1);
+  return certo ? [certo, ...resto].join(' ') : t;
+}
+
 /** Pergunta ou pedido claro: comando, "?", "vou", "me confirma", "manda…". */
 export function ehPerguntaOuPedido(texto: string): boolean {
   const t = limpo(texto);
@@ -53,7 +67,9 @@ export function ehPerguntaOuPedido(texto: string): boolean {
   if (/^(?:eu )?(?:vou|to dentro|tou dentro|to fora|tou fora)(?: (?:na|pra|essa|quarta|jogar|hoje|sim|ir).*)?$/u.test(t)) return true;
   if (/^(?:quem|quando|onde|qual|quais|quantos?|quantas?|que horas|como|cade|por que|porque|pq) /u.test(t)) return true;
   if (/ serio$/u.test(t)) return false;
-  if (/^(?:pode )?(?:me )?(?:manda|mandar|mostra|mostrar|explica|explicar|diz|dizer|confirma|confirmar|bota|botar|coloca|colocar|poe|tira|tirar|retira|retirar|retire|adiciona|adicionar|remove|remover|sorteia|sortear|avisa|avisar|lembra|lembrar|troca|trocar|atualiza|atualizar|corrige|corrigir|mande|mostre|explique|confirme|bote|coloque|ponha|tire|adicione|remova|sorteie|avise|lembre|troque|atualize|corrija) /u.test(t) && !/^me (?:tira|bota|tire|bote) do /u.test(t)) return true;
+  // O pedido pode vir depois de um aviso ("Beto não vai, remove ele"): cada pedaço entre vírgula ou ponto conta.
+  const pedacos = texto.split(/[,.;!\n]+/u).map(limpo).filter(Boolean);
+  if (pedacos.some((p) => comecaComPedido(p) || comecaComPedido(semErroNoVerbo(p)))) return true;
   const tipo = interpretar(texto).tipo;
   return tipo !== 'pergunta' && tipo !== 'recusa' && tipo !== 'sim';
 }

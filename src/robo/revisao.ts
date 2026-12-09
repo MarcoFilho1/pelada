@@ -12,7 +12,7 @@ import { dataDe, diaMes } from '@/domain/tempo';
 import { apagarRecado, gravarRecado, lerRecado, tirarRecado } from '@/server/ponte-do-robo';
 
 export type Problema = { vi: string; corrigi: string };
-export type ResultadoDaRevisao = { quando: string; status: 'nada' | 'pr' | 'falhou' | 'resumo'; vezes?: number; achou?: number; noAr?: number; pr?: number; url?: string; problemas?: Problema[]; motivo?: string };
+export type ResultadoDaRevisao = { quando: string; status: 'nada' | 'pr' | 'falhou' | 'resumo' | 'esperando'; vezes?: number; achou?: number; noAr?: number; pr?: number; url?: string; problemas?: Problema[]; motivo?: string; desde?: string };
 export type ResultadoDoMerge = { quando: string; status: 'ok' | 'falhou'; pr: number; motivo?: string };
 
 const HORA_MS = 3_600_000;
@@ -59,6 +59,11 @@ export function avisoDaRevisao(r: ResultadoDaRevisao, now: Date): string[] {
   const de = /\d/.test(dia) ? `do dia ${dia}` : `de ${dia}`;
   if (r.status === 'nada') return [`Dei uma olhada nas conversas ${de} e não achei nada pra arrumar`];
   if (r.status === 'resumo') return [textoDoResumoDaRevisao(r)];
+  // A revisão não roda com um PR dela esperando: sem este lembrete, ela ficou parada 5 dias sem ninguém saber (04–09/12).
+  if (r.status === 'esperando') {
+    const desde = r.desde && Number.isFinite(new Date(r.desde).getTime()) ? ` desde ${diaMes(dataDe(new Date(r.desde)))}` : '';
+    return [`Tô sem olhar as conversas${desde}: a correção de lá ainda espera o teu *pode mergear*`, `Ela tá aqui: ${r.url ?? `PR #${r.pr}`}`, 'Enquanto ela não entra, eu não reviso mais nada'];
+  }
   if (r.status === 'falhou') return [`Não consegui olhar as conversas ${de}`, `O motivo: ${solto(r.motivo ?? 'não sei dizer')}`];
   const problemas = r.problemas ?? [];
   const varios = problemas.length > 1;
@@ -84,6 +89,7 @@ function valido(v: unknown): v is ResultadoDaRevisao {
   if (!v || typeof v !== 'object') return false;
   const r = v as Partial<ResultadoDaRevisao>;
   if (r.status === 'nada' || r.status === 'falhou') return true;
+  if (r.status === 'esperando') return typeof r.pr === 'number';
   if (r.status === 'resumo') return [r.vezes, r.achou, r.noAr].every((n) => Number.isInteger(n) && n! >= 0);
   return r.status === 'pr' && typeof r.pr === 'number' && Array.isArray(r.problemas) && r.problemas.every((p) => typeof p?.vi === 'string' && typeof p?.corrigi === 'string');
 }
