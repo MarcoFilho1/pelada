@@ -21,7 +21,8 @@ if (!url || !chave) {
   process.exit(2);
 }
 const umaVez = process.argv.includes('--uma-vez');
-const INTERVALO_MS = 2 * 60_000;
+// Cada pergunta liga uma função paga na Vercel; o app só manda sinal de 10 em 10 minutos.
+const INTERVALO_MS = 10 * 60_000;
 
 const hora = () => new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 

@@ -3,11 +3,11 @@ import { desc } from 'drizzle-orm';
 import type { DB } from '@/db/client';
 import { roboSinais } from '@/db/schema';
 
-// Sinal de vida do robô que roda num celular. O app manda de minuto em minuto; quem cuida do robô
+// Sinal de vida do robô que roda num celular. O app manda de 10 em 10 minutos; quem cuida do robô
 // consulta (ou um vigia consulta por ele) e fica sabendo quando o aparelho some.
 
-/** Sem sinal há mais que isto, o robô é dado como sumido. */
-export const SUMIDO_APOS_S = 5 * 60;
+/** Sem sinal há mais que isto, o robô é dado como sumido (o app manda de 10 em 10 minutos: dois sinais perdidos e mais uma folga). */
+export const SUMIDO_APOS_S = 25 * 60;
 
 /** O que o app conta. Tudo opcional: um app antigo ou novo não quebra a rota. */
 export type Sinal = {
