@@ -1236,11 +1236,7 @@ export class Mensalistas {
           else extra.push(`${nomes(jogaram)} ${plural(jogaram.length, 'jogou', 'jogaram')} dia ${diaMes(primeira)} e ${plural(jogaram.length, 'entrou', 'entraram')} na cobrança de diarista`);
         }
       }
-      const saiu = await this.tentarGrupo([
-        `${nomes(pessoas)} ${plural(pessoas.length, 'saiu', 'saíram')} da lista de mensalistas de ${mesCurto(a.mes)}, a mensalidade não caiu`,
-        'Dá pra jogar como diarista. Pra voltar é só pagar, enquanto tiver vaga',
-      ]);
-      if (!saiu) extra.push('O aviso no grupo não saiu agora');
+      // Quem sai dos mensalistas não vira aviso no grupo da pelada: fica entre os organizadores (pedido deles).
     }
     return feito(`Tirei ${nomes(pessoas)} dos mensalistas de ${mesCurto(a.mes)}`, extra, `${nomes(pessoas)} ${plural(pessoas.length, 'saiu', 'saíram')} dos mensalistas de ${mesCurto(a.mes)}`);
   }

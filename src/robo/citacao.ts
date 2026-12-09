@@ -61,9 +61,17 @@ export function ehPerguntaOuPedido(texto: string): boolean {
 const LISTA_OU_PIX = /^\s*1\. /mu;
 const PIX = /\bpix\b|comprovante|foi diária|mensalidade/iu;
 
+const RESPOSTA_CURTA = /^(?:isso|sim|s|ss|nao|n|nn|pode|exato|exatamente|esse|essa|certo|correto|claro|positivo)(?: (?:mesmo|sim|ai|pode|isso|deixa|vei|mano|po|esse|essa|ele|ela))*$/u;
+
+/** "Isso", "sim", "pode", "não" citando uma pergunta do robô ("Tirar o Beto de novo?"): é a resposta, não reação. */
+export function respondePerguntaDoRobo(texto: string, citou: string | undefined): boolean {
+  if (!citou || !citou.includes('?') || LISTA_OU_PIX.test(citou) || PIX.test(citou)) return false;
+  return RESPOSTA_CURTA.test(limpo(texto));
+}
+
 /** Quem citou o robô (sem marcar) fala com ele? */
 export function citacaoPedeResposta(texto: string, citou: string | undefined): boolean {
-  if (respondeSeVai(texto, citou) || pedeAPropriaPresenca(texto)) return true;
+  if (respondeSeVai(texto, citou) || pedeAPropriaPresenca(texto) || respondePerguntaDoRobo(texto, citou)) return true;
   if (ehSoReacao(texto)) return false;
   if (citou === undefined || LISTA_OU_PIX.test(citou) || PIX.test(citou)) return ehPerguntaOuPedido(texto);
   return true;
