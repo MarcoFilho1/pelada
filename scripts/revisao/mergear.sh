@@ -29,11 +29,13 @@ fim() { # fim <ok|falhou> [motivo]
 
 # Os testes (suíte inteira, tipos, lint) são os do GitHub, sobre exatamente o commit dado: aqui, com o Mac ocupado, eles
 # estouravam o tempo sem ter nada errado (30/11). Escreve verde, vermelho ou outra coisa (esperou <vezes> × 20 s).
-esperar_testes() { # esperar_testes <PR ou URL> <commit> <vezes>
+# Com <para_se_velho> = 1, para logo se o PR já aponta para outro commit ("velho").
+esperar_testes() { # esperar_testes <PR ou URL> <commit> <vezes> [para_se_velho]
   local s="" i
   for (( i = 1; i <= $3; i++ )); do
     s="$(gh pr view "$1" --json headRefOid,statusCheckRollup --jq 'if .headRefOid != "'"$2"'" then "velho" elif (.statusCheckRollup | length) == 0 then "esperando" elif any(.statusCheckRollup[]; .status != "COMPLETED") then "esperando" elif all(.statusCheckRollup[]; .conclusion == "SUCCESS" or .conclusion == "SKIPPED" or .conclusion == "NEUTRAL") then "verde" else "vermelho" end' 2>/dev/null)"
     [[ "$s" == verde || "$s" == vermelho ]] && break
+    [[ "$s" == velho && "${4:-0}" == 1 ]] && break
     sleep 20
   done
   print -r -- "$s"
@@ -61,8 +63,16 @@ URL=$(gh pr list --base main --head develop --state open --json url --jq '.[0].u
 [[ -n "$URL" ]] || { fim falhou "não consegui abrir o PR para a main (a develop já tem o #$PR)"; exit 1; }
 # O PR para a main roda os testes do GitHub de novo: juntar antes de terminarem, o GitHub recusa (02/12).
 # Até 15 minutos (cada rodada leva uns 8), para o todo caber nos 45 minutos que o robô espera.
-DEVELOP="$(git rev-parse origin/develop)"
-SITUACAO="$(esperar_testes "$URL" "$DEVELOP" 45)"
+# A develop pode andar no meio (outro PR juntado): o PR para a main passa a apontar para a cabeça nova,
+# e esperar o commit velho estourava o tempo sem nada errado (10/12, PR #200). Aí espera a cabeça nova.
+LIMITE=$(( $(date +%s) + 900 ))
+SITUACAO="velho"
+while [[ "$SITUACAO" == velho ]] && (( $(date +%s) < LIMITE )); do
+  git fetch -q origin
+  DEVELOP="$(git rev-parse origin/develop)"
+  SITUACAO="$(esperar_testes "$URL" "$DEVELOP" $(( (LIMITE - $(date +%s)) / 20 + 1 )) 1)"
+  [[ "$SITUACAO" == velho ]] && sleep 20
+done
 [[ "$SITUACAO" == vermelho ]] && { fim falhou "os testes do PR para a main falharam (a develop já tem o #$PR)"; exit 1; }
 [[ "$SITUACAO" == verde ]] || { fim falhou "os testes do PR para a main demoraram demais (a develop já tem o #$PR)"; exit 1; }
 gh pr merge "$URL" --merge --match-head-commit "$DEVELOP" || { fim falhou "o GitHub recusou o merge na main (a develop já tem o #$PR)"; exit 1; }
