@@ -981,7 +981,7 @@ async function mandarTextoNoGrupo(texto: string, feito: string, m: MensagemReceb
     else await c.anunciarNoGrupo(texto.trim());
   } catch (err) {
     c.log(`aviso no grupo não saiu: ${(err as Error).message}`);
-    throw new ErroDeFerramenta('Não consegui mandar no grupo agora (entre 23h e 8h o robô não manda nada no grupo). Nada foi mandado.');
+    throw new ErroDeFerramenta('Não consegui mandar no grupo agora. Nada foi mandado.');
   }
   return feito;
 }
@@ -1155,7 +1155,7 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
           return new TextoPronto(await respostaMandarLista(m, c), 'acao');
         } catch (err) {
           c.log(`lista no grupo não saiu: ${(err as Error).message}`);
-          throw new ErroDeFerramenta('Não consegui mandar no grupo agora (entre 23h e 8h o robô não manda nada no grupo). Nada foi mandado.');
+          throw new ErroDeFerramenta('Não consegui mandar no grupo agora. Nada foi mandado.');
         }
       },
     },

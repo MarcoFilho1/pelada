@@ -473,17 +473,18 @@ async function laco(): Promise<void> {
     noGrupo = [...noGrupo, { quando: Date.now(), texto: texto.replace(/\s+/g, ' ').slice(0, 140) }].slice(-12);
   };
   const feitosNoGrupo = () => noGrupo.filter((x) => Date.now() - x.quando < 3 * 3_600_000).map((x) => `[${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Recife', hour: '2-digit', minute: '2-digit' }).format(x.quando)}] ${x.texto}`);
-  const enviarPartesNoGrupo = async (partes: string[]) => {
+  // `pedido`: um organizador pediu e confirmou (lista, times, cobrança, aviso); sai a qualquer hora.
+  const enviarPartesNoGrupo = async (partes: string[], pedido = false) => {
     const wa = await conexao!;
-    if (emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
+    if (!pedido && emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
     await semRepetir(() => (wa.enviarCancelavel ? wa.enviarCancelavel(grupoId, partes) : wa.enviar(grupoId, partes.join('\n\n'))));
     grupoRecente.saiu(partes.join(' '), new Date());
     mandouNoGrupo(partes.join(' / '));
   };
   /** Envio com ack, só no grupo configurado; a conexão pode ter demorado: nada depois das 23:00. */
-  const enviarNoGrupo = async (texto: string) => {
+  const enviarNoGrupo = async (texto: string, pedido = false) => {
     const wa = await conexao!;
-    if (emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
+    if (!pedido && emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
     await semRepetir(() => wa.enviar(grupoId, texto));
     grupoRecente.saiu(texto, new Date());
     mandouNoGrupo(texto);
@@ -833,7 +834,7 @@ async function laco(): Promise<void> {
       espelharNoBanco?.('conversa', JSON.stringify(entrada), m.quando);
     };
     // A resposta sai fora da vez: o "digitando" desta conversa não segura a decisão das outras.
-    const enviarDaqui = m.privado ? enviarNoPrivado(m.grupoId) : enviarNoGrupo;
+    const enviarDaqui = m.privado ? enviarNoPrivado(m.grupoId) : (texto: string) => enviarNoGrupo(texto);
     const enviarPartesDaqui = m.privado ? enviarPartesNoPrivado(m.grupoId) : (partes: string[]) => enviarPartesNoGrupo(partes);
     let semResposta: string | null = null;
     const ditoNaOrg: string[] = [];
@@ -888,8 +889,9 @@ async function laco(): Promise<void> {
         // No grupo de organização todos já viram a resposta.
         avisarOrganizadores: m.org ? async () => {} : avisarOrganizadores,
         ...(org.ativo() && !m.org ? { contarNaOrg: (texto: string) => void avisarNaOrg([texto], { esperar: true }).catch((err) => log(`mudança pelo privado não foi contada no grupo: ${(err as Error).message}`)) } : {}),
-        anunciarNoGrupo: enviarNoGrupo,
-        ...(usaZapGate() ? { anunciarPartesNoGrupo: enviarPartesNoGrupo } : {}),
+        // Pedido de organizador (lista, times, cobrança, aviso): passa do silêncio das 23h às 8h.
+        anunciarNoGrupo: (texto: string) => enviarNoGrupo(texto, true),
+        ...(usaZapGate() ? { anunciarPartesNoGrupo: (partes: string[]) => enviarPartesNoGrupo(partes, true) } : {}),
         // Lista mandada no grupo pelo privado: vira a última do grupo, como a que sai pela marcação.
         listaMandadaNoGrupo: (g) => {
           if (!podeGravarLista(new Date(), g.foto, estado)) return;
@@ -1389,7 +1391,7 @@ async function laco(): Promise<void> {
         },
         org: () => (org.ativo() ? ORG : null),
         pixChave: pix?.chave ?? null,
-        enviarGrupo: enviarPartesNoGrupo,
+        enviarGrupo: (partes: string[]) => enviarPartesNoGrupo(partes),
         enviarGestor: async (i, partes, op) => {
           if (emSilencio(new Date())) throw new Error('silêncio');
           if (await avisarNaOrg(partes, op)) return;
@@ -1726,7 +1728,7 @@ async function laco(): Promise<void> {
         }
         estado = await umaVolta(now, estado, {
           lerLista: (n) => estadoDaSemana(db, n),
-          enviar: enviarNoGrupo,
+          enviar: (texto: string) => enviarNoGrupo(texto),
           editarLista: (lista) => listasVivas.trocar(grupoId, lista, new Date()),
           podeMandar,
           gravar: (e) => gravarEstado(arquivoEstado, e),
