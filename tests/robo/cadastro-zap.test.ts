@@ -25,6 +25,16 @@ describe('lerCadastro', () => {
     ]);
   });
 
+  it('"como nota", "com a nota" e "com" antes da nota não ficam no nome', () => {
+    expect(lerCadastro('Tiago XP como nota 2')).toEqual([{ nome: 'Tiago XP', nota: 2 }]);
+    expect(lerCadastro('Tiago XP como 2')).toEqual([{ nome: 'Tiago XP', nota: 2 }]);
+    expect(lerCadastro('beto com a nota 2,5')).toEqual([{ nome: 'Beto', nota: 2.5 }]);
+    expect(lerCadastro('Beto com 2,5 e Davi como nota 3')).toEqual([
+      { nome: 'Beto', nota: 2.5 },
+      { nome: 'Davi', nota: 3 },
+    ]);
+  });
+
   it('nota entre parênteses', () => {
     expect(lerCadastro('Caio (2,5), João (3)')).toEqual([
       { nome: 'Caio', nota: 2.5 },

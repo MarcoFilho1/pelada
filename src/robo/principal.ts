@@ -14,7 +14,7 @@ import { estadoDaPelada, estadoDaSemana, estadoDaSemanaSemCriar, restaurarPresen
 import { definirEstadoManual, ErroLista, idDaPeladaDaData, peladaExistenteDaSemana } from '@/server/pelada';
 import { partidaEmAndamento } from '@/server/partidas';
 import { rankingsDaNoite } from '@/server/ranking';
-import { decidir, emSilencio } from './agenda';
+import { cobradaHaPouco, decidir, emSilencio, esperaDepoisDeFalhar } from './agenda';
 import { type AvisosDaBateria, jaAvisouDaBateria, avisoDaBateria, lerBateria, quemAvisarDaBateria } from './bateria';
 import { aposEnvio, gravarEstado, lerEstado, nomeDoGrupo, pastaDoRobo } from './estado';
 import { criarLinkAnotador } from '@/server/anotador';
@@ -441,6 +441,27 @@ async function laco(): Promise<void> {
     await enviarSeparado(wa, grupoId, texto);
   };
   /**
+   * Um aviso no grupo; se o ZapGate disser que a mensagem em partes falhou, tenta uma vez com o texto
+   * inteiro numa mensagem só (o grupo recusou partes em 09/12 e a cobrança não saiu). `ate`: o fim da
+   * janela do fim da pelada (resumo, lembrete); sem ele, vale o silêncio das 23h às 8h.
+   */
+  const enviarNoGrupoInteiroSeFalhar = async (texto: string, ate?: Date) => {
+    try {
+      if (ate) await enviarNoFimDaPelada(texto, ate);
+      else await enviarSeparado(await conexao!, grupoId, texto);
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (!/a mensagem falhou/.test(msg) || emMensagensCurtas(texto).length < 2) throw err;
+      log(`aviso em partes não saiu (${msg}); tento numa mensagem só`);
+      const wa = await conexao!;
+      if (ate ? new Date() >= ate : emSilencio(new Date())) throw err;
+      // O ZapGate guarda o texto das partes que falharam e recusaria o mesmo texto como repetido
+      // (duplicate_content; ele ignora espaços e quebras): muda só o ponto final.
+      const inteiro = texto.trim();
+      await semRepetir(() => wa.enviar(grupoId, /[.!?]$/.test(inteiro) ? inteiro.slice(0, -1) : `${inteiro}.`, { inteiro: true }));
+    }
+  };
+  /**
    * O app do celular cria este arquivo enquanto tem partida aberta ou partida anotada que ainda não
    * chegou ao banco (anotação sem internet). Com ele, o resumo espera: sairia sem os gols da noite.
    */
@@ -454,17 +475,18 @@ async function laco(): Promise<void> {
     noGrupo = [...noGrupo, { quando: Date.now(), texto: texto.replace(/\s+/g, ' ').slice(0, 140) }].slice(-12);
   };
   const feitosNoGrupo = () => noGrupo.filter((x) => Date.now() - x.quando < 3 * 3_600_000).map((x) => `[${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Recife', hour: '2-digit', minute: '2-digit' }).format(x.quando)}] ${x.texto}`);
-  const enviarPartesNoGrupo = async (partes: string[]) => {
+  // `pedido`: um organizador pediu e confirmou (lista, times, cobrança, aviso); sai a qualquer hora.
+  const enviarPartesNoGrupo = async (partes: string[], pedido = false) => {
     const wa = await conexao!;
-    if (emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
+    if (!pedido && emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
     await semRepetir(() => (wa.enviarCancelavel ? wa.enviarCancelavel(grupoId, partes) : wa.enviar(grupoId, partes.join('\n\n'))));
     grupoRecente.saiu(partes.join(' '), new Date());
     mandouNoGrupo(partes.join(' / '));
   };
   /** Envio com ack, só no grupo configurado; a conexão pode ter demorado: nada depois das 23:00. */
-  const enviarNoGrupo = async (texto: string) => {
+  const enviarNoGrupo = async (texto: string, pedido = false) => {
     const wa = await conexao!;
-    if (emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
+    if (!pedido && emSilencio(new Date())) throw new Error('passou das 23:00; a mensagem espera até as 08:00');
     await semRepetir(() => wa.enviar(grupoId, texto));
     grupoRecente.saiu(texto, new Date());
     mandouNoGrupo(texto);
@@ -814,7 +836,7 @@ async function laco(): Promise<void> {
       espelharNoBanco?.('conversa', JSON.stringify(entrada), m.quando);
     };
     // A resposta sai fora da vez: o "digitando" desta conversa não segura a decisão das outras.
-    const enviarDaqui = m.privado ? enviarNoPrivado(m.grupoId) : enviarNoGrupo;
+    const enviarDaqui = m.privado ? enviarNoPrivado(m.grupoId) : (texto: string) => enviarNoGrupo(texto);
     const enviarPartesDaqui = m.privado ? enviarPartesNoPrivado(m.grupoId) : (partes: string[]) => enviarPartesNoGrupo(partes);
     let semResposta: string | null = null;
     const ditoNaOrg: string[] = [];
@@ -869,8 +891,9 @@ async function laco(): Promise<void> {
         // No grupo de organização todos já viram a resposta.
         avisarOrganizadores: m.org ? async () => {} : avisarOrganizadores,
         ...(org.ativo() && !m.org ? { contarNaOrg: (texto: string) => void avisarNaOrg([texto], { esperar: true }).catch((err) => log(`mudança pelo privado não foi contada no grupo: ${(err as Error).message}`)) } : {}),
-        anunciarNoGrupo: enviarNoGrupo,
-        ...(usaZapGate() ? { anunciarPartesNoGrupo: enviarPartesNoGrupo } : {}),
+        // Pedido de organizador (lista, times, cobrança, aviso): passa do silêncio das 23h às 8h.
+        anunciarNoGrupo: (texto: string) => enviarNoGrupo(texto, true),
+        ...(usaZapGate() ? { anunciarPartesNoGrupo: (partes: string[]) => enviarPartesNoGrupo(partes, true) } : {}),
         // Lista mandada no grupo pelo privado: vira a última do grupo, como a que sai pela marcação.
         listaMandadaNoGrupo: (g) => {
           if (!podeGravarLista(new Date(), g.foto, estado)) return;
@@ -896,6 +919,7 @@ async function laco(): Promise<void> {
             const f = await historicoDiarias.perdoar(nome, data, n);
             return f === 'nao_achei' ? `Não achei ${nome} devendo diária` : `Pronto, ${f.nome} não deve mais a diária de ${f.datas.map(diaMes).join(' e ')}`;
           },
+          cobrado: (data, n) => historicoDiarias.marcarCobrado(data, n),
           liberar: async (nome, n) => {
             const f = await historicoDiarias.liberar(nome, n);
             return f === 'nao_achei' ? `Não achei ${nome} devendo diária` : `Beleza, ${f.nome} pode entrar na lista, mas continua devendo a diária de ${f.datas.map(diaMes).join(' e ')}`;
@@ -1189,6 +1213,7 @@ async function laco(): Promise<void> {
    * ficou esperando uma partida aberta, a partir das 22:55 de qualquer jeito. Se a noite passou sem
    * ele sair (celular sem internet), sai na manhã seguinte, depois do resumo.
    */
+  let textoDoLembreteDaVez: { chave: string; texto: string } | null = null;
   const talvezLembrete = async (now: Date) => {
     const vez = pix ? fimDePeladaDaVez(now, estado.lembreteEnviado, estado.desde) : null;
     if (!pix || !vez) return;
@@ -1213,8 +1238,28 @@ async function laco(): Promise<void> {
       log('lembrete do Pix: nenhum diarista na lista de hoje');
       return marcar();
     }
-    await enviarNoFimDaPelada(await natural(textoDoLembrete(diaristas, pix, vez.ontem), 'grupo', diaristas.map((d) => d.nome)), vez.ate);
-    marcar(comMaisDiaristas(antes ?? novaCobranca(hoje, []), hoje, diaristas)!);
+    // A cobrança vale antes do aviso sair: se o grupo recusar a mensagem, o privado ("quem pagou?",
+    // comprovantes) e o lembrete diário já conhecem os diaristas desta noite.
+    const cobranca = comMaisDiaristas(antes ?? novaCobranca(hoje, []), hoje, diaristas)!;
+    if (estado.cobranca?.data !== hoje || estado.cobranca.diaristas.length !== cobranca.diaristas.length) {
+      estado = { ...estado, cobranca };
+      gravar(estado);
+      log(`cobrança da diária aberta (${diaristas.length} diaristas)`);
+    }
+    // Um organizador já mandou a cobrança desta pelada no grupo: o lembrete não repete.
+    const cobradoEm = await historicoDiarias.cobradoEm(hoje).catch(() => null);
+    if (cobradoEm) {
+      log(`lembrete do Pix: a cobrança de ${hoje} já saiu no grupo às ${cobradoEm.toISOString().slice(11, 16)} UTC; não repito`);
+      return marcar(cobranca);
+    }
+    // O mesmo texto em cada tentativa: a IA reescreve uma vez só, não a cada minuto de falha.
+    const chave = `${hoje}|${vez.ontem ? 1 : 0}|${diaristas.map((d) => d.jogadorId).join(',')}`;
+    if (textoDoLembreteDaVez?.chave !== chave) {
+      textoDoLembreteDaVez = { chave, texto: await natural(textoDoLembrete(diaristas, pix, vez.ontem), 'grupo', diaristas.map((d) => d.nome)) };
+    }
+    await enviarNoGrupoInteiroSeFalhar(textoDoLembreteDaVez.texto, vez.ate);
+    marcar(cobranca);
+    await historicoDiarias.marcarCobrado(hoje, new Date()).catch((err) => log(`cobrança no grupo não ficou marcada: ${(err as Error).message}`));
     log(`lembrete do Pix mandado (${diaristas.length} diaristas${vez.ontem ? ', da pelada de ontem' : ''})`);
   };
 
@@ -1241,16 +1286,33 @@ async function laco(): Promise<void> {
     log(`${ids.length} fora da cobrança da diária: pagou a mensalidade`);
   };
 
+  let textoDoLembreteDiarioDaVez: { chave: string; texto: string } | null = null;
+  const esperaDaRotina = new Map<string, { falhas: number; ate: number }>();
   const talvezLembreteDiario = async (now: Date) => {
     if (!pix || !horaDoLembreteDiario(estado.cobranca, now)) return;
     if (now.getTime() - ligadoEm < ESPERA_DEPOIS_DE_LIGAR_MS) return;
     await semQuemPagouOMes(now);
     const c = estado.cobranca;
     if (!horaDoLembreteDiario(c, now)) return;
-    await enviarSeparado(await conexao!, grupoId, await natural(textoDoLembreteDiario(c, pix), 'grupo', quemFalta(c).map((d) => d.nome)));
+    // A cobrança saiu no grupo há pouco (pedido de organizador): não repete. "Hoje" no calendário não
+    // serve: a pedida às 00:11 de 10/12 calou o lembrete das 12h, e o grupo ficou o dia sem cobrança.
+    const cobradoEm = await historicoDiarias.cobradoEm(c.data).catch(() => null);
+    if (cobradoEm && cobradaHaPouco(cobradoEm, now)) {
+      // O próximo conta a partir da cobrança do organizador.
+      estado = { ...estado, cobranca: aposLembrar(c, cobradoEm) };
+      gravar(estado);
+      log(`lembrete do Pix: a cobrança de ${c.data} saiu no grupo há menos de 3 horas; não repito`);
+      return;
+    }
+    // O mesmo texto em cada tentativa da vez: a IA reescreve uma vez por lembrete, não a cada falha.
+    const chave = `${c.lembradoAs ?? c.lembradoEm ?? ''}|${c.data}|${quemFalta(c).map((d) => d.jogadorId).join(',')}`;
+    if (textoDoLembreteDiarioDaVez?.chave !== chave) {
+      textoDoLembreteDiarioDaVez = { chave, texto: await natural(textoDoLembreteDiario(c, pix), 'grupo', quemFalta(c).map((d) => d.nome)) };
+    }
+    await enviarNoGrupoInteiroSeFalhar(textoDoLembreteDiarioDaVez.texto);
     estado = { ...estado, cobranca: aposLembrar(estado.cobranca ?? c, now) };
     gravar(estado);
-    log(`lembrete diário do Pix mandado (faltam ${quemFalta(c).length})`);
+    log(`lembrete do Pix mandado (faltam ${quemFalta(c).length}); o próximo daqui a 3 horas, entre 9h e 20h`);
   };
 
   /** Quem pagou e quem falta, no privado do dono; de madrugada, guarda para a manhã. */
@@ -1356,7 +1418,7 @@ async function laco(): Promise<void> {
         },
         org: () => (org.ativo() ? ORG : null),
         pixChave: pix?.chave ?? null,
-        enviarGrupo: enviarPartesNoGrupo,
+        enviarGrupo: (partes: string[]) => enviarPartesNoGrupo(partes),
         enviarGestor: async (i, partes, op) => {
           if (emSilencio(new Date())) throw new Error('silêncio');
           if (await avisarNaOrg(partes, op)) return;
@@ -1427,6 +1489,8 @@ async function laco(): Promise<void> {
     // Acabou de conectar: ninguém responde no mesmo segundo. Guarda e trata quando a calma passar.
     if (comCalma() && (!conectou || soltando || calma.falta(new Date()) > 0)) {
       seguradas.guardar(recebida);
+      // Sem esta linha, uma mensagem que esperou a calma e venceu sumia sem rastro (10/12, 00:03).
+      log(`mensagem ${m.privado ? 'no privado' : 'no grupo'} segurada pela calma de depois de conectar; sai em ${Math.max(0, Math.round(calma.falta(new Date()) / 1000))} s`);
       agendarSoltura();
       return;
     }
@@ -1448,7 +1512,8 @@ async function laco(): Promise<void> {
     if (calma.falta(new Date()) > 0) return agendarSoltura();
     soltando = true;
     try {
-      for (let vez = seguradas.proximas(new Date()); vez.length; vez = seguradas.proximas(new Date())) {
+      const descartou = (velhas: MensagemRecebida[]) => log(`${velhas.length} mensagem(ns) segurada(s) passaram de 20 min e ficaram sem resposta`);
+      for (let vez = seguradas.proximas(new Date(), descartou); vez.length; vez = seguradas.proximas(new Date(), descartou)) {
         for (const m of vez) atender(m);
         // Até a fila terminar esta, e mais um respiro.
         await fila.vazia();
@@ -1646,8 +1711,19 @@ async function laco(): Promise<void> {
     /** Uma rotina que pode mandar mensagem: espera a calma e, se for um aviso, a vez dele. */
     const rotina = async (nome: string, fazer: () => Promise<void>, temHora = false) => {
       if (quieto || (comCalma() && !temHora && !calma.podeAvisar(new Date()))) return;
+      const espera = esperaDaRotina.get(nome);
+      if (espera && Date.now() < espera.ate) return;
       const antes = mensagensEnviadas;
-      await emFila(fazer).catch((err) => log(`${nome}: ${(err as Error).message}`));
+      await emFila(fazer).then(
+        () => esperaDaRotina.delete(nome),
+        (err) => {
+          // Depois de uma falha, espera mais a cada vez (não tenta e chama a IA de minuto em minuto).
+          const falhas = (espera?.falhas ?? 0) + 1;
+          const minutos = esperaDepoisDeFalhar(falhas, temHora);
+          esperaDaRotina.set(nome, { falhas, ate: Date.now() + minutos * 60_000 });
+          log(`${nome}: ${(err as Error).message}${falhas > 1 ? ` (falha ${falhas}; tento de novo em ${minutos} min)` : ''}`);
+        },
+      );
       if (mensagensEnviadas !== antes) calma.avisou(new Date());
     };
     await org.procurar((nome) => wa.gruposChamados(nome), grupoId, now);
@@ -1693,7 +1769,7 @@ async function laco(): Promise<void> {
         }
         estado = await umaVolta(now, estado, {
           lerLista: (n) => estadoDaSemana(db, n),
-          enviar: enviarNoGrupo,
+          enviar: (texto: string) => enviarNoGrupo(texto),
           editarLista: (lista) => listasVivas.trocar(grupoId, lista, new Date()),
           podeMandar,
           gravar: (e) => gravarEstado(arquivoEstado, e),

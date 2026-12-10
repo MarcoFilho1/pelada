@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  ws: '>=8.23.1 <9'
+
 importers:
 
   .:
@@ -16,7 +19,7 @@ importers:
         version: 0.5.15
       '@vercel/functions':
         specifier: ^3.10.6
-        version: 3.10.6(ws@8.22.2)
+        version: 3.10.6(ws@8.23.1)
       baileys:
         specifier: 7.0.0-rc14
         version: 7.0.0-rc14(sharp@0.35.5(@types/node@22.20.5))(supports-color@7.2.0)
@@ -1473,7 +1476,7 @@ packages:
     engines: {node: '>= 20'}
     peerDependencies:
       '@aws-sdk/credential-provider-web-identity': '*'
-      ws: '>=8'
+      ws: '>=8.23.1 <9'
     peerDependenciesMeta:
       '@aws-sdk/credential-provider-web-identity':
         optional: true
@@ -3313,8 +3316,8 @@ packages:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
     engines: {node: '>=0.10.0'}
 
-  ws@8.22.2:
-    resolution: {integrity: sha512-/rEZ2ejown2N5gxVTHUu9bVVC7ttu0/Tgzf5hbTOixR3Fs7mbbXgn2DbdbcKgJOmpQMtrIUWivtYuVMnp/W/yA==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -4360,11 +4363,11 @@ snapshots:
     dependencies:
       execa: 5.1.1
 
-  '@vercel/functions@3.10.6(ws@8.22.2)':
+  '@vercel/functions@3.10.6(ws@8.23.1)':
     dependencies:
       '@vercel/oidc': 4.0.6
     optionalDependencies:
-      ws: 8.22.2
+      ws: 8.23.1
 
   '@vercel/oidc@4.0.6':
     dependencies:
@@ -4530,7 +4533,7 @@ snapshots:
       protobufjs: 7.6.6
       sharp: 0.35.5(@types/node@22.20.5)
       whatsapp-rust-bridge: 0.5.4
-      ws: 8.22.2
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -6433,7 +6436,7 @@ snapshots:
 
   word-wrap@1.2.5: {}
 
-  ws@8.22.2: {}
+  ws@8.23.1: {}
 
   xdg-app-paths@5.5.1:
     dependencies:

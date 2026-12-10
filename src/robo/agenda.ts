@@ -83,3 +83,21 @@ export function decidir(now: Date, foto: FotoDaLista, estado: EstadoDoRobo): Tip
   const ultimoEm = estado.ultimo ? new Date(estado.ultimo.quando).getTime() : 0;
   return temPendente && now.getTime() - ultimoEm >= INTERVALO_PENDENTES_MS ? 'pendentes' : null;
 }
+
+/**
+ * Minutos de espera de uma rotina depois de `falhas` falhas seguidas. A primeira falha tenta de
+ * novo no minuto seguinte. Rotina de hora certa (o fim da pelada) espera no máximo 5 minutos.
+ */
+export function esperaDepoisDeFalhar(falhas: number, temHora: boolean): number {
+  const passos = temHora ? [1, 2, 5] : [1, 2, 5, 15, 30];
+  return passos[Math.min(Math.max(falhas, 1), passos.length) - 1]!;
+}
+
+/** Uma cobrança mandada no grupo há menos disto cala o lembrete (o mesmo intervalo entre lembretes). */
+export const COBRANCA_RECENTE_MS = 3 * 3_600_000;
+
+/** A cobrança saiu no grupo há pouco (menos de 3 horas): o lembrete não repete. */
+export function cobradaHaPouco(cobradoEm: Date, now: Date): boolean {
+  const passou = now.getTime() - cobradoEm.getTime();
+  return passou >= 0 && passou < COBRANCA_RECENTE_MS;
+}

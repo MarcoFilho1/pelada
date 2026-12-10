@@ -112,15 +112,25 @@ describe('lembrete diário do Pix', () => {
   const paga = (c: ReturnType<typeof c0>, id: number) =>
     registrarPagamento(c, { jogadorId: id, nome: 'x', quando: '2026-11-25T23:00:00-03:00', mensagemId: `m${id}` }, t('2026-11-25T23:00:00-03:00'));
 
-  it('sai uma vez por dia, do dia seguinte em diante, entre 12h e 20h', () => {
+  it('sai de 3 em 3 horas, do dia seguinte em diante, entre 9h e 20h', () => {
     const c = c0();
     expect(horaDoLembreteDiario(c, t('2026-11-25T23:30:00-03:00'))).toBe(false); // a noite da pelada já teve o lembrete
-    expect(horaDoLembreteDiario(c, t('2026-11-26T11:59:00-03:00'))).toBe(false);
-    expect(horaDoLembreteDiario(c, t('2026-11-26T12:00:00-03:00'))).toBe(true);
-    expect(horaDoLembreteDiario(c, t('2026-11-26T19:59:00-03:00'))).toBe(true); // robô fora do ar ao meio-dia: sai mais tarde
+    expect(horaDoLembreteDiario(c, t('2026-11-26T08:59:00-03:00'))).toBe(false);
+    expect(horaDoLembreteDiario(c, t('2026-11-26T09:00:00-03:00'))).toBe(true);
+    expect(horaDoLembreteDiario(c, t('2026-11-26T19:59:00-03:00'))).toBe(true); // robô fora do ar: sai quando voltar
     expect(horaDoLembreteDiario(c, t('2026-11-26T20:00:00-03:00'))).toBe(false);
     const lembrado = aposLembrar(c, t('2026-11-26T12:00:00-03:00'));
-    expect(horaDoLembreteDiario(lembrado, t('2026-11-26T15:00:00-03:00'))).toBe(false);
+    // De 3 em 3 horas: 9h, 12h, 15h e 18h.
+    expect(horaDoLembreteDiario(lembrado, t('2026-11-26T14:59:00-03:00'))).toBe(false);
+    expect(horaDoLembreteDiario(lembrado, t('2026-11-26T15:00:00-03:00'))).toBe(true);
+    const das18 = aposLembrar(c, t('2026-11-26T18:00:00-03:00'));
+    expect(horaDoLembreteDiario(das18, t('2026-11-26T19:59:00-03:00'))).toBe(false);
+    expect(horaDoLembreteDiario(das18, t('2026-11-27T08:59:00-03:00'))).toBe(false);
+    expect(horaDoLembreteDiario(das18, t('2026-11-27T09:00:00-03:00'))).toBe(true);
+    // Gravado antes da hora existir (só o dia): conta como meio-dia.
+    const antigo = { ...c, lembradoEm: '2026-11-26' };
+    expect(horaDoLembreteDiario(antigo, t('2026-11-26T13:00:00-03:00'))).toBe(false);
+    expect(horaDoLembreteDiario(antigo, t('2026-11-26T15:00:00-03:00'))).toBe(true);
     expect(horaDoLembreteDiario(lembrado, t('2026-11-27T12:00:00-03:00'))).toBe(true);
     expect(horaDoLembreteDiario(lembrado, t('2026-12-02T12:00:00-03:00'))).toBe(false); // passou do prazo
     expect(horaDoLembreteDiario(null, t('2026-11-26T12:00:00-03:00'))).toBe(false);

@@ -8,8 +8,11 @@ export type Grupo = { id: string; nome: string; participantes: number };
 
 export interface WhatsApp {
   gruposChamados(nome: string): Promise<Grupo[]>;
-  /** Resolve só quando o servidor do WhatsApp devolveu o ack desta mensagem. */
-  enviar(grupoId: string, texto: string): Promise<void>;
+  /**
+   * Resolve só quando o servidor do WhatsApp devolveu o ack desta mensagem. `inteiro`: numa mensagem
+   * só, sem o ZapGate quebrar em partes.
+   */
+  enviar(grupoId: string, texto: string, opcoes?: { inteiro?: boolean }): Promise<void>;
   /** A conversa privada de um telefone (com 55), perguntando ao WhatsApp; `null` se o número não tem WhatsApp. */
   conversaDoTelefone(telefone: string): Promise<string | null>;
   /** Mostra "digitando…" na conversa (melhor esforço: falha não importa). */

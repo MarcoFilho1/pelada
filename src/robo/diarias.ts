@@ -25,6 +25,8 @@ export type Registro = {
   perdoados: number[];
   /** Um organizador deixou entrar na lista mesmo devendo (a dívida continua). */
   liberados: number[];
+  /** Quando a cobrança desta pelada saiu no grupo (pelo lembrete da noite ou a pedido de um organizador). */
+  cobradoNoGrupoEm?: string;
 };
 
 export type Divida = { data: string; jogadorId: number; nome: string };
@@ -40,6 +42,7 @@ export function registroDaCobranca(c: Cobranca, antes: Registro | null): Registr
     pagos: unir(antes?.pagos ?? [], c.pagos.flatMap((p) => (p.jogadorId !== null && ids.has(p.jogadorId) ? [p.jogadorId] : []))),
     perdoados: antes?.perdoados ?? [],
     liberados: antes?.liberados ?? [],
+    ...(antes?.cobradoNoGrupoEm ? { cobradoNoGrupoEm: antes.cobradoNoGrupoEm } : {}),
   };
 }
 
@@ -108,7 +111,8 @@ function ler(dados: string): Registro | null {
     if (typeof r.data !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.data) || !Array.isArray(r.diaristas)) return null;
     const ids = (x: unknown) => (Array.isArray(x) ? x.filter((n): n is number => Number.isInteger(n)) : []);
     const diaristas = r.diaristas.filter((d): d is Diarista => !!d && Number.isInteger(d.jogadorId) && typeof d.nome === 'string');
-    return { data: r.data, diaristas, pagos: ids(r.pagos), perdoados: ids(r.perdoados), liberados: ids(r.liberados) };
+    const cobrado = typeof r.cobradoNoGrupoEm === 'string' && !Number.isNaN(Date.parse(r.cobradoNoGrupoEm)) ? { cobradoNoGrupoEm: r.cobradoNoGrupoEm } : {};
+    return { data: r.data, diaristas, pagos: ids(r.pagos), perdoados: ids(r.perdoados), liberados: ids(r.liberados), ...cobrado };
   } catch {
     return null;
   }
@@ -117,6 +121,18 @@ function ler(dados: string): Registro | null {
 /** O histórico no banco. */
 export class HistoricoDeDiarias {
   constructor(private readonly db: DB) {}
+
+  /**
+   * Cada mudança lê o registro e grava de novo: duas ao mesmo tempo gravavam por cima uma da outra.
+   * Em 10/12 a contagem da análise do comprovante gravou depois do pagamento e o apagou do banco
+   * (Rodrigo pagou e ficou devendo). Aqui elas saem uma de cada vez, na ordem em que chegaram.
+   */
+  private fila: Promise<unknown> = Promise.resolve();
+  private emOrdem<T>(f: () => Promise<T>): Promise<T> {
+    const vez = this.fila.then(f, f);
+    this.fila = vez.catch(() => {});
+    return vez;
+  }
 
   private async um(data: string): Promise<Registro | null> {
     const t = await lerRecado(this.db, PREFIXO + data);
@@ -128,8 +144,8 @@ export class HistoricoDeDiarias {
   }
 
   /** A cobrança da noite mudou (abriu, alguém pagou, entrou mais gente): o banco fica igual. */
-  async guardar(c: Cobranca, now: Date): Promise<void> {
-    await this.gravar(registroDaCobranca(c, await this.um(c.data)), now);
+  guardar(c: Cobranca, now: Date): Promise<void> {
+    return this.emOrdem(async () => this.gravar(registroDaCobranca(c, await this.um(c.data)), now));
   }
 
   async todos(now: Date): Promise<Registro[]> {
@@ -146,7 +162,11 @@ export class HistoricoDeDiarias {
   }
 
   /** Muda um registro: quem é achado pelo nome entre os diaristas que ainda devem (ou entre todos, para `pagos`). */
-  private async mudar(nome: string, campo: 'pagos' | 'perdoados' | 'liberados', data: string | null, now: Date): Promise<{ nome: string; datas: string[] } | 'nao_achei'> {
+  private mudar(nome: string, campo: 'pagos' | 'perdoados' | 'liberados', data: string | null, now: Date): Promise<{ nome: string; datas: string[] } | 'nao_achei'> {
+    return this.emOrdem(() => this.mudarAgora(nome, campo, data, now));
+  }
+
+  private async mudarAgora(nome: string, campo: 'pagos' | 'perdoados' | 'liberados', data: string | null, now: Date): Promise<{ nome: string; datas: string[] } | 'nao_achei'> {
     const todos = (await this.todos(now)).filter((r) => !data || r.data === data);
     const quem = casarPessoa(devedores(dividas(todos)), [nome]);
     if (!quem) return 'nao_achei';
@@ -158,6 +178,20 @@ export class HistoricoDeDiarias {
       datas.push(r.data);
     }
     return { nome: quem.nome, datas };
+  }
+
+  /** A cobrança da pelada de `data` saiu no grupo agora (sem registro da pelada, não há o que marcar). */
+  marcarCobrado(data: string, now: Date): Promise<void> {
+    return this.emOrdem(async () => {
+      const r = await this.um(data);
+      if (r) await this.gravar({ ...r, cobradoNoGrupoEm: now.toISOString() }, now);
+    });
+  }
+
+  /** Quando a cobrança da pelada de `data` saiu no grupo, ou `null`. */
+  async cobradoEm(data: string): Promise<Date | null> {
+    const r = await this.um(data);
+    return r?.cobradoNoGrupoEm ? new Date(r.cobradoNoGrupoEm) : null;
   }
 
   marcarPago(nome: string, data: string | null, now: Date) {
@@ -173,15 +207,17 @@ export class HistoricoDeDiarias {
   }
 
   /** Paga as `quantas` diárias mais antigas de quem mandou o comprovante (todas, se `null`). */
-  async pagarDividas(jogadorId: number, quantas: number | null, now: Date): Promise<string[]> {
-    const todos = await this.todos(now);
-    const ds = dividas(todos).filter((d) => d.jogadorId === jogadorId).slice(0, quantas ?? undefined);
-    for (const d of ds) {
-      const r = todos.find((x) => x.data === d.data)!;
-      r.pagos = unir(r.pagos, [jogadorId]);
-      await this.gravar(r, now);
-    }
-    return ds.map((d) => d.data);
+  pagarDividas(jogadorId: number, quantas: number | null, now: Date): Promise<string[]> {
+    return this.emOrdem(async () => {
+      const todos = await this.todos(now);
+      const ds = dividas(todos).filter((d) => d.jogadorId === jogadorId).slice(0, quantas ?? undefined);
+      for (const d of ds) {
+        const r = todos.find((x) => x.data === d.data)!;
+        r.pagos = unir(r.pagos, [jogadorId]);
+        await this.gravar(r, now);
+      }
+      return ds.map((d) => d.data);
+    });
   }
 }
 

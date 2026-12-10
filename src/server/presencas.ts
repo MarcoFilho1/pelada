@@ -200,12 +200,26 @@ export async function confirmar(db: DB, jogadorId: number, now: Date): Promise<v
 }
 
 /**
+ * Pelada em que o jogador sai. Sair vale antes da abertura: quem está na prévia (mensalista do mês)
+ * sai e a pelada nasce aqui. Quem não está na prévia não tem o que tirar: sem pelada criada, não
+ * cria nada (criar antes de segunda 00:00 congelaria os mensalistas da semana).
+ */
+async function peladaParaSair(db: DB, jogadorId: number, now: Date): Promise<Pelada | null> {
+  const data = proximaQuarta(now);
+  if (now >= aberturaLista(data)) return obterPeladaDaSemana(db, now);
+  const existente = await peladaExistenteDaSemana(db, now);
+  if (existente) return existente;
+  const { ids } = await previaMensalistasDoMes(db, mesDaQuarta(data));
+  return ids.includes(jogadorId) ? obterPeladaDaSemana(db, now) : null;
+}
+
+/**
  * Sai da lista ou da fila (mensalista ou diarista), até a hora do jogo, mesmo com a lista fechada.
  * Só a pelada cancelada ou o jogo começado impedem. Sem presença: não faz nada.
  */
 export async function remover(db: DB, jogadorId: number, now: Date): Promise<void> {
-  // Sair vale antes da abertura: quem está na prévia (mensalista) sai e a pelada nasce aqui.
-  const pelada = await obterPeladaDaSemana(db, now);
+  const pelada = await peladaParaSair(db, jogadorId, now);
+  if (!pelada) return;
   await mudarLista(db, pelada.id, jogadorId, now, async (c) => {
     const trava = travaParaSair(c.estado, pelada.data, pelada.estadoManual, now);
     if (trava === 'cancelada') throw new ErroLista('lista_cancelada');

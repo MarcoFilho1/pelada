@@ -82,6 +82,8 @@ export async function lerComprovante(
     });
     const u = r.usage;
     if (u) aoUsar?.({ entrada: u.input_tokens ?? 0, cacheLido: u.cache_read_input_tokens ?? 0, cacheGravado: u.cache_creation_input_tokens ?? 0, saida: u.output_tokens ?? 0 });
+    // Recusa não melhora na segunda vez: avisa logo (sem isso, a imagem ia duas vezes à IA).
+    if (r.stop_reason === 'refusal') throw new LeituraIncompleta('a IA recusou ler a imagem');
     const texto = r.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
     if (r.stop_reason !== 'max_tokens' && temJson(texto)) return lerResposta(texto);
   }

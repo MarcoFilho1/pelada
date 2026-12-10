@@ -16,7 +16,7 @@ export type Espera =
   | { tipo: 'notas_do_cadastro'; nomes: string[] }
   | { tipo: 'sortear'; incluirPendentes: boolean }
   | { tipo: 'recado'; para: string; partes: string[] }
-  | { tipo: 'cobrar_diarias'; partes: string[] }
+  | { tipo: 'cobrar_diarias'; partes: string[]; data?: string }
   /** Uma ideia nova para a próxima revisão, como o robô entendeu. */
   | { tipo: 'sugestao'; texto: string }
   | { tipo: 'importar' };
