@@ -167,3 +167,14 @@ describe('esperaDepoisDeFalhar', () => {
     expect([1, 2, 3, 7].map((n) => esperaDepoisDeFalhar(n, true))).toEqual([1, 2, 5, 5]);
   });
 });
+
+describe('cobradaHaPouco', () => {
+  it('a cobrança da madrugada não cala o lembrete do meio-dia; a da manhã cala', async () => {
+    const { cobradaHaPouco } = await import('../../src/robo/agenda');
+    const madrugada = new Date('2026-12-10T00:11:00-03:00');
+    expect(cobradaHaPouco(madrugada, new Date('2026-12-10T08:20:00-03:00'))).toBe(false);
+    expect(cobradaHaPouco(madrugada, new Date('2026-12-10T12:00:00-03:00'))).toBe(false);
+    expect(cobradaHaPouco(new Date('2026-12-10T09:30:00-03:00'), new Date('2026-12-10T12:00:00-03:00'))).toBe(true);
+    expect(cobradaHaPouco(new Date('2026-12-10T13:00:00-03:00'), new Date('2026-12-10T12:00:00-03:00'))).toBe(false);
+  });
+});

@@ -92,3 +92,12 @@ export function esperaDepoisDeFalhar(falhas: number, temHora: boolean): number {
   const passos = temHora ? [1, 2, 5] : [1, 2, 5, 15, 30];
   return passos[Math.min(Math.max(falhas, 1), passos.length) - 1]!;
 }
+
+/** Uma cobrança mandada no grupo há menos disto cala o lembrete diário. */
+export const COBRANCA_RECENTE_MS = 6 * 3_600_000;
+
+/** A cobrança saiu no grupo há pouco (menos de 6 horas): o lembrete diário não repete. */
+export function cobradaHaPouco(cobradoEm: Date, now: Date): boolean {
+  const passou = now.getTime() - cobradoEm.getTime();
+  return passou >= 0 && passou < COBRANCA_RECENTE_MS;
+}

@@ -14,7 +14,7 @@ import { estadoDaPelada, estadoDaSemana, estadoDaSemanaSemCriar, restaurarPresen
 import { definirEstadoManual, ErroLista, idDaPeladaDaData, peladaExistenteDaSemana } from '@/server/pelada';
 import { partidaEmAndamento } from '@/server/partidas';
 import { rankingsDaNoite } from '@/server/ranking';
-import { decidir, emSilencio, esperaDepoisDeFalhar } from './agenda';
+import { cobradaHaPouco, decidir, emSilencio, esperaDepoisDeFalhar } from './agenda';
 import { type AvisosDaBateria, jaAvisouDaBateria, avisoDaBateria, lerBateria, quemAvisarDaBateria } from './bateria';
 import { aposEnvio, gravarEstado, lerEstado, nomeDoGrupo, pastaDoRobo } from './estado';
 import { criarLinkAnotador } from '@/server/anotador';
@@ -1294,12 +1294,13 @@ async function laco(): Promise<void> {
     await semQuemPagouOMes(now);
     const c = estado.cobranca;
     if (!horaDoLembreteDiario(c, now)) return;
-    // A cobrança já saiu hoje no grupo (pedido de organizador, ou o lembrete da noite de madrugada): não repete.
+    // A cobrança saiu no grupo há pouco (pedido de organizador): não repete. "Hoje" no calendário não
+    // serve: a pedida às 00:11 de 10/12 calou o lembrete das 12h, e o grupo ficou o dia sem cobrança.
     const cobradoEm = await historicoDiarias.cobradoEm(c.data).catch(() => null);
-    if (cobradoEm && dataDe(cobradoEm) === dataDe(now)) {
+    if (cobradoEm && cobradaHaPouco(cobradoEm, now)) {
       estado = { ...estado, cobranca: aposLembrar(c, now) };
       gravar(estado);
-      log(`lembrete diário do Pix: a cobrança de ${c.data} já saiu hoje no grupo; não repito`);
+      log(`lembrete diário do Pix: a cobrança de ${c.data} saiu no grupo há menos de 6 horas; não repito`);
       return;
     }
     // O mesmo texto em cada tentativa do dia: a IA reescreve uma vez só, não a cada falha.
