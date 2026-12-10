@@ -917,6 +917,7 @@ async function laco(): Promise<void> {
             const f = await historicoDiarias.perdoar(nome, data, n);
             return f === 'nao_achei' ? `Não achei ${nome} devendo diária` : `Pronto, ${f.nome} não deve mais a diária de ${f.datas.map(diaMes).join(' e ')}`;
           },
+          cobrado: (data, n) => historicoDiarias.marcarCobrado(data, n),
           liberar: async (nome, n) => {
             const f = await historicoDiarias.liberar(nome, n);
             return f === 'nao_achei' ? `Não achei ${nome} devendo diária` : `Beleza, ${f.nome} pode entrar na lista, mas continua devendo a diária de ${f.datas.map(diaMes).join(' e ')}`;
@@ -1243,6 +1244,12 @@ async function laco(): Promise<void> {
       gravar(estado);
       log(`cobrança da diária aberta (${diaristas.length} diaristas)`);
     }
+    // Um organizador já mandou a cobrança desta pelada no grupo: o lembrete não repete.
+    const cobradoEm = await historicoDiarias.cobradoEm(hoje).catch(() => null);
+    if (cobradoEm) {
+      log(`lembrete do Pix: a cobrança de ${hoje} já saiu no grupo às ${cobradoEm.toISOString().slice(11, 16)} UTC; não repito`);
+      return marcar(cobranca);
+    }
     // O mesmo texto em cada tentativa: a IA reescreve uma vez só, não a cada minuto de falha.
     const chave = `${hoje}|${vez.ontem ? 1 : 0}|${diaristas.map((d) => d.jogadorId).join(',')}`;
     if (textoDoLembreteDaVez?.chave !== chave) {
@@ -1250,6 +1257,7 @@ async function laco(): Promise<void> {
     }
     await enviarFimDaPeladaInteiroSeFalhar(textoDoLembreteDaVez.texto, vez.ate);
     marcar(cobranca);
+    await historicoDiarias.marcarCobrado(hoje, new Date()).catch((err) => log(`cobrança no grupo não ficou marcada: ${(err as Error).message}`));
     log(`lembrete do Pix mandado (${diaristas.length} diaristas${vez.ontem ? ', da pelada de ontem' : ''})`);
   };
 
@@ -1282,6 +1290,14 @@ async function laco(): Promise<void> {
     await semQuemPagouOMes(now);
     const c = estado.cobranca;
     if (!horaDoLembreteDiario(c, now)) return;
+    // A cobrança já saiu hoje no grupo (pedido de organizador, ou o lembrete da noite de madrugada): não repete.
+    const cobradoEm = await historicoDiarias.cobradoEm(c.data).catch(() => null);
+    if (cobradoEm && dataDe(cobradoEm) === dataDe(now)) {
+      estado = { ...estado, cobranca: aposLembrar(c, now) };
+      gravar(estado);
+      log(`lembrete diário do Pix: a cobrança de ${c.data} já saiu hoje no grupo; não repito`);
+      return;
+    }
     await enviarSeparado(await conexao!, grupoId, await natural(textoDoLembreteDiario(c, pix), 'grupo', quemFalta(c).map((d) => d.nome)));
     estado = { ...estado, cobranca: aposLembrar(estado.cobranca ?? c, now) };
     gravar(estado);

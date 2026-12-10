@@ -87,6 +87,27 @@ describe('no banco', () => {
   });
 });
 
+describe('cobrança no grupo marcada', () => {
+  it('guarda quando a cobrança saiu e não perde a marca quando a cobrança muda', async () => {
+    let c = cobranca('2026-12-09', ['Ana', 'Bia']);
+    await h.guardar(c, T);
+    expect(await h.cobradoEm('2026-12-09')).toBeNull();
+    const quando = new Date('2026-12-10T00:11:00-03:00');
+    await h.marcarCobrado('2026-12-09', quando);
+    expect((await h.cobradoEm('2026-12-09'))?.toISOString()).toBe(quando.toISOString());
+    c = pagou(c, ids.Ana, 'Ana');
+    await h.guardar(c, T);
+    expect((await h.cobradoEm('2026-12-09'))?.toISOString()).toBe(quando.toISOString());
+    expect((await h.pelada('2026-12-09', T))!.pagos).toEqual([ids.Ana]);
+  });
+  it('sem registro da pelada não marca nada; marca estragada é ignorada', async () => {
+    await h.marcarCobrado('2026-12-02', T);
+    expect(await h.cobradoEm('2026-12-02')).toBeNull();
+    await gravarRecado(db, 'diarias:2026-12-16', JSON.stringify({ data: '2026-12-16', diaristas: [], pagos: [], perdoados: [], liberados: [], cobradoNoGrupoEm: 'ontem' }), T);
+    expect(await h.cobradoEm('2026-12-16')).toBeNull();
+  });
+});
+
 describe('recusa de quem deve', () => {
   it('quem deve não entra; pagou, foi perdoado ou liberado, entra; mensalista pago não paga diária', async () => {
     await h.guardar(cobranca('2026-12-02', ['Ana', 'Bia', 'Caio']), T);

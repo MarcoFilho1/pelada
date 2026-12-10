@@ -25,6 +25,8 @@ export type Registro = {
   perdoados: number[];
   /** Um organizador deixou entrar na lista mesmo devendo (a dívida continua). */
   liberados: number[];
+  /** Quando a cobrança desta pelada saiu no grupo (pelo lembrete da noite ou a pedido de um organizador). */
+  cobradoNoGrupoEm?: string;
 };
 
 export type Divida = { data: string; jogadorId: number; nome: string };
@@ -40,6 +42,7 @@ export function registroDaCobranca(c: Cobranca, antes: Registro | null): Registr
     pagos: unir(antes?.pagos ?? [], c.pagos.flatMap((p) => (p.jogadorId !== null && ids.has(p.jogadorId) ? [p.jogadorId] : []))),
     perdoados: antes?.perdoados ?? [],
     liberados: antes?.liberados ?? [],
+    ...(antes?.cobradoNoGrupoEm ? { cobradoNoGrupoEm: antes.cobradoNoGrupoEm } : {}),
   };
 }
 
@@ -108,7 +111,8 @@ function ler(dados: string): Registro | null {
     if (typeof r.data !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.data) || !Array.isArray(r.diaristas)) return null;
     const ids = (x: unknown) => (Array.isArray(x) ? x.filter((n): n is number => Number.isInteger(n)) : []);
     const diaristas = r.diaristas.filter((d): d is Diarista => !!d && Number.isInteger(d.jogadorId) && typeof d.nome === 'string');
-    return { data: r.data, diaristas, pagos: ids(r.pagos), perdoados: ids(r.perdoados), liberados: ids(r.liberados) };
+    const cobrado = typeof r.cobradoNoGrupoEm === 'string' && !Number.isNaN(Date.parse(r.cobradoNoGrupoEm)) ? { cobradoNoGrupoEm: r.cobradoNoGrupoEm } : {};
+    return { data: r.data, diaristas, pagos: ids(r.pagos), perdoados: ids(r.perdoados), liberados: ids(r.liberados), ...cobrado };
   } catch {
     return null;
   }
@@ -158,6 +162,18 @@ export class HistoricoDeDiarias {
       datas.push(r.data);
     }
     return { nome: quem.nome, datas };
+  }
+
+  /** A cobrança da pelada de `data` saiu no grupo agora (sem registro da pelada, não há o que marcar). */
+  async marcarCobrado(data: string, now: Date): Promise<void> {
+    const r = await this.um(data);
+    if (r) await this.gravar({ ...r, cobradoNoGrupoEm: now.toISOString() }, now);
+  }
+
+  /** Quando a cobrança da pelada de `data` saiu no grupo, ou `null`. */
+  async cobradoEm(data: string): Promise<Date | null> {
+    const r = await this.um(data);
+    return r?.cobradoNoGrupoEm ? new Date(r.cobradoNoGrupoEm) : null;
   }
 
   marcarPago(nome: string, data: string | null, now: Date) {
