@@ -87,6 +87,23 @@ describe('no banco', () => {
   });
 });
 
+describe('mudanças ao mesmo tempo', () => {
+  it('a contagem da análise gravando por último não apaga o pagamento (10/12)', async () => {
+    const c = cobranca('2026-12-09', ['Ana', 'Bia']);
+    await h.guardar(c, T);
+    // A primeira gravação demora (banco lento): sem a fila, ela chegava depois da segunda.
+    const interno = h as unknown as { gravar: (r: Registro, now: Date) => Promise<void> };
+    const gravar = interno.gravar.bind(h);
+    let vez = 0;
+    interno.gravar = async (r, now) => {
+      if (vez++ === 0) await new Promise((ok) => setTimeout(ok, 30));
+      return gravar(r, now);
+    };
+    await Promise.all([h.guardar({ ...c, analisadas: 1 }, T), h.guardar(pagou({ ...c, analisadas: 1 }, ids.Ana, 'Ana'), T)]);
+    expect((await h.pelada('2026-12-09', T))!.pagos).toEqual([ids.Ana]);
+  });
+});
+
 describe('cobrança no grupo marcada', () => {
   it('guarda quando a cobrança saiu e não perde a marca quando a cobrança muda', async () => {
     let c = cobranca('2026-12-09', ['Ana', 'Bia']);
