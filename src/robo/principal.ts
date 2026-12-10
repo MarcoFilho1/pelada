@@ -453,7 +453,9 @@ async function laco(): Promise<void> {
       log(`fim da pelada em partes não saiu (${msg}); tento numa mensagem só`);
       const wa = await conexao!;
       if (new Date() >= ate) throw err;
-      await semRepetir(() => wa.enviar(grupoId, texto));
+      // Linhas juntas com uma quebra só: o ZapGate guarda o texto das partes que falharam e
+      // recusaria o mesmo texto como repetido (duplicate_content).
+      await semRepetir(() => wa.enviar(grupoId, emMensagensCurtas(texto).join('\n')));
     }
   };
   /**
