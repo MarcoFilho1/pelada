@@ -130,6 +130,8 @@ export type ContextoDaResposta = {
     cobrancaNoGrupo: (data: string | null, now: Date) => Promise<{ data: string; partes: string[] | null } | null>;
     perdoar: (nome: string, data: string | null, now: Date) => Promise<string>;
     liberar: (nome: string, now: Date) => Promise<string>;
+    /** A cobrança da pelada de `data` saiu no grupo: o lembrete da noite e o diário de hoje não repetem. */
+    cobrado?: (data: string, now: Date) => Promise<void>;
   };
   /** Mensalistas e mensalidade: quem cuida (pelo telefone) e a conversa. Ausente: desligado. */
   mensalistas?: {
@@ -704,6 +706,7 @@ async function responderEspera(e: Espera, m: MensagemRecebida, c: ContextoDaResp
       try {
         if (c.anunciarPartesNoGrupo) await c.anunciarPartesNoGrupo(e.partes);
         else await c.anunciarNoGrupo(e.partes.join('\n\n'));
+        if (e.data && c.diarias?.cobrado) await c.diarias.cobrado(e.data, m.quando).catch((err) => c.log(`cobrança no grupo não ficou marcada: ${(err as Error).message}`));
         return 'Mandei no grupo';
       } catch (err) {
         c.log(`cobrança das diárias não saiu: ${(err as Error).message}`);
@@ -1382,7 +1385,7 @@ function ferramentasDasDiarias(m: MensagemRecebida, c: ContextoDaResposta, d: No
         const r = await d.cobrancaNoGrupo(dataPedida(args), m.quando);
         if (!r) return 'Não tenho essa pelada guardada (o histórico das diárias começou em 02/12).';
         if (!r.partes) return new TextoPronto(`Da pelada de ${diaMes(r.data)} todo mundo pagou`, 'acao');
-        esperarDe(m, c, { tipo: 'cobrar_diarias', partes: r.partes });
+        esperarDe(m, c, { tipo: 'cobrar_diarias', partes: r.partes, data: r.data });
         return new TextoPronto(`Mando isso no grupo: "${r.partes.join(' / ')}", certo?`, 'acao');
       },
     },

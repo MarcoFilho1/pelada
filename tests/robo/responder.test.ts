@@ -2358,11 +2358,14 @@ describe('histórico das diárias, para os organizadores', () => {
   });
   it('cobrar no grupo mostra o texto e só manda com o "certo"', async () => {
     const anunciarPartesNoGrupo = vi.fn(async () => undefined);
-    const c = ctx({ diarias: diarias(), memoria: new ConversasPrivadas(), anunciarPartesNoGrupo });
+    const cobrado = vi.fn(async () => undefined);
+    const c = ctx({ diarias: { ...diarias(), cobrado }, memoria: new ConversasPrivadas(), anunciarPartesNoGrupo });
     expect(await usar(c, 'cobrar_diarias_no_grupo', {})).toMatchObject({ texto: 'Mando isso no grupo: "Bia, ficou a diária de 25/11 / R$ 12,00 no Pix chave@pix / Manda o comprovante aqui quando pagar", certo?' });
     expect(anunciarPartesNoGrupo).not.toHaveBeenCalled();
     expect((await responder(priv('certo'), c))!.texto).toBe('Mandei no grupo');
     expect(anunciarPartesNoGrupo).toHaveBeenCalledWith(['Bia, ficou a diária de 25/11', 'R$ 12,00 no Pix chave@pix', 'Manda o comprovante aqui quando pagar']);
+    // Fica marcado: o lembrete da noite e o diário não repetem a cobrança.
+    expect(cobrado).toHaveBeenCalledWith('2026-11-25', expect.any(Date));
     expect(await usar(c, 'cobrar_diarias_no_grupo', { data: '18/11' })).toMatchObject({ texto: 'Da pelada de 18/11 todo mundo pagou' });
   });
   it('"não" não manda; perdoar e liberar pedem o nome', async () => {
