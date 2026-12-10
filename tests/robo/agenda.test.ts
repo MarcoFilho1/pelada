@@ -159,3 +159,11 @@ describe('decidir', () => {
     expect(decidir(t('2026-11-09T15:00:00'), foto(), robo(u, '2026-11-04'))).toBe('abertura');
   });
 });
+
+describe('esperaDepoisDeFalhar', () => {
+  it('cresce a cada falha e para no teto', async () => {
+    const { esperaDepoisDeFalhar } = await import('../../src/robo/agenda');
+    expect([1, 2, 3, 4, 5, 9].map((n) => esperaDepoisDeFalhar(n, false))).toEqual([1, 2, 5, 15, 30, 30]);
+    expect([1, 2, 3, 7].map((n) => esperaDepoisDeFalhar(n, true))).toEqual([1, 2, 5, 5]);
+  });
+});

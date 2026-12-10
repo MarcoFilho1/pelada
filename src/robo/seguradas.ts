@@ -44,8 +44,12 @@ export class Seguradas {
   }
 
   /** As próximas a tratar juntas: todas as do mesmo privado, ou uma do grupo. As velhas saem sem resposta. */
-  proximas(now: Date): MensagemRecebida[] {
-    this.lista = this.lista.filter((m) => now.getTime() - m.quando.getTime() < VALIDADE_DA_SEGURADA_MS);
+  proximas(now: Date, aoDescartar?: (velhas: MensagemRecebida[]) => void): MensagemRecebida[] {
+    const velhas = this.lista.filter((m) => now.getTime() - m.quando.getTime() >= VALIDADE_DA_SEGURADA_MS);
+    if (velhas.length) {
+      this.lista = this.lista.filter((m) => !velhas.includes(m));
+      aoDescartar?.(velhas);
+    }
     const primeira = this.lista[0];
     const vez = !primeira ? [] : primeira.privado ? this.lista.filter((m) => m.privado && m.grupoId === primeira.grupoId) : [primeira];
     this.lista = this.lista.filter((m) => !vez.includes(m));

@@ -236,6 +236,8 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
               const atrasada = lerEventoDoZapGate(evento.data, eu, evento.data.timestamp, ditas);
               if (atrasada) op.aoAtrasada?.(atrasada);
               op.log(`mensagem ${evento.data.id} ignorada: chegou atrasada (enviada há mais de 10 min)`);
+            } else if (!evento.data.is_group) {
+              op.log(`mensagem ${evento.data.id} no privado ignorada: sem texto (${evento.data.media?.kind ?? 'tipo sem texto'})`);
             }
             break;
           }
@@ -330,14 +332,14 @@ export async function conectarMotor(op: OpcoesMotor): Promise<WhatsApp> {
         .filter((g) => g.name === nome)
         .map((g) => ({ id: g.address, nome: g.name, participantes: g.participants ?? 0 }));
     },
-    async enviar(conversa: string, texto: string): Promise<void> {
+    async enviar(conversa: string, texto: string, opcoes?: { inteiro?: boolean }): Promise<void> {
       if (fatal) throw fatal;
       // Só resolve quando o servidor do WhatsApp confirma (wait=ack é o padrão). O ZapGate lê,
       // pensa e digita antes, e quebra respostas longas em partes: pode levar mais de um minuto,
       // então espera até 3. Sem `clientRef`: repetir o mesmo texto é legítimo (duas pessoas
       // perguntando a mesma coisa); o ZapGate só recusa o mesmo texto para a mesma conversa em 2 min.
       const tentar = async () => {
-        const r = await wa.sendText(conversa, texto, { timeoutS: 180 });
+        const r = await wa.sendText(conversa, texto, { timeoutS: 180, ...(opcoes?.inteiro ? { style: 'whole' as const } : {}) });
         guardarSaida(conversa, r.parts?.length ? r.parts : [r.id], [texto]);
       };
       try {
