@@ -4,3 +4,7 @@ allowBuilds:
   protobufjs: false
   sharp: false
   unrs-resolver: false
+
+# ws < 8.23.0: memory exhaustion via automatic pong replies (GHSA-37g9-w4hg-h9qr).
+overrides:
+  ws: ">=8.23.1 <9"
