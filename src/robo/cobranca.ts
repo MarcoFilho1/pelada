@@ -35,6 +35,8 @@ export type Cobranca = {
   analisadasEm?: string;
   /** O dia ('YYYY-MM-DD', Recife) do último lembrete diário a quem falta pagar. */
   lembradoEm?: string | null;
+  /** A hora (ISO) do último lembrete a quem falta pagar: o próximo sai 3 horas depois. */
+  lembradoAs?: string | null;
   /** Um organizador pediu para parar os lembretes diários (os comprovantes continuam valendo). */
   semLembrete?: boolean;
 };
@@ -47,9 +49,10 @@ export const ESPERA_AVISO_DONO_MS = 3 * 60_000;
 export const MAX_ANALISES = 40;
 /** Por quantos dias depois da pelada a cobrança fica aberta (até a véspera da pelada seguinte). */
 export const DIAS_DA_COBRANCA = 6;
-/** O lembrete diário a quem falta pagar sai entre estas horas de Recife (uma vez por dia). */
+/** O lembrete a quem falta pagar sai entre estas horas de Recife, de 3 em 3 horas (12h, 15h e 18h). */
 export const LEMBRETE_DIARIO_DAS = 12;
 export const LEMBRETE_DIARIO_ATE = 20;
+export const INTERVALO_DO_LEMBRETE_MS = 3 * 60 * 60 * 1000;
 
 // Recife é sempre UTC-03:00 (sem horário de verão), como em tempo.ts.
 const OFFSET_RECIFE_MS = -3 * 60 * 60 * 1000;
@@ -177,17 +180,24 @@ export function quemFalta(c: Cobranca): Diarista[] {
 
 const horaDeRecife = (now: Date) => new Date(now.getTime() + OFFSET_RECIFE_MS).getUTCHours();
 
+/** O último lembrete. Gravado antes de `lembradoAs` existir: só o dia, conta como meio-dia desse dia. */
+function ultimoLembrete(c: Cobranca): number | null {
+  if (c.lembradoAs && !Number.isNaN(Date.parse(c.lembradoAs))) return Date.parse(c.lembradoAs);
+  return c.lembradoEm ? Date.parse(`${c.lembradoEm}T12:00:00-03:00`) : null;
+}
+
 /**
- * Hora do lembrete diário? A partir do dia seguinte à pelada, uma vez por dia, entre 12h e 20h
- * (se o robô estava fora do ar ao meio-dia, sai mais tarde no mesmo dia), enquanto faltar alguém
- * e nenhum organizador tiver mandado parar.
+ * Hora do lembrete a quem falta pagar? A partir do dia seguinte à pelada, entre 12h e 20h, de 3 em
+ * 3 horas desde o último (se o robô estava fora do ar, sai quando voltar), enquanto faltar alguém e
+ * nenhum organizador tiver mandado parar.
  */
 export function horaDoLembreteDiario(c: Cobranca | null | undefined, now: Date): c is Cobranca {
   if (!cobrancaAtiva(c, now) || c.semLembrete || !quemFalta(c).length) return false;
-  const hoje = dataDe(now);
-  if (hoje <= c.data || c.lembradoEm === hoje) return false;
+  if (dataDe(now) <= c.data) return false;
   const hora = horaDeRecife(now);
-  return hora >= LEMBRETE_DIARIO_DAS && hora < LEMBRETE_DIARIO_ATE;
+  if (hora < LEMBRETE_DIARIO_DAS || hora >= LEMBRETE_DIARIO_ATE) return false;
+  const ultimo = ultimoLembrete(c);
+  return ultimo === null || now.getTime() - ultimo >= INTERVALO_DO_LEMBRETE_MS;
 }
 
 /** O lembrete diário: só o nome de quem falta. */
@@ -200,7 +210,7 @@ export function textoDoLembreteDiario(c: Cobranca, pix: Pix): string {
 }
 
 export function aposLembrar(c: Cobranca, now: Date): Cobranca {
-  return { ...c, lembradoEm: dataDe(now) };
+  return { ...c, lembradoEm: dataDe(now), lembradoAs: now.toISOString() };
 }
 
 /** Mais gente na cobrança da noite (mensalista que jogou e não pagou o mês); abre a cobrança se não havia. `null`: já é a de outra noite. */

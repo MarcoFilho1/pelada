@@ -175,6 +175,7 @@ describe('cobradaHaPouco', () => {
     expect(cobradaHaPouco(madrugada, new Date('2026-12-10T08:20:00-03:00'))).toBe(false);
     expect(cobradaHaPouco(madrugada, new Date('2026-12-10T12:00:00-03:00'))).toBe(false);
     expect(cobradaHaPouco(new Date('2026-12-10T09:30:00-03:00'), new Date('2026-12-10T12:00:00-03:00'))).toBe(true);
+    expect(cobradaHaPouco(new Date('2026-12-10T08:30:00-03:00'), new Date('2026-12-10T12:00:00-03:00'))).toBe(false);
     expect(cobradaHaPouco(new Date('2026-12-10T13:00:00-03:00'), new Date('2026-12-10T12:00:00-03:00'))).toBe(false);
   });
 });

@@ -1298,20 +1298,21 @@ async function laco(): Promise<void> {
     // serve: a pedida às 00:11 de 10/12 calou o lembrete das 12h, e o grupo ficou o dia sem cobrança.
     const cobradoEm = await historicoDiarias.cobradoEm(c.data).catch(() => null);
     if (cobradoEm && cobradaHaPouco(cobradoEm, now)) {
-      estado = { ...estado, cobranca: aposLembrar(c, now) };
+      // O próximo conta a partir da cobrança do organizador.
+      estado = { ...estado, cobranca: aposLembrar(c, cobradoEm) };
       gravar(estado);
-      log(`lembrete diário do Pix: a cobrança de ${c.data} saiu no grupo há menos de 6 horas; não repito`);
+      log(`lembrete do Pix: a cobrança de ${c.data} saiu no grupo há menos de 3 horas; não repito`);
       return;
     }
-    // O mesmo texto em cada tentativa do dia: a IA reescreve uma vez só, não a cada falha.
-    const chave = `${dataDe(now)}|${c.data}|${quemFalta(c).map((d) => d.jogadorId).join(',')}`;
+    // O mesmo texto em cada tentativa da vez: a IA reescreve uma vez por lembrete, não a cada falha.
+    const chave = `${c.lembradoAs ?? c.lembradoEm ?? ''}|${c.data}|${quemFalta(c).map((d) => d.jogadorId).join(',')}`;
     if (textoDoLembreteDiarioDaVez?.chave !== chave) {
       textoDoLembreteDiarioDaVez = { chave, texto: await natural(textoDoLembreteDiario(c, pix), 'grupo', quemFalta(c).map((d) => d.nome)) };
     }
     await enviarNoGrupoInteiroSeFalhar(textoDoLembreteDiarioDaVez.texto);
     estado = { ...estado, cobranca: aposLembrar(estado.cobranca ?? c, now) };
     gravar(estado);
-    log(`lembrete diário do Pix mandado (faltam ${quemFalta(c).length})`);
+    log(`lembrete do Pix mandado (faltam ${quemFalta(c).length}); o próximo daqui a 3 horas, entre 12h e 20h`);
   };
 
   /** Quem pagou e quem falta, no privado do dono; de madrugada, guarda para a manhã. */
