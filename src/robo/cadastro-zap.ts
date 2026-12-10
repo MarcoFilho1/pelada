@@ -17,15 +17,17 @@ const PALAVRAS_MINUSCULAS = new Set(['da', 'das', 'de', 'do', 'dos', 'e']);
 // "Lumo e Felipe, ambos 3": "ambos" fala da nota de todos, não é nome de jogador.
 const TODOS_ELES = /(?:^|\s+)(?:ambos|ambas|todos|todas|(?:os|as)\s+(?:dois|duas|tr[eê]s))(?:\s+com)?$/iu;
 
-/** Tira o que sobra entre um nome e a nota: "- ", ": ", "nota", "com nota", "ambos", "(" e, no começo, ")", vírgula ou "e". */
+/** Tira o que sobra entre um nome e a nota: "- ", ": ", "nota", "com nota", "como nota", "com", "ambos", "(" e, no começo, ")", vírgula ou "e". */
 function limparTrecho(trecho: string): string {
   let s = trecho.replace(/^[\s,;:)\]\-–—/]+/u, '').replace(/^e\s+/iu, '');
   for (let antes = ''; antes !== s; ) {
     antes = s;
     s = s
       .replace(/[\s,;(\[\-–—:=]+$/u, '')
-      .replace(/\s+(?:com\s+)?nota$/iu, '')
-      .replace(/^(?:com\s+)?nota$/iu, '')
+      // "Caio como nota 2" / "com a nota" / "Caio com 2,5": a ligação até a nota não é nome (09/12).
+      .replace(/\s+(?:como?(?:\s+a)?\s+)?nota$/iu, '')
+      .replace(/^(?:como?(?:\s+a)?\s+)?nota$/iu, '')
+      .replace(/\s+como?$/iu, '')
       .replace(TODOS_ELES, '');
   }
   return s.trim();
