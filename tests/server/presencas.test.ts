@@ -269,6 +269,13 @@ describe('remover', () => {
     expect(idsDe(estado.principal)).not.toContain(ms[0]);
   });
 
+  it('sem pelada criada, antes de abrir: quem não está na prévia não cria a pelada (tela velha depois das 22:30)', async () => {
+    const { ds } = await cenarioCheio(1);
+    await expect(remover(db, ds[0], DOMINGO)).resolves.toBeUndefined();
+    expect(await db.select().from(peladas)).toHaveLength(0);
+    expect(await db.select().from(presencas)).toHaveLength(0);
+  });
+
   it('marca removido (mensalista ou diarista) e é idempotente', async () => {
     const { ms, ds } = await cenarioCheio(1);
     await entrarNaFila(db, ds[0], SEGUNDA);

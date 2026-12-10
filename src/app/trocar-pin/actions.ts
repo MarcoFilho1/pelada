@@ -11,6 +11,9 @@ export async function salvarPin(novoPin: string): Promise<{ erro: 'pin_invalido'
   const db = getDb();
   const sessao = await lerSessaoJogador(db);
   if (!sessao) redirect('/entrar');
+  // Só quem ainda está no PIN 1234 (ou zerado) cria o PIN aqui, sem o atual. Quem já tem PIN troca
+  // no perfil, que pede o atual e conta os erros para o bloqueio.
+  if (!sessao.precisaTrocar) redirect('/perfil/pin');
   if (typeof novoPin !== 'string' || !pinNovoValido(novoPin)) return { erro: 'pin_invalido' };
   try {
     await trocarPin(db, sessao.jogadorId, novoPin);

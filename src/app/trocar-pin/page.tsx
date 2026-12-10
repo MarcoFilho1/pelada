@@ -11,6 +11,8 @@ export default async function TrocarPinPage() {
   // Fora do grupo (jogador) de propósito: aqui entra quem ainda precisa trocar o PIN.
   const sessao = await lerSessaoJogador(getDb());
   if (!sessao) redirect('/entrar');
+  // Quem já tem PIN troca no perfil, pedindo o atual.
+  if (!sessao.precisaTrocar) redirect('/perfil/pin');
   return (
     <Tela>
       <Topo />
