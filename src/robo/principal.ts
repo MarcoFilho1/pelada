@@ -441,6 +441,25 @@ async function laco(): Promise<void> {
     await enviarSeparado(wa, grupoId, texto);
   };
   /**
+   * Como o `enviarNoFimDaPelada`; se o ZapGate disser que a mensagem em partes falhou, tenta uma
+   * vez com o texto inteiro numa mensagem só (o grupo recusou partes em 09/12 e a cobrança não saiu).
+   */
+  const enviarFimDaPeladaInteiroSeFalhar = async (texto: string, ate: Date) => {
+    try {
+      await enviarNoFimDaPelada(texto, ate);
+    } catch (err) {
+      const msg = (err as Error).message;
+      if (!/a mensagem falhou/.test(msg) || emMensagensCurtas(texto).length < 2) throw err;
+      log(`fim da pelada em partes não saiu (${msg}); tento numa mensagem só`);
+      const wa = await conexao!;
+      if (new Date() >= ate) throw err;
+      // O ZapGate guarda o texto das partes que falharam e recusaria o mesmo texto como repetido
+      // (duplicate_content; ele ignora espaços e quebras): muda só o ponto final.
+      const inteiro = texto.trim();
+      await semRepetir(() => wa.enviar(grupoId, /[.!?]$/.test(inteiro) ? inteiro.slice(0, -1) : `${inteiro}.`));
+    }
+  };
+  /**
    * O app do celular cria este arquivo enquanto tem partida aberta ou partida anotada que ainda não
    * chegou ao banco (anotação sem internet). Com ele, o resumo espera: sairia sem os gols da noite.
    */
@@ -1189,6 +1208,7 @@ async function laco(): Promise<void> {
    * ficou esperando uma partida aberta, a partir das 22:55 de qualquer jeito. Se a noite passou sem
    * ele sair (celular sem internet), sai na manhã seguinte, depois do resumo.
    */
+  let textoDoLembreteDaVez: { chave: string; texto: string } | null = null;
   const talvezLembrete = async (now: Date) => {
     const vez = pix ? fimDePeladaDaVez(now, estado.lembreteEnviado, estado.desde) : null;
     if (!pix || !vez) return;
@@ -1213,8 +1233,21 @@ async function laco(): Promise<void> {
       log('lembrete do Pix: nenhum diarista na lista de hoje');
       return marcar();
     }
-    await enviarNoFimDaPelada(await natural(textoDoLembrete(diaristas, pix, vez.ontem), 'grupo', diaristas.map((d) => d.nome)), vez.ate);
-    marcar(comMaisDiaristas(antes ?? novaCobranca(hoje, []), hoje, diaristas)!);
+    // A cobrança vale antes do aviso sair: se o grupo recusar a mensagem, o privado ("quem pagou?",
+    // comprovantes) e o lembrete diário já conhecem os diaristas desta noite.
+    const cobranca = comMaisDiaristas(antes ?? novaCobranca(hoje, []), hoje, diaristas)!;
+    if (estado.cobranca?.data !== hoje || estado.cobranca.diaristas.length !== cobranca.diaristas.length) {
+      estado = { ...estado, cobranca };
+      gravar(estado);
+      log(`cobrança da diária aberta (${diaristas.length} diaristas)`);
+    }
+    // O mesmo texto em cada tentativa: a IA reescreve uma vez só, não a cada minuto de falha.
+    const chave = `${hoje}|${vez.ontem ? 1 : 0}|${diaristas.map((d) => d.jogadorId).join(',')}`;
+    if (textoDoLembreteDaVez?.chave !== chave) {
+      textoDoLembreteDaVez = { chave, texto: await natural(textoDoLembrete(diaristas, pix, vez.ontem), 'grupo', diaristas.map((d) => d.nome)) };
+    }
+    await enviarFimDaPeladaInteiroSeFalhar(textoDoLembreteDaVez.texto, vez.ate);
+    marcar(cobranca);
     log(`lembrete do Pix mandado (${diaristas.length} diaristas${vez.ontem ? ', da pelada de ontem' : ''})`);
   };
 
