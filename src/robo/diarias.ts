@@ -122,6 +122,18 @@ function ler(dados: string): Registro | null {
 export class HistoricoDeDiarias {
   constructor(private readonly db: DB) {}
 
+  /**
+   * Cada mudança lê o registro e grava de novo: duas ao mesmo tempo gravavam por cima uma da outra.
+   * Em 10/12 a contagem da análise do comprovante gravou depois do pagamento e o apagou do banco
+   * (Rodrigo pagou e ficou devendo). Aqui elas saem uma de cada vez, na ordem em que chegaram.
+   */
+  private fila: Promise<unknown> = Promise.resolve();
+  private emOrdem<T>(f: () => Promise<T>): Promise<T> {
+    const vez = this.fila.then(f, f);
+    this.fila = vez.catch(() => {});
+    return vez;
+  }
+
   private async um(data: string): Promise<Registro | null> {
     const t = await lerRecado(this.db, PREFIXO + data);
     return t === null ? null : ler(t);
@@ -132,8 +144,8 @@ export class HistoricoDeDiarias {
   }
 
   /** A cobrança da noite mudou (abriu, alguém pagou, entrou mais gente): o banco fica igual. */
-  async guardar(c: Cobranca, now: Date): Promise<void> {
-    await this.gravar(registroDaCobranca(c, await this.um(c.data)), now);
+  guardar(c: Cobranca, now: Date): Promise<void> {
+    return this.emOrdem(async () => this.gravar(registroDaCobranca(c, await this.um(c.data)), now));
   }
 
   async todos(now: Date): Promise<Registro[]> {
@@ -150,7 +162,11 @@ export class HistoricoDeDiarias {
   }
 
   /** Muda um registro: quem é achado pelo nome entre os diaristas que ainda devem (ou entre todos, para `pagos`). */
-  private async mudar(nome: string, campo: 'pagos' | 'perdoados' | 'liberados', data: string | null, now: Date): Promise<{ nome: string; datas: string[] } | 'nao_achei'> {
+  private mudar(nome: string, campo: 'pagos' | 'perdoados' | 'liberados', data: string | null, now: Date): Promise<{ nome: string; datas: string[] } | 'nao_achei'> {
+    return this.emOrdem(() => this.mudarAgora(nome, campo, data, now));
+  }
+
+  private async mudarAgora(nome: string, campo: 'pagos' | 'perdoados' | 'liberados', data: string | null, now: Date): Promise<{ nome: string; datas: string[] } | 'nao_achei'> {
     const todos = (await this.todos(now)).filter((r) => !data || r.data === data);
     const quem = casarPessoa(devedores(dividas(todos)), [nome]);
     if (!quem) return 'nao_achei';
@@ -165,9 +181,11 @@ export class HistoricoDeDiarias {
   }
 
   /** A cobrança da pelada de `data` saiu no grupo agora (sem registro da pelada, não há o que marcar). */
-  async marcarCobrado(data: string, now: Date): Promise<void> {
-    const r = await this.um(data);
-    if (r) await this.gravar({ ...r, cobradoNoGrupoEm: now.toISOString() }, now);
+  marcarCobrado(data: string, now: Date): Promise<void> {
+    return this.emOrdem(async () => {
+      const r = await this.um(data);
+      if (r) await this.gravar({ ...r, cobradoNoGrupoEm: now.toISOString() }, now);
+    });
   }
 
   /** Quando a cobrança da pelada de `data` saiu no grupo, ou `null`. */
@@ -189,15 +207,17 @@ export class HistoricoDeDiarias {
   }
 
   /** Paga as `quantas` diárias mais antigas de quem mandou o comprovante (todas, se `null`). */
-  async pagarDividas(jogadorId: number, quantas: number | null, now: Date): Promise<string[]> {
-    const todos = await this.todos(now);
-    const ds = dividas(todos).filter((d) => d.jogadorId === jogadorId).slice(0, quantas ?? undefined);
-    for (const d of ds) {
-      const r = todos.find((x) => x.data === d.data)!;
-      r.pagos = unir(r.pagos, [jogadorId]);
-      await this.gravar(r, now);
-    }
-    return ds.map((d) => d.data);
+  pagarDividas(jogadorId: number, quantas: number | null, now: Date): Promise<string[]> {
+    return this.emOrdem(async () => {
+      const todos = await this.todos(now);
+      const ds = dividas(todos).filter((d) => d.jogadorId === jogadorId).slice(0, quantas ?? undefined);
+      for (const d of ds) {
+        const r = todos.find((x) => x.data === d.data)!;
+        r.pagos = unir(r.pagos, [jogadorId]);
+        await this.gravar(r, now);
+      }
+      return ds.map((d) => d.data);
+    });
   }
 }
 
