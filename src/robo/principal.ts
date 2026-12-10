@@ -1312,7 +1312,7 @@ async function laco(): Promise<void> {
     await enviarNoGrupoInteiroSeFalhar(textoDoLembreteDiarioDaVez.texto);
     estado = { ...estado, cobranca: aposLembrar(estado.cobranca ?? c, now) };
     gravar(estado);
-    log(`lembrete do Pix mandado (faltam ${quemFalta(c).length}); o próximo daqui a 3 horas, entre 12h e 20h`);
+    log(`lembrete do Pix mandado (faltam ${quemFalta(c).length}); o próximo daqui a 3 horas, entre 9h e 20h`);
   };
 
   /** Quem pagou e quem falta, no privado do dono; de madrugada, guarda para a manhã. */

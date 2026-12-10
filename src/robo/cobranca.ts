@@ -49,8 +49,8 @@ export const ESPERA_AVISO_DONO_MS = 3 * 60_000;
 export const MAX_ANALISES = 40;
 /** Por quantos dias depois da pelada a cobrança fica aberta (até a véspera da pelada seguinte). */
 export const DIAS_DA_COBRANCA = 6;
-/** O lembrete a quem falta pagar sai entre estas horas de Recife, de 3 em 3 horas (12h, 15h e 18h). */
-export const LEMBRETE_DIARIO_DAS = 12;
+/** O lembrete a quem falta pagar sai entre estas horas de Recife, de 3 em 3 horas (9h, 12h, 15h e 18h). */
+export const LEMBRETE_DIARIO_DAS = 9;
 export const LEMBRETE_DIARIO_ATE = 20;
 export const INTERVALO_DO_LEMBRETE_MS = 3 * 60 * 60 * 1000;
 
@@ -180,14 +180,15 @@ export function quemFalta(c: Cobranca): Diarista[] {
 
 const horaDeRecife = (now: Date) => new Date(now.getTime() + OFFSET_RECIFE_MS).getUTCHours();
 
-/** O último lembrete. Gravado antes de `lembradoAs` existir: só o dia, conta como meio-dia desse dia. */
+/** O último lembrete. Gravado antes de `lembradoAs` existir: só o dia, conta como meio-dia desse dia
+ * (a hora do lembrete único de antes). */
 function ultimoLembrete(c: Cobranca): number | null {
   if (c.lembradoAs && !Number.isNaN(Date.parse(c.lembradoAs))) return Date.parse(c.lembradoAs);
   return c.lembradoEm ? Date.parse(`${c.lembradoEm}T12:00:00-03:00`) : null;
 }
 
 /**
- * Hora do lembrete a quem falta pagar? A partir do dia seguinte à pelada, entre 12h e 20h, de 3 em
+ * Hora do lembrete a quem falta pagar? A partir do dia seguinte à pelada, entre 9h e 20h, de 3 em
  * 3 horas desde o último (se o robô estava fora do ar, sai quando voltar), enquanto faltar alguém e
  * nenhum organizador tiver mandado parar.
  */
