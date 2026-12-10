@@ -83,3 +83,12 @@ export function decidir(now: Date, foto: FotoDaLista, estado: EstadoDoRobo): Tip
   const ultimoEm = estado.ultimo ? new Date(estado.ultimo.quando).getTime() : 0;
   return temPendente && now.getTime() - ultimoEm >= INTERVALO_PENDENTES_MS ? 'pendentes' : null;
 }
+
+/**
+ * Minutos de espera de uma rotina depois de `falhas` falhas seguidas. A primeira falha tenta de
+ * novo no minuto seguinte. Rotina de hora certa (o fim da pelada) espera no máximo 5 minutos.
+ */
+export function esperaDepoisDeFalhar(falhas: number, temHora: boolean): number {
+  const passos = temHora ? [1, 2, 5] : [1, 2, 5, 15, 30];
+  return passos[Math.min(Math.max(falhas, 1), passos.length) - 1]!;
+}

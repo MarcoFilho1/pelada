@@ -14,7 +14,7 @@ import { estadoDaPelada, estadoDaSemana, estadoDaSemanaSemCriar, restaurarPresen
 import { definirEstadoManual, ErroLista, idDaPeladaDaData, peladaExistenteDaSemana } from '@/server/pelada';
 import { partidaEmAndamento } from '@/server/partidas';
 import { rankingsDaNoite } from '@/server/ranking';
-import { decidir, emSilencio } from './agenda';
+import { decidir, emSilencio, esperaDepoisDeFalhar } from './agenda';
 import { type AvisosDaBateria, jaAvisouDaBateria, avisoDaBateria, lerBateria, quemAvisarDaBateria } from './bateria';
 import { aposEnvio, gravarEstado, lerEstado, nomeDoGrupo, pastaDoRobo } from './estado';
 import { criarLinkAnotador } from '@/server/anotador';
@@ -441,22 +441,24 @@ async function laco(): Promise<void> {
     await enviarSeparado(wa, grupoId, texto);
   };
   /**
-   * Como o `enviarNoFimDaPelada`; se o ZapGate disser que a mensagem em partes falhou, tenta uma
-   * vez com o texto inteiro numa mensagem só (o grupo recusou partes em 09/12 e a cobrança não saiu).
+   * Um aviso no grupo; se o ZapGate disser que a mensagem em partes falhou, tenta uma vez com o texto
+   * inteiro numa mensagem só (o grupo recusou partes em 09/12 e a cobrança não saiu). `ate`: o fim da
+   * janela do fim da pelada (resumo, lembrete); sem ele, vale o silêncio das 23h às 8h.
    */
-  const enviarFimDaPeladaInteiroSeFalhar = async (texto: string, ate: Date) => {
+  const enviarNoGrupoInteiroSeFalhar = async (texto: string, ate?: Date) => {
     try {
-      await enviarNoFimDaPelada(texto, ate);
+      if (ate) await enviarNoFimDaPelada(texto, ate);
+      else await enviarSeparado(await conexao!, grupoId, texto);
     } catch (err) {
       const msg = (err as Error).message;
       if (!/a mensagem falhou/.test(msg) || emMensagensCurtas(texto).length < 2) throw err;
-      log(`fim da pelada em partes não saiu (${msg}); tento numa mensagem só`);
+      log(`aviso em partes não saiu (${msg}); tento numa mensagem só`);
       const wa = await conexao!;
-      if (new Date() >= ate) throw err;
+      if (ate ? new Date() >= ate : emSilencio(new Date())) throw err;
       // O ZapGate guarda o texto das partes que falharam e recusaria o mesmo texto como repetido
       // (duplicate_content; ele ignora espaços e quebras): muda só o ponto final.
       const inteiro = texto.trim();
-      await semRepetir(() => wa.enviar(grupoId, /[.!?]$/.test(inteiro) ? inteiro.slice(0, -1) : `${inteiro}.`));
+      await semRepetir(() => wa.enviar(grupoId, /[.!?]$/.test(inteiro) ? inteiro.slice(0, -1) : `${inteiro}.`, { inteiro: true }));
     }
   };
   /**
@@ -1255,7 +1257,7 @@ async function laco(): Promise<void> {
     if (textoDoLembreteDaVez?.chave !== chave) {
       textoDoLembreteDaVez = { chave, texto: await natural(textoDoLembrete(diaristas, pix, vez.ontem), 'grupo', diaristas.map((d) => d.nome)) };
     }
-    await enviarFimDaPeladaInteiroSeFalhar(textoDoLembreteDaVez.texto, vez.ate);
+    await enviarNoGrupoInteiroSeFalhar(textoDoLembreteDaVez.texto, vez.ate);
     marcar(cobranca);
     await historicoDiarias.marcarCobrado(hoje, new Date()).catch((err) => log(`cobrança no grupo não ficou marcada: ${(err as Error).message}`));
     log(`lembrete do Pix mandado (${diaristas.length} diaristas${vez.ontem ? ', da pelada de ontem' : ''})`);
@@ -1284,6 +1286,8 @@ async function laco(): Promise<void> {
     log(`${ids.length} fora da cobrança da diária: pagou a mensalidade`);
   };
 
+  let textoDoLembreteDiarioDaVez: { chave: string; texto: string } | null = null;
+  const esperaDaRotina = new Map<string, { falhas: number; ate: number }>();
   const talvezLembreteDiario = async (now: Date) => {
     if (!pix || !horaDoLembreteDiario(estado.cobranca, now)) return;
     if (now.getTime() - ligadoEm < ESPERA_DEPOIS_DE_LIGAR_MS) return;
@@ -1298,7 +1302,12 @@ async function laco(): Promise<void> {
       log(`lembrete diário do Pix: a cobrança de ${c.data} já saiu hoje no grupo; não repito`);
       return;
     }
-    await enviarSeparado(await conexao!, grupoId, await natural(textoDoLembreteDiario(c, pix), 'grupo', quemFalta(c).map((d) => d.nome)));
+    // O mesmo texto em cada tentativa do dia: a IA reescreve uma vez só, não a cada falha.
+    const chave = `${dataDe(now)}|${c.data}|${quemFalta(c).map((d) => d.jogadorId).join(',')}`;
+    if (textoDoLembreteDiarioDaVez?.chave !== chave) {
+      textoDoLembreteDiarioDaVez = { chave, texto: await natural(textoDoLembreteDiario(c, pix), 'grupo', quemFalta(c).map((d) => d.nome)) };
+    }
+    await enviarNoGrupoInteiroSeFalhar(textoDoLembreteDiarioDaVez.texto);
     estado = { ...estado, cobranca: aposLembrar(estado.cobranca ?? c, now) };
     gravar(estado);
     log(`lembrete diário do Pix mandado (faltam ${quemFalta(c).length})`);
@@ -1478,6 +1487,8 @@ async function laco(): Promise<void> {
     // Acabou de conectar: ninguém responde no mesmo segundo. Guarda e trata quando a calma passar.
     if (comCalma() && (!conectou || soltando || calma.falta(new Date()) > 0)) {
       seguradas.guardar(recebida);
+      // Sem esta linha, uma mensagem que esperou a calma e venceu sumia sem rastro (10/12, 00:03).
+      log(`mensagem ${m.privado ? 'no privado' : 'no grupo'} segurada pela calma de depois de conectar; sai em ${Math.max(0, Math.round(calma.falta(new Date()) / 1000))} s`);
       agendarSoltura();
       return;
     }
@@ -1499,7 +1510,8 @@ async function laco(): Promise<void> {
     if (calma.falta(new Date()) > 0) return agendarSoltura();
     soltando = true;
     try {
-      for (let vez = seguradas.proximas(new Date()); vez.length; vez = seguradas.proximas(new Date())) {
+      const descartou = (velhas: MensagemRecebida[]) => log(`${velhas.length} mensagem(ns) segurada(s) passaram de 20 min e ficaram sem resposta`);
+      for (let vez = seguradas.proximas(new Date(), descartou); vez.length; vez = seguradas.proximas(new Date(), descartou)) {
         for (const m of vez) atender(m);
         // Até a fila terminar esta, e mais um respiro.
         await fila.vazia();
@@ -1697,8 +1709,19 @@ async function laco(): Promise<void> {
     /** Uma rotina que pode mandar mensagem: espera a calma e, se for um aviso, a vez dele. */
     const rotina = async (nome: string, fazer: () => Promise<void>, temHora = false) => {
       if (quieto || (comCalma() && !temHora && !calma.podeAvisar(new Date()))) return;
+      const espera = esperaDaRotina.get(nome);
+      if (espera && Date.now() < espera.ate) return;
       const antes = mensagensEnviadas;
-      await emFila(fazer).catch((err) => log(`${nome}: ${(err as Error).message}`));
+      await emFila(fazer).then(
+        () => esperaDaRotina.delete(nome),
+        (err) => {
+          // Depois de uma falha, espera mais a cada vez (não tenta e chama a IA de minuto em minuto).
+          const falhas = (espera?.falhas ?? 0) + 1;
+          const minutos = esperaDepoisDeFalhar(falhas, temHora);
+          esperaDaRotina.set(nome, { falhas, ate: Date.now() + minutos * 60_000 });
+          log(`${nome}: ${(err as Error).message}${falhas > 1 ? ` (falha ${falhas}; tento de novo em ${minutos} min)` : ''}`);
+        },
+      );
       if (mensagensEnviadas !== antes) calma.avisou(new Date());
     };
     await org.procurar((nome) => wa.gruposChamados(nome), grupoId, now);
