@@ -630,6 +630,19 @@ describe('pagamento da diária marcado pela IA (30/11)', () => {
     );
     expect(await perguntarEmPartes('xico e juca pagaram a diaria', base(cliente, [marcar]))).toEqual(['Marquei Xico', 'Juca já estava marcado como pago.']);
   });
+
+  // 10/12: "é Fulano" marcou o pagamento, mas antes saiu uma oferta que ninguém pediu ("Quem ainda falta... se você quiser").
+  it('a oferta curta que ninguém pediu ("se você quiser") não sai junto com o pagamento marcado', async () => {
+    const { cliente } = falso(chamada('marcar_pagamento_do_pix', { nome: 'Tito' }), texto('Quem ainda falta da diária de 09/12 eu confiro com o Pix se você quiser'));
+    const marcar = ferramenta('marcar_pagamento_do_pix', vi.fn(async () => new TextoPronto('Marquei Tito', 'acao', undefined, ['Tito'])), { altera: true });
+    expect(await perguntarEmPartes('é o tito', base(cliente, [marcar]))).toEqual(['Marquei Tito']);
+  });
+
+  it('a ressalva de verdade continua ("mas o Beto não tá entre os diaristas")', async () => {
+    const { cliente } = falso(chamada('marcar_pagamento_do_pix', { nome: 'Tito' }), texto('Tito marcado, mas o Beto não tá entre os diaristas'));
+    const marcar = ferramenta('marcar_pagamento_do_pix', vi.fn(async () => new TextoPronto('Marquei Tito', 'acao', undefined, ['Tito'])), { altera: true });
+    expect(await perguntarEmPartes('tito e beto pagaram', base(cliente, [marcar]))).toEqual(['Tito marcado, mas o Beto não tá entre os diaristas', 'Marquei Tito']);
+  });
 });
 
 describe('o que o robô sabe de cor', () => {

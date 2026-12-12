@@ -219,8 +219,13 @@ const RESSALVA = /\b(nao|mas|porem|falta|so que)\b|\bainda\b(?! bem)/u;
  */
 function soComentaAMudanca(paragrafo: string): boolean {
   const p = SEM_ACENTO(paragrafo).trim();
-  return p.length <= MAX_FALA_REPETIDA && !p.endsWith('?') && !RESSALVA.test(p);
+  return p.length <= MAX_FALA_REPETIDA && !p.endsWith('?') && (!RESSALVA.test(p) || OFERTA.test(p));
 }
+/**
+ * Oferta que ninguém pediu, no fim da fala ("Quem ainda falta eu confiro com o Pix se você quiser"): o "falta"
+ * a fazia passar por ressalva e ela saía antes do texto pronto (10/12). Ressalva com "mas" continua.
+ */
+const OFERTA = /^(?!.*\b(mas|porem|so que)\b).*\bse (voce |tu )?quiser\W*$/u;
 /**
  * Duas mudanças da mesma pessoa no mesmo pedido ("bota e confirma o Jonas"): só a última vai, porque ela
  * já diz o estado final (confirmado já está na lista). Com as duas, saíam duas frases quase iguais.
