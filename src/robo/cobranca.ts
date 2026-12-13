@@ -228,6 +228,14 @@ export function semDiaristas(c: Cobranca | null | undefined, data: string, ids: 
   return { ...c, diaristas: c.diaristas.filter((d) => !ids.includes(d.jogadorId) || jaPagou(c, d.jogadorId)) };
 }
 
+/**
+ * Um organizador tirou a diária de alguém: sai também da cobrança aberta daquela noite. Só no histórico,
+ * o lembrete do grupo seguia cobrando a pessoa depois do "Pronto, X não deve mais a diária" (11/12).
+ */
+export function semPerdoado(c: Cobranca | null | undefined, perdoado: { jogadorId: number; datas: string[] }): Cobranca | null {
+  return perdoado.datas.reduce<Cobranca | null>((acc, data) => semDiaristas(acc, data, [perdoado.jogadorId]), c ?? null);
+}
+
 /** Um organizador mandou parar os lembretes diários. */
 export function semLembretes(c: Cobranca): Cobranca {
   return { ...c, semLembrete: true };

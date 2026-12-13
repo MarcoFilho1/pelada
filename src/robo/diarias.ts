@@ -162,11 +162,11 @@ export class HistoricoDeDiarias {
   }
 
   /** Muda um registro: quem é achado pelo nome entre os diaristas que ainda devem (ou entre todos, para `pagos`). */
-  private mudar(nome: string, campo: 'pagos' | 'perdoados' | 'liberados', data: string | null, now: Date): Promise<{ nome: string; datas: string[] } | 'nao_achei'> {
+  private mudar(nome: string, campo: 'pagos' | 'perdoados' | 'liberados', data: string | null, now: Date): Promise<{ jogadorId: number; nome: string; datas: string[] } | 'nao_achei'> {
     return this.emOrdem(() => this.mudarAgora(nome, campo, data, now));
   }
 
-  private async mudarAgora(nome: string, campo: 'pagos' | 'perdoados' | 'liberados', data: string | null, now: Date): Promise<{ nome: string; datas: string[] } | 'nao_achei'> {
+  private async mudarAgora(nome: string, campo: 'pagos' | 'perdoados' | 'liberados', data: string | null, now: Date): Promise<{ jogadorId: number; nome: string; datas: string[] } | 'nao_achei'> {
     const todos = (await this.todos(now)).filter((r) => !data || r.data === data);
     const quem = casarPessoa(devedores(dividas(todos)), [nome]);
     if (!quem) return 'nao_achei';
@@ -177,7 +177,7 @@ export class HistoricoDeDiarias {
       await this.gravar(r, now);
       datas.push(r.data);
     }
-    return { nome: quem.nome, datas };
+    return { jogadorId: quem.jogadorId, nome: quem.nome, datas };
   }
 
   /** A cobrança da pelada de `data` saiu no grupo agora (sem registro da pelada, não há o que marcar). */

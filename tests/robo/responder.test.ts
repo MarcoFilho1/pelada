@@ -2377,6 +2377,10 @@ describe('histórico das diárias, para os organizadores', () => {
     await expect(usar(c, 'perdoar_diaria', {})).rejects.toThrow('Faltou o nome');
     expect(await usar(c, 'liberar_quem_deve_diaria', { nome: 'Bia' })).toMatchObject({ texto: expect.stringContaining('pode entrar na lista') });
   });
+  it('perdoar já é a resposta inteira: a fala da IA que repete ("Feito, a Bia não deve mais...") não sai junto', async () => {
+    const c = ctx({ diarias: diarias() });
+    expect(await usar(c, 'perdoar_diaria', { nome: 'Bia' })).toMatchObject({ texto: 'Pronto, Bia não deve mais a diária de 25/11', semFala: true });
+  });
   it('"quem tá devendo diária?" responde sem a IA; no grupo da pelada as ferramentas não existem', async () => {
     const c = ctx({ diarias: diarias() });
     expect((await responder(priv('quem tá devendo diária?'), c))!.texto).toBe('25/11: Bia');

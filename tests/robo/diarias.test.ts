@@ -77,9 +77,10 @@ describe('no banco', () => {
   it('organizador marca pago, perdoa e libera; comprovante paga as mais antigas', async () => {
     await h.guardar(cobranca('2026-11-18', ['Ana', 'Bia', 'Caio']), T);
     await h.guardar(cobranca('2026-11-25', ['Ana', 'Bia']), T);
-    expect(await h.marcarPago('ana', '2026-11-18', T)).toEqual({ nome: 'Ana', datas: ['2026-11-18'] });
-    expect(await h.perdoar('Caio', null, T)).toEqual({ nome: 'Caio', datas: ['2026-11-18'] });
-    expect(await h.liberar('Bia', T)).toEqual({ nome: 'Bia', datas: ['2026-11-18', '2026-11-25'] });
+    expect(await h.marcarPago('ana', '2026-11-18', T)).toEqual({ jogadorId: ids.Ana, nome: 'Ana', datas: ['2026-11-18'] });
+    // Com o id: quem chama tira a pessoa também da cobrança aberta (senão o lembrete do grupo seguia cobrando).
+    expect(await h.perdoar('Caio', null, T)).toEqual({ jogadorId: ids.Caio, nome: 'Caio', datas: ['2026-11-18'] });
+    expect(await h.liberar('Bia', T)).toEqual({ jogadorId: ids.Bia, nome: 'Bia', datas: ['2026-11-18', '2026-11-25'] });
     expect(await h.perdoar('Davi', null, T)).toBe('nao_achei');
     expect(devedores(dividas(await h.todos(T))).map((d) => d.nome)).toEqual(['Bia', 'Ana']);
     expect(await h.pagarDividas(ids.Bia, 1, T)).toEqual(['2026-11-18']);

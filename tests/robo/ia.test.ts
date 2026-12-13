@@ -359,6 +359,13 @@ describe('perguntar (Claude)', () => {
     expect(await perguntarEmPartes('qual a lista atual da pelada de hoje?', base(cliente, [verLista]))).toEqual([listaTexto]);
   });
 
+  it('diária tirada sai numa mensagem só: a fala que diz o mesmo com outras palavras não vai junto', async () => {
+    const pronto = 'Pronto, Zeca não deve mais a diária de 09/12';
+    const perdoar = ferramenta('perdoar_diaria', async () => new TextoPronto(pronto, 'acao', undefined, [], true));
+    const { cliente } = falso(chamada('perdoar_diaria', { nome: 'Zeca' }), texto('Feito, o Zeca não deve mais a diária de 09/12'));
+    expect(await perguntarEmPartes('sim', base(cliente, [perdoar]))).toEqual([pronto]);
+  });
+
   describe('sorteio pela IA', () => {
     const PROPOSTA = '🎲 Times sorteados:\n\n⚪ Branco (7,0)\n- Ana 7,0\n\nConfirma? Responda *sim* em até 10 minutos ✅';
     const sorteio = (executar = vi.fn(async () => new TextoPronto(PROPOSTA, 'sorteio'))) => ferramenta('pedir_sorteio', executar, { sorteio: true });
