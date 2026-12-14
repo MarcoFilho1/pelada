@@ -101,3 +101,13 @@ export function cobradaHaPouco(cobradoEm: Date, now: Date): boolean {
   const passou = now.getTime() - cobradoEm.getTime();
   return passou >= 0 && passou < COBRANCA_RECENTE_MS;
 }
+
+/**
+ * O quarto de hora (de 15 em 15 minutos, no relógio) de `now`. As consultas de rotina ao banco
+ * esperam a virada dele: o Neon só desliga o banco depois de 5 minutos sem consulta, e consultas
+ * de minuto em minuto o deixavam ligado o dia todo (80% do mês gasto em 14/12). Alinhadas no
+ * relógio, as do robô e as do Mac acordam o banco juntas.
+ */
+export function quartoDeHora(now: Date): number {
+  return Math.floor(now.getTime() / (15 * 60_000));
+}

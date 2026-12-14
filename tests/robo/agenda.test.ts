@@ -179,3 +179,13 @@ describe('cobradaHaPouco', () => {
     expect(cobradaHaPouco(new Date('2026-12-10T13:00:00-03:00'), new Date('2026-12-10T12:00:00-03:00'))).toBe(false);
   });
 });
+
+describe('quartoDeHora', () => {
+  it('vira de 15 em 15 minutos no relógio', async () => {
+    const { quartoDeHora } = await import('../../src/robo/agenda');
+    const q = (h: string) => quartoDeHora(new Date(`2026-12-14T${h}:00-03:00`));
+    expect(q('10:00')).toBe(q('10:14'));
+    expect(q('10:15')).toBe(q('10:00') + 1);
+    expect(q('10:29')).toBe(q('10:15'));
+  });
+});
