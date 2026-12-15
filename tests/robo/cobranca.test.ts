@@ -20,6 +20,7 @@ import {
   marcarTodos,
   quemFalta,
   semLembretes,
+  semPerdoado,
   textoDoLembreteDiario,
 } from '@/robo/cobranca';
 
@@ -188,5 +189,16 @@ describe('comprovante sem dono no aviso ao dono', () => {
     expect(textoParaODono(c, { todos: true })).toContain('Chegou um comprovante de Israel');
     const outro = { ...israel, nome: 'Zeca', mensagemId: 'M2', pagador: 'JOSE' };
     expect(textoParaODono({ ...c, pagos: [...c.pagos, outro] })).toContain('Chegou um comprovante de Zeca (no comprovante: JOSE) e não sei quem é');
+  });
+});
+
+describe('diária tirada por um organizador ("o Renan não foi" → "sim")', () => {
+  it('sai da cobrança aberta: o lembrete do grupo não cobra mais a pessoa', () => {
+    const c = semPerdoado(c0(), { jogadorId: 4, datas: ['2026-11-25'] })!;
+    expect(quemFalta(c).map((d) => d.nome)).toEqual(['Caio', 'João Pedro', 'João Victor']);
+    expect(textoDoLembreteDiario(c, { valor: '15,00', chave: 'pix@exemplo.com' })).not.toContain('Renan');
+  });
+  it('diária de outra pelada não mexe na cobrança aberta', () => {
+    expect(quemFalta(semPerdoado(c0(), { jogadorId: 4, datas: ['2026-11-18'] })!)).toHaveLength(4);
   });
 });
