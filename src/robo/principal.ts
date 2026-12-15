@@ -42,7 +42,7 @@ import { acharJogador } from '@/domain/nome';
 import { rotinaDosMensalistas } from './mensalistas-rotina';
 import * as Mensalidades from '@/server/mensalidades';
 import { mesDaVez, lerValor, quartasDoMes } from '@/domain/mensalidade';
-import { comMaisDiaristas, semDiaristas, MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, casarPessoa, cobrancaAtiva, comprovanteJaGuardado, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, semDonoAvisados, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
+import { comMaisDiaristas, semDiaristas, semPerdoado,MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, casarPessoa, cobrancaAtiva, comprovanteJaGuardado, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, semDonoAvisados, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
 import { legendaViraConversa, lerComprovante, olharComoComprovante } from './comprovante';
 import { MAX_NATURAIS_POR_DIA, naturalizar } from './natural';
 import { marcaDe } from '@/domain/lista';
@@ -920,7 +920,11 @@ async function laco(): Promise<void> {
           },
           perdoar: async (nome, data, n) => {
             const f = await historicoDiarias.perdoar(nome, data, n);
-            return f === 'nao_achei' ? `Não achei ${nome} devendo diária` : `Pronto, ${f.nome} não deve mais a diária de ${f.datas.map(diaMes).join(' e ')}`;
+            if (f === 'nao_achei') return `Não achei ${nome} devendo diária`;
+            // O lembrete do grupo lê a cobrança aberta: sem isso, ele seguia cobrando quem não deve mais.
+            estado = { ...estado, cobranca: semPerdoado(estado.cobranca, f) };
+            gravar(estado);
+            return `Pronto, ${f.nome} não deve mais a diária de ${f.datas.map(diaMes).join(' e ')}`;
           },
           cobrado: (data, n) => historicoDiarias.marcarCobrado(data, n),
           liberar: async (nome, n) => {

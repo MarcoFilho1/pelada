@@ -1397,7 +1397,8 @@ function ferramentasDasDiarias(m: MensagemRecebida, c: ContextoDaResposta, d: No
       async executar(args) {
         const nome = (args as { nome?: unknown } | null)?.nome;
         if (typeof nome !== 'string' || !nome.trim()) throw new ErroDeFerramenta('Faltou o nome.');
-        return new TextoPronto(await d.perdoar(nome.trim(), dataPedida(args), m.quando), 'acao');
+        // Já é a resposta inteira: a fala da IA só a repetia ("Feito, o X não deve mais..." / "Pronto, X não deve mais...", 11/12).
+        return new TextoPronto(await d.perdoar(nome.trim(), dataPedida(args), m.quando), 'acao', undefined, [], true);
       },
     },
     {
