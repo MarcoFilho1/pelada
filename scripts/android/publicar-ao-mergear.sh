@@ -34,6 +34,19 @@ if [ -f "$HOME/Library/Application Support/PeladaRobo/robo-no-celular" ] && [ "$
   if [ -n "$PR" ]; then
     echo "$(hora) pedido de juntar o PR #$PR (\"pode mergear\" do dono)"
     zsh scripts/revisao/mergear.sh "$PR" >> "$HOME/Library/Logs/PeladaRobo/revisao.log" 2>&1 || echo "$(hora) o merge do PR #$PR falhou (veja revisao.log)"
+  else
+    # Ninguém respondeu o "pode mergear" em 30 minutos: junta sozinho (testes antes, como sempre).
+    # Uma vez por PR: se falhar, o robô devolve o pendente e aí só o "pode mergear" do dono tenta de novo.
+    TENTADOS="$HOME/Library/Application Support/PeladaRobo/merge-sozinho.txt"
+    VELHO=$(node scripts/revisao/ponte.mjs tirar-velho pendente 30 "$(tr '\n' ' ' < "$TENTADOS" 2>/dev/null)" 2>/dev/null || true)
+    PR=$(printf '%s' "$VELHO" | sed -n 's/.*"pr":\([0-9][0-9]*\).*/\1/p')
+    if [ -n "$PR" ]; then
+      echo "$PR" >> "$TENTADOS"
+      echo "$(hora) ninguém respondeu o \"pode mergear\" do PR #$PR em 30 minutos: juntando sozinho"
+      # O mesmo que o robô faz ao receber o "pode mergear": ele avisa o grupo quando chegar o fim do merge.
+      printf '{"pr":%d,"desde":"%s"}\n' "$PR" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | node scripts/revisao/ponte.mjs por mergeando 2>/dev/null || true
+      zsh scripts/revisao/mergear.sh "$PR" >> "$HOME/Library/Logs/PeladaRobo/revisao.log" 2>&1 || echo "$(hora) o merge do PR #$PR falhou (veja revisao.log)"
+    fi
   fi
 fi
 
