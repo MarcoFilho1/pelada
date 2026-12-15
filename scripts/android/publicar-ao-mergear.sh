@@ -23,12 +23,30 @@ avisarFalha() {
 
 # Com o robô num celular, o "pode mergear" do dono chega pelo banco: se há um pedido, junta o PR
 # (testes antes, sempre) antes de olhar a main. O merge muda a main, e a publicação sai logo abaixo.
-if [ -f "$HOME/Library/Application Support/PeladaRobo/robo-no-celular" ]; then
+# Só das 8h às 22h, e só na volta que cai nos primeiros 5 minutos de cada quarto de hora (este script
+# roda de 5 em 5): o Neon desliga o banco depois de 5 minutos sem consulta, e a consulta de 5 em 5
+# minutos o deixava ligado dia e noite (80% do mês gasto em 14/12). O robô consulta nos mesmos quartos de hora.
+HORA_AGORA=$((10#$(date +%H)))
+MINUTO_AGORA=$((10#$(date +%M)))
+if [ -f "$HOME/Library/Application Support/PeladaRobo/robo-no-celular" ] && [ "$HORA_AGORA" -ge 8 ] && [ "$HORA_AGORA" -lt 22 ] && [ $((MINUTO_AGORA % 15)) -lt 5 ]; then
   PEDIDO=$(node scripts/revisao/ponte.mjs tirar pedido 2>/dev/null || true)
   PR=$(printf '%s' "$PEDIDO" | sed -n 's/.*"pr":\([0-9][0-9]*\).*/\1/p')
   if [ -n "$PR" ]; then
     echo "$(hora) pedido de juntar o PR #$PR (\"pode mergear\" do dono)"
     zsh scripts/revisao/mergear.sh "$PR" >> "$HOME/Library/Logs/PeladaRobo/revisao.log" 2>&1 || echo "$(hora) o merge do PR #$PR falhou (veja revisao.log)"
+  else
+    # Ninguém respondeu o "pode mergear" em 30 minutos: junta sozinho (testes antes, como sempre).
+    # Uma vez por PR: se falhar, o robô devolve o pendente e aí só o "pode mergear" do dono tenta de novo.
+    TENTADOS="$HOME/Library/Application Support/PeladaRobo/merge-sozinho.txt"
+    VELHO=$(node scripts/revisao/ponte.mjs tirar-velho pendente 30 "$(tr '\n' ' ' < "$TENTADOS" 2>/dev/null)" 2>/dev/null || true)
+    PR=$(printf '%s' "$VELHO" | sed -n 's/.*"pr":\([0-9][0-9]*\).*/\1/p')
+    if [ -n "$PR" ]; then
+      echo "$PR" >> "$TENTADOS"
+      echo "$(hora) ninguém respondeu o \"pode mergear\" do PR #$PR em 30 minutos: juntando sozinho"
+      # O mesmo que o robô faz ao receber o "pode mergear": ele avisa o grupo quando chegar o fim do merge.
+      printf '{"pr":%d,"desde":"%s"}\n' "$PR" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | node scripts/revisao/ponte.mjs por mergeando 2>/dev/null || true
+      zsh scripts/revisao/mergear.sh "$PR" >> "$HOME/Library/Logs/PeladaRobo/revisao.log" 2>&1 || echo "$(hora) o merge do PR #$PR falhou (veja revisao.log)"
+    fi
   fi
 fi
 

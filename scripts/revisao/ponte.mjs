@@ -4,6 +4,8 @@
 //        traz do banco o que o robô viveu naquele dia (de Recife) para os arquivos que a revisão lê
 //   node scripts/revisao/ponte.mjs por <nome>      grava o recado <nome> com o JSON da entrada padrão
 //   node scripts/revisao/ponte.mjs tirar <nome>    escreve o recado <nome> e o apaga (nada, se não há)
+//   node scripts/revisao/ponte.mjs tirar-velho <nome> <minutos> [PRs a pular, separados por espaço]
+//        o mesmo, só se o recado tem mais de <minutos> e o "pr" dele não está na lista
 //   node scripts/revisao/ponte.mjs apagar <nome>
 //   node scripts/revisao/ponte.mjs listar <prefixo>  os recados cujo nome começa assim, em JSON (as sugestões: "sugestao:")
 //
@@ -54,6 +56,15 @@ try {
     if (!a) parar('uso: ponte.mjs tirar <nome>');
     const r = await banco.query('delete from robo_recados where nome = $1 returning dados', [a]);
     if (r.rows[0]) process.stdout.write(r.rows[0].dados + '\n');
+  } else if (comando === 'tirar-velho') {
+    const minutos = Number(b);
+    if (!a || !Number.isInteger(minutos) || minutos < 1) parar('uso: ponte.mjs tirar-velho <nome> <minutos> [PRs a pular]');
+    const pular = (c ?? '').split(/\s+/).filter((n) => /^\d+$/.test(n));
+    const r = await banco.query(
+      "delete from robo_recados where nome = $1 and quando < now() - make_interval(mins => $2) and coalesce(dados::json->>'pr', '') <> all($3::text[]) returning dados",
+      [a, minutos, pular],
+    );
+    if (r.rows[0]) process.stdout.write(r.rows[0].dados + '\n');
   } else if (comando === 'listar') {
     if (!a) parar('uso: ponte.mjs listar <prefixo>');
     const r = await banco.query("select nome, dados from robo_recados where nome like $1 || '%' order by quando", [a]);
@@ -62,7 +73,7 @@ try {
     if (!a) parar('uso: ponte.mjs apagar <nome>');
     await banco.query('delete from robo_recados where nome = $1', [a]);
   } else {
-    parar('comandos: baixar, por, tirar, apagar, listar');
+    parar('comandos: baixar, por, tirar, tirar-velho, apagar, listar');
   }
 } finally {
   await banco.end();

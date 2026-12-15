@@ -14,7 +14,7 @@ import { estadoDaPelada, estadoDaSemana, estadoDaSemanaSemCriar, restaurarPresen
 import { definirEstadoManual, ErroLista, idDaPeladaDaData, peladaExistenteDaSemana } from '@/server/pelada';
 import { partidaEmAndamento } from '@/server/partidas';
 import { rankingsDaNoite } from '@/server/ranking';
-import { cobradaHaPouco, decidir, emSilencio, esperaDepoisDeFalhar } from './agenda';
+import { cobradaHaPouco, decidir, emSilencio, esperaDepoisDeFalhar, quartoDeHora } from './agenda';
 import { type AvisosDaBateria, jaAvisouDaBateria, avisoDaBateria, lerBateria, quemAvisarDaBateria } from './bateria';
 import { aposEnvio, gravarEstado, lerEstado, nomeDoGrupo, pastaDoRobo } from './estado';
 import { criarLinkAnotador } from '@/server/anotador';
@@ -677,8 +677,11 @@ async function laco(): Promise<void> {
     return [abertura, ...partes.slice(1, ultima), fecho];
   };
   // Entre 23:00 e 08:00 o ZapGate recusa mensagem que o robô começa (anti-ban): os avisos esperam a manhã.
+  let revisaoNoQuarto = -1;
   const conferirRevisao = async (now: Date) => {
-    if (emSilencio(now)) return;
+    // De 15 em 15 minutos (o resultado da revisão e do merge pode esperar), para o banco poder dormir.
+    if (emSilencio(now) || quartoDeHora(now) === revisaoNoQuarto) return;
+    revisaoNoQuarto = quartoDeHora(now);
     const r = await caixa.novoResultado();
     if (r) {
       try {
@@ -716,12 +719,12 @@ async function laco(): Promise<void> {
   };
   // Depois de uma falha (IA fora, dono sem conversa), espera meia hora: o laço roda de minuto em minuto.
   let cadernoSoDepoisDe = 0;
-  let recadoDoCadernoVistoEm = 0;
+  let recadoDoCadernoNoQuarto = -1;
   const talvezCaderno = async (now: Date) => {
     if (!cadernoLigado || now.getTime() < cadernoSoDepoisDe) return;
-    // Linhas que o Mac deixou no banco (a importação de uma conversa antiga): confere de 5 em 5 minutos.
-    if (now.getTime() - recadoDoCadernoVistoEm >= 5 * 60_000) {
-      recadoDoCadernoVistoEm = now.getTime();
+    // Linhas que o Mac deixou no banco (a importação de uma conversa antiga): confere de 15 em 15 minutos.
+    if (quartoDeHora(now) !== recadoDoCadernoNoQuarto) {
+      recadoDoCadernoNoQuarto = quartoDeHora(now);
       const recado = await tirarRecado(db, RECADO_DO_CADERNO).catch(() => null);
       if (recado) {
         try {
@@ -1465,10 +1468,11 @@ async function laco(): Promise<void> {
       })
     : null;
   // Quem segura a conversa logo depois de conectar é a calma.
-  let rotinaEm = 0;
+  let mensalistasNoQuarto = -1;
   const talvezMensalistas = async (now: Date) => {
-    if (!conversaMensalistas || now.getTime() - rotinaEm < 5 * 60_000) return;
-    rotinaEm = now.getTime();
+    // De 15 em 15 minutos, alinhado no relógio (o banco dorme entre uma e outra).
+    if (!conversaMensalistas || quartoDeHora(now) === mensalistasNoQuarto) return;
+    mensalistasNoQuarto = quartoDeHora(now);
     await rotinaDosMensalistas(now, { db, m: conversaMensalistas, log, novidades: NOVIDADES, listaJaSaiu: estado.aberturaEnviada === proximaQuarta(now) || estado.ultimo?.foto.dataQuarta === proximaQuarta(now) });
   };
 
