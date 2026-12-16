@@ -3,6 +3,7 @@
 //   pnpm robo:ensaio [--agora=ISO] [--estado=caminho]   uma decisão, só imprime
 //   pnpm robo:configurar [--nome="Outro grupo"]         QR + escolher o grupo
 import { spawn, type ChildProcess } from 'node:child_process';
+import { setDefaultResultOrder } from 'node:dns';
 import { closeSync, existsSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { homedir } from 'node:os';
@@ -70,6 +71,10 @@ import type { WhatsApp } from './whatsapp';
 // O Node tenta IPv6 e IPv4 do banco com só 250 ms cada; na internet lenta de casa as duas estouravam
 // ("Failed query", ETIMEDOUT em ~760 ms) bem antes dos 10 s do pool. Com 2 s cada, a conexão espera a rede.
 setDefaultAutoSelectFamilyAttemptTimeout(2000);
+// IPv4 primeiro. Na rede de casa do tablet (16/12), o IPv6 até a IA não respondia, e cada pergunta
+// ficava de 3 a 5 minutos presa antes de cair no IPv4 (o fetch não alterna as duas como o net).
+// Enquanto isso, a fila parava e o robô parecia mudo no grupo.
+setDefaultResultOrder('ipv4first');
 
 const NOME_DO_GRUPO = 'Pelada 3.0';
 const VOLTA_MS = 60_000;
