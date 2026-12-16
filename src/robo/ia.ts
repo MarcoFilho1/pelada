@@ -253,13 +253,39 @@ function repetePerguntaPronta(paragrafo: string, prontas: string[]): boolean {
   return prontas.some((t) => [...palavrasFortes(t)].some((w) => minhas.has(w)));
 }
 const tirar = (texto: string, partes: string[]) => partes.reduce((t, p) => t.split(p).join(''), texto).trim();
+/** Folga do parágrafo da fala sobre a consulta de uma linha: mais comprido que isso já traz outra coisa. */
+const FOLGA_CONSULTA_REPETIDA = 40;
+/**
+ * A fala que conta de novo uma consulta de uma linha ("Bora chamar: falta A, B e C confirmarem" junto de
+ * "Falta A, B e C confirmar"): o grupo recebia os mesmos nomes duas vezes (15/12). O parágrafo dá lugar ao
+ * texto pronto, no mesmo ponto da fala; o resto da fala fica.
+ */
+function trocarConsultaRepetida(prosa: string, listas: string[]): string {
+  let saida = prosa;
+  for (const t of listas) {
+    if (/\n/.test(t.trim()) || saida.includes(t)) continue;
+    const fortes = [...palavrasFortes(t)];
+    if (fortes.length < 2) continue;
+    const p = saida
+      .split(/\n\s*\n/)
+      .map((x) => x.trim())
+      .find((x) => {
+        if (x.length > t.length + FOLGA_CONSULTA_REPETIDA || x.endsWith('?')) return false;
+        const minhas = [...palavrasFortes(x)];
+        return fortes.every((w) => minhas.some((m) => m.startsWith(w)));
+      });
+    if (p) saida = saida.replace(p, t);
+  }
+  return saida;
+}
 
 /**
  * Resposta final: o texto do modelo (cortado em 1000) mais, inteiros e palavra por palavra, as
  * mudanças na lista e a lista pedida que ele não repetiu. Com sorteio, a proposta guardada sai
  * exatamente como é, e do modelo fica só uma linha curta antes dela.
  */
-function montar(prosa: string, a: Anuncios): string[] {
+function montar(fala: string, a: Anuncios): string[] {
+  const prosa = trocarConsultaRepetida(fala, a.listas);
   const integrais = unicos([...ultimaDeCadaPessoa(a.acoes, a.nomesDe), ...a.listas]);
   if (!a.proposta && integrais.length && integrais.every((t) => a.semFala?.includes(t))) return integrais.flatMap((t) => a.partes?.get(t) ?? t.split(/\n\s*\n/));
   if (a.proposta) {

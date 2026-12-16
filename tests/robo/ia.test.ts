@@ -650,6 +650,22 @@ describe('pagamento da diária marcado pela IA (30/11)', () => {
     const marcar = ferramenta('marcar_pagamento_do_pix', vi.fn(async () => new TextoPronto('Marquei Tito', 'acao', undefined, ['Tito'])), { altera: true });
     expect(await perguntarEmPartes('tito e beto pagaram', base(cliente, [marcar]))).toEqual(['Tito marcado, mas o Beto não tá entre os diaristas', 'Marquei Tito']);
   });
+
+  // 15/12: "chama o pessoal" saiu em três mensagens, e a primeira e a última diziam os mesmos nomes que faltam confirmar.
+  it('a fala que repete o texto pronto de uma linha ("falta X confirmar") dá lugar a ele', async () => {
+    const falta = ferramenta('quem_falta_confirmar', vi.fn(async () => new TextoPronto('Falta Otávio, Rui e Tadeu Lins confirmar', 'lista')));
+    const { cliente } = falso(chamada('quem_falta_confirmar', {}), texto('Bora lá: falta Otávio, Rui e Tadeu Lins confirmarem\n\nQuem ainda não confirmou, bota o "vou" aí que eu anoto'));
+    expect(await perguntarEmPartes('chama a galera ai', base(cliente, [falta]))).toEqual([
+      'Falta Otávio, Rui e Tadeu Lins confirmar',
+      'Quem ainda não confirmou, bota o "vou" aí que eu anoto',
+    ]);
+  });
+
+  it('a fala sobre outra coisa continua junto do texto pronto de uma linha', async () => {
+    const falta = ferramenta('quem_falta_confirmar', vi.fn(async () => new TextoPronto('Falta Otávio, Rui e Tadeu Lins confirmar', 'lista')));
+    const { cliente } = falso(chamada('quem_falta_confirmar', {}), texto('Bora, galera, quarta tem jogo'));
+    expect(await perguntarEmPartes('chama a galera ai', base(cliente, [falta]))).toEqual(['Bora, galera, quarta tem jogo', 'Falta Otávio, Rui e Tadeu Lins confirmar']);
+  });
 });
 
 describe('o que o robô sabe de cor', () => {
