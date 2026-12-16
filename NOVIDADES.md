@@ -8,6 +8,10 @@ começando com `- `. Diga o que a pessoa passa a ver ou a poder fazer,
 na voz do robô ("agora eu…"): ele manda as primeiras linhas no privado de quem cuida dele. Mudança que ninguém percebe
 (arrumação interna, teste) não entra.
 
+## 2026-12-16
+
+- A nota agora vai até 6: dá pra dar 5,5 ou 6 pra quem joga muito acima de todo mundo.
+
 ## 2026-12-01
 
 - Respondendo a uma mensagem minha, pode me confirmar ou me tira da lista vale sem me marcar.

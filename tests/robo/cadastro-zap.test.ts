@@ -114,7 +114,7 @@ describe('respostaCadastro', () => {
       [
         'Cadastrei Caio com 2,5 e João com 3,0',
         'Pedro já tava cadastrado',
-        'A nota vai de 0 a 5, de meio em meio. Qual a de Lucas?',
+        'A nota vai de 0 a 6, de meio em meio. Qual a de Lucas?',
         'Um nome ficou de fora porque tá grande demais, manda mais curto',
       ].join('\n'),
     );

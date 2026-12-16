@@ -39,7 +39,7 @@ export function FolhaDoComplete({
   /** Só nos times definitivos: alguém fica no lugar do COMPLETE pelo resto da noite. */
   onPorAlguem?: () => void;
   onFechar: () => void;
-  /** No Painel ao lado (PC): o seletor sem o "de 0 a 5", que não cabe na coluna (o limite fica nos botões apagados). */
+  /** No Painel ao lado (PC): o seletor sem o "de 0 a 6", que não cabe na coluna (o limite fica nos botões apagados). */
   pc?: boolean;
 }) {
   const time = NOME_DA_COR[cor];

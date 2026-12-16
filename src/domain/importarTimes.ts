@@ -1,7 +1,7 @@
 // "Importar times": os times sorteados fora do site, colados da mensagem do WhatsApp. Aqui só o texto e a
 // conta com os jogadores ativos (sem banco): a prévia da tela e o salvar do servidor chamam as mesmas funções.
 import { acharJogador, normalizarNome, sugerirNome } from './nome';
-import { CORES, JOGADORES_POR_TIME, type JogadorNota } from './sorteio';
+import { CORES, JOGADORES_POR_TIME, NOTA_MAXIMA, type JogadorNota } from './sorteio';
 
 export const TEXTO_2_A_4_TIMES = 'Cole de 2 a 4 times.';
 /** Bem mais que 4 times com nomes e cabeçalhos; só barra colagem absurda. */
@@ -13,7 +13,7 @@ const MIN_TIMES = 2;
 export type NomeColado = { nome: string; linha: number };
 export type TimeColado = { nomes: NomeColado[]; completes: number[] };
 
-const notaValida = (n: number) => Number.isFinite(n) && n >= 0 && n <= 5 && Number.isInteger(n * 2);
+const notaValida = (n: number) => Number.isFinite(n) && n >= 0 && n <= NOTA_MAXIMA && Number.isInteger(n * 2);
 
 /**
  * Prefixo de mensagem copiada do WhatsApp: no iPhone "[04/11, 20:31] Pepe: "; na exportação do Android, sem colchetes,
@@ -117,7 +117,7 @@ export function lerTimesColados(
     atual ??= { nomes: [], completes: [] };
     if (normalizarNome(nome) === 'complete') {
       const n = nota ?? NOTA_DO_COMPLETE;
-      if (!notaValida(n)) return { ok: false, erro: `Nota do COMPLETE inválida: ${String(n).replace('.', ',')}. Use de 0 a 5, de 0,5 em 0,5.` };
+      if (!notaValida(n)) return { ok: false, erro: `Nota do COMPLETE inválida: ${String(n).replace('.', ',')}. Use de 0 a ${NOTA_MAXIMA}, de 0,5 em 0,5.` };
       atual.completes.push(n);
     } else {
       atual.nomes.push({ nome, linha: i });
