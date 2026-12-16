@@ -80,15 +80,17 @@ describe('criarJogadores', () => {
 });
 
 describe('atualizarJogador', () => {
-  it('nota só de 0 a 5 em passos de 0,5', async () => {
+  it('nota só de 0 a 6 em passos de 0,5', async () => {
     const [{ id }] = await db.insert(jogadores).values({ nome: 'Caio' }).returning();
     // erro de validação: a mensagem pode ir para a tela do admin
     await expect(atualizarJogador(db, id, { nota: 3.3 })).rejects.toBeInstanceOf(ErroDeValidacao);
-    await expect(atualizarJogador(db, id, { nota: 5.5 })).rejects.toThrow();
+    await expect(atualizarJogador(db, id, { nota: 6.5 })).rejects.toThrow();
     await expect(atualizarJogador(db, id, { nota: -0.5 })).rejects.toThrow();
     await expect(atualizarJogador(db, id, { nota: Number.NaN })).rejects.toThrow();
     await atualizarJogador(db, id, { nota: 4.5 });
     expect((await ler(id)).nota).toBe('4.5');
+    await atualizarJogador(db, id, { nota: 6 });
+    expect((await ler(id)).nota).toBe('6.0');
     await atualizarJogador(db, id, { nota: 0 });
     expect((await ler(id)).nota).toBe('0.0');
     await atualizarJogador(db, id, { nota: 5 });
@@ -196,14 +198,14 @@ describe('cadastrarJogadores', () => {
       { nome: 'Caio', nota: 2 },
       { nome: 'CAIO', nota: 2 },
       { nome: 'Lucas', nota: 2.3 },
-      { nome: 'Bia', nota: 6 },
+      { nome: 'Bia', nota: 6.5 },
       { nome: 'x'.repeat(61), nota: 3 },
     ]);
     expect(r.criados.map((c) => c.nome)).toEqual(['Caio']);
     expect(r.jaExistiam).toEqual(['joao', 'CAIO']);
     expect(r.notaInvalida).toEqual([
       { nome: 'Lucas', nota: 2.3 },
-      { nome: 'Bia', nota: 6 },
+      { nome: 'Bia', nota: 6.5 },
     ]);
     expect(r.nomeComprido).toHaveLength(1);
     expect(await listarJogadores(db, { incluirInativos: true })).toHaveLength(2);

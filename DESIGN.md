@@ -282,7 +282,7 @@ Dois raios: 10px para placas e campos (a chapa do placar), pílula para a ação
 
 ### Seletor de nota (stepper)
 - Menos, valor, mais: botões 56×56 em placa alta #2a2a2a (raio 10px), valor em Barlow 44px sobre #000, 96px de
-  largura. Passos de 0,5 de 0 a 5; o botão do limite fica desabilitado em Giz. Nada de campo de texto. Salva
+  largura. Passos de 0,5 de 0 a 6; o botão do limite fica desabilitado em Giz. Nada de campo de texto. Salva
   sozinho 500 ms depois do último toque (e na hora ao sair da tela); o valor local vale até o servidor devolver
   o mesmo número.
 
@@ -375,7 +375,7 @@ Dois raios: 10px para placas e campos (a chapa do placar), pílula para a ação
   time tiver menos de 4 entre jogadores e COMPLETE; a nota automática do sorteio é só 2,5, 3,0 ou 3,5.
 - **Folha do COMPLETE:** a mesma folha do jogador escolhido (placa #111, raio 20px em cima, sombra para cima):
   "COMPLETE do Azul" em Inter 500 18px com a soma e a diferença ao vivo em #b4b4b4 (a folha cobre os cartões no
-  celular) e "Fechar" em texto; o seletor de nota (o mesmo dos jogadores, 0 a 5, passo 0,5, salva sozinho depois
+  celular) e "Fechar" em texto; o seletor de nota (o mesmo dos jogadores, 0 a 6, passo 0,5, salva sozinho depois
   de 500 ms); "Pôr alguém no lugar" (pílula branca, só nos times definitivos) e "Tirar o COMPLETE" (pílula
   secundária: o time joga com um a menos, avisado em lima na barra).
 - **Quem entra no Azul?:** tela cheia no lugar da lista (h2 em Barlow 24px com "Cancelar" em texto à direita;
@@ -607,7 +607,7 @@ Um corte só, em 1024px (`lg`). Abaixo dele a área admin e as telas do jogador 
   inativos". A tabela: cabeçalho em Giz 14px (Nome · Nota · PIN; "Nota" centrado sobre o seletor) e uma placa #111
   por jogador (8px entre elas, 68px de altura) com as mesmas colunas: o nome (o botão que abre o editor, com a seta
   de 20px no fim da coluna; realce placa alta a 60% no hover; "Inativo" em Giz embaixo), o Seletor de nota na
-  própria linha sem o "de 0 a 5" (o limite fica nos botões apagados), salvando com a mesma regra, e a situação do
+  própria linha sem o "de 0 a 6" (o limite fica nos botões apagados), salvando com a mesma regra, e a situação do
   PIN em Giz 16px ("Ainda é 1234" / "Trocado"; o leitor de tela ouve "PIN: …"). Clicar no nome abre logo abaixo, na
   mesma placa, o editor de hoje sem o seletor repetido (Nome até 448px, Zerar PIN, Desativar/Reativar; a confirmação
   com a pílula e "Cancelar" lado a lado). Uma linha aberta por vez. O Painel de colar nomes abre no lugar do botão,
@@ -640,7 +640,7 @@ Um corte só, em 1024px (`lg`). Abaixo dele a área admin e as telas do jogador 
   - **Painel ao lado:** escolher um jogador ou um COMPLETE abre, no lugar do conteúdo da coluna da esquerda, uma placa
     #111 (raio 10px, 16px de respiro, sem sombra: não flutua) presa no alto, com o mesmo conteúdo da folha do celular:
     "Trocar Fulano / com alguém de outro time" e "Cancelar"; "Levar Fulano para" com os times e "Tirar do time"; ou a
-    folha do COMPLETE (o seletor sem o "de 0 a 5", que não cabe; o limite fica nos botões apagados). O time escolhido
+    folha do COMPLETE (o seletor sem o "de 0 a 6", que não cabe; o limite fica nos botões apagados). O time escolhido
     nunca fica coberto. Fechar, cancelar ou trocar devolve a coluna como estava.
   - **Times definitivos:** à esquerda "Pôr alguém num time" e "Sortear de novo" com a explicação (o que no celular fica
     abaixo dos times; a coluna nunca fica vazia); o aviso ("Fulano agora é do Azul.", "Clique nele para mudar") em

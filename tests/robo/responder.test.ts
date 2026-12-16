@@ -175,9 +175,9 @@ describe('responder: comandos fixos', () => {
 
   it('nota fora da régua: pergunta a certa e a resposta segue dali', async () => {
     const cadastrar = vi.fn(async (p: { nome: string; nota: number | null }[]) =>
-      p[0].nota === 7 ? { texto: 'A nota vai de 0 a 5, de meio em meio. Qual a de Zé?', mudou: false } : { texto: 'Cadastrei Zé com 3,5', mudou: true },
+      p[0].nota === 7 ? { texto: 'A nota vai de 0 a 6, de meio em meio. Qual a de Zé?', mudou: false } : { texto: 'Cadastrei Zé com 3,5', mudou: true },
     );
-    const mudarNota = vi.fn(async (_nome: string, nota: number) => (nota === 7 ? { texto: 'A nota vai de 0 a 5, de meio em meio. Qual a de Caio?', mudou: false } : { texto: 'Caio foi de 3,0 pra 3,5', mudou: true }));
+    const mudarNota = vi.fn(async (_nome: string, nota: number) => (nota === 7 ? { texto: 'A nota vai de 0 a 6, de meio em meio. Qual a de Caio?', mudou: false } : { texto: 'Caio foi de 3,0 pra 3,5', mudou: true }));
     const c = ctx({ cadastrar, mudarNota, memoria: new ConversasPrivadas() });
     const de = (texto: string) => responder(msg(texto, { privado: true, mencionaORobo: false, remetenteTelefone: ADMIN, grupoId: 'p@s' }), c);
     await de('cadastrar Zé - 7');

@@ -121,7 +121,7 @@ export async function tirarComplete(completeId: number): Promise<Resposta> {
   return tentar(() => removerComplete(getDb(), completeId));
 }
 
-/** Nota do COMPLETE (0 a 5, de 0,5 em 0,5): só pesa no equilíbrio. */
+/** Nota do COMPLETE (0 a 6, de 0,5 em 0,5): só pesa no equilíbrio. */
 export async function mudarNotaDoComplete(completeId: number, nota: number): Promise<Resposta> {
   await exigirAdmin();
   if (!idValido(completeId) || !notaOk(nota)) return PEDIDO_INVALIDO;

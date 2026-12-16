@@ -3,6 +3,7 @@ import type { PgUpdateSetSource } from 'drizzle-orm/pg-core';
 import type { DB } from '@/db/client';
 import { jogadores } from '@/db/schema';
 import { normalizarNome, parseNomesColados, separarNomes, TAM_MAX_NOME } from '@/domain/nome';
+import { NOTA_MAXIMA } from '@/domain/sorteio';
 import { ErroDeValidacao } from './erros';
 
 export { parseNomesColados };
@@ -75,9 +76,9 @@ export async function cadastrarJogadores(db: DB, pessoas: { nome: string; nota: 
   return r;
 }
 
-/** Nota válida: de 0 a 5, de meio em meio ponto. */
+/** Nota válida: de 0 a 6, de meio em meio ponto. */
 export function notaValida(nota: number): boolean {
-  return Number.isFinite(nota) && nota >= 0 && nota <= 5 && Number.isInteger(nota * 2);
+  return Number.isFinite(nota) && nota >= 0 && nota <= NOTA_MAXIMA && Number.isInteger(nota * 2);
 }
 
 /** Outro jogador já tem esse nome (Joao e João contam como o mesmo). */
@@ -96,7 +97,7 @@ export async function atualizarJogador(
   const set: PgUpdateSetSource<typeof jogadores> = {};
 
   if (mudancas.nota !== undefined) {
-    if (!notaValida(mudancas.nota)) throw new ErroDeValidacao(`Nota inválida: ${mudancas.nota}. Use de 0 a 5, de 0,5 em 0,5.`);
+    if (!notaValida(mudancas.nota)) throw new ErroDeValidacao(`Nota inválida: ${mudancas.nota}. Use de 0 a ${NOTA_MAXIMA}, de 0,5 em 0,5.`);
     set.nota = mudancas.nota.toFixed(1);
   }
   if (mudancas.ativo !== undefined) set.ativo = mudancas.ativo;
@@ -164,7 +165,7 @@ export async function listarJogadores(db: DB, { incluirInativos }: { incluirInat
     .sort((a, b) => normalizarNome(a.nome).localeCompare(normalizarNome(b.nome), 'pt-BR'));
 }
 
-/** Nota do jogador (0 a 5, passo 0,5); `null` se ele não existe. */
+/** Nota do jogador (0 a 6, passo 0,5); `null` se ele não existe. */
 export async function notaDoJogador(db: DB, id: number): Promise<number | null> {
   const [j] = await db.select({ nota: jogadores.nota }).from(jogadores).where(eq(jogadores.id, id));
   return j ? Number(j.nota) : null;

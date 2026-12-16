@@ -64,7 +64,7 @@ describe('lerTimesColados', () => {
       [['Ana'], [3]],
       [['Beto'], [3.5]],
     ]);
-    expect(lerTimesColados('Time 1\nAna\nCOMPLETE 7\nTime 2\nBeto')).toEqual({ ok: false, erro: 'Nota do COMPLETE inválida: 7. Use de 0 a 5, de 0,5 em 0,5.' });
+    expect(lerTimesColados('Time 1\nAna\nCOMPLETE 7\nTime 2\nBeto')).toEqual({ ok: false, erro: 'Nota do COMPLETE inválida: 7. Use de 0 a 6, de 0,5 em 0,5.' });
     expect(lerTimesColados('Time 1\nAna\nCOMPLETE 3,2\nTime 2\nBeto')).toMatchObject({ ok: false });
   });
 

@@ -315,7 +315,7 @@ describe('salvarTimesDefinitivos e timesDaPelada', () => {
     const [t1, t2] = await timesDaPelada(db, peladaId);
     expect(t1.completes).toEqual([{ id: expect.any(Number), nota: 3 }]);
     expect(t2.completes).toEqual([]);
-    expect(await salvarTimesDefinitivos(db, peladaId, [[ids[0]]], [[5.5]]).catch((e) => e.motivo)).toBe('nota_invalida');
+    expect(await salvarTimesDefinitivos(db, peladaId, [[ids[0]]], [[6.5]]).catch((e) => e.motivo)).toBe('nota_invalida');
   });
 
   it('recusa time com mais de 4 entre jogadores e COMPLETE, e COMPLETE de time que não existe', async () => {
@@ -516,7 +516,7 @@ describe('COMPLETE de um time', () => {
     expect(await adicionarComplete(db, t1.id, 2.7).catch((e) => e.motivo)).toBe('nota_invalida');
     const novo = await adicionarComplete(db, t1.id, 2.5);
     await mudarNotaComplete(db, novo, 4);
-    expect(await mudarNotaComplete(db, novo, 5.5).catch((e) => e.motivo)).toBe('nota_invalida');
+    expect(await mudarNotaComplete(db, novo, 6.5).catch((e) => e.motivo)).toBe('nota_invalida');
     let [a] = await timesDaPelada(db, peladaId);
     expect(a.completes.map((c) => c.nota).sort()).toEqual([3, 4]);
     await removerComplete(db, novo);

@@ -775,7 +775,7 @@ const comPessoas: Parametros = {
   properties: {
     pessoas: {
       type: 'string',
-      description: 'Cada pessoa como "Nome - nota", separadas por vírgula, ex.: "Caio - 2.5, Pedro - 3". Nota de 0 a 5, de 0,5 em 0,5.',
+      description: 'Cada pessoa como "Nome - nota", separadas por vírgula, ex.: "Caio - 2.5, Pedro - 3". Nota de 0 a 6, de 0,5 em 0,5.',
     },
   },
   required: ['pessoas'],
@@ -1003,7 +1003,7 @@ const comNomeENota: Parametros = {
   type: 'object',
   properties: {
     nome: { type: 'string', description: 'O nome do jogador como a pessoa escreveu (pode ser só o começo).' },
-    nota: { type: 'string', description: 'A nota nova, de 0 a 5, de 0,5 em 0,5 (ex.: "3.5").' },
+    nota: { type: 'string', description: 'A nota nova, de 0 a 6, de 0,5 em 0,5 (ex.: "3.5").' },
   },
   required: ['nome', 'nota'],
   additionalProperties: false,
@@ -1014,7 +1014,7 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
   return [
     {
       nome: 'ver_notas',
-      descricao: 'Todos os jogadores ativos com a nota (0 a 5). Só no privado dos organizadores. O robô manda o texto sozinho.',
+      descricao: 'Todos os jogadores ativos com a nota (0 a 6). Só no privado dos organizadores. O robô manda o texto sozinho.',
       parametros: semParametros,
       executar: async () => new TextoPronto(await c.notas(m.quando), 'lista'),
     },

@@ -87,7 +87,7 @@ export function respostaCadastro(r: ResultadoDoCadastro): { texto: string; mudou
     linhas.push(`Cadastrei ${juntarNomes(r.criados.map((c) => `${c.nome} com ${notaZap(c.nota)}`))}`);
   }
   if (r.jaExistiam.length) linhas.push(`${juntarNomes(r.jaExistiam)} já ${r.jaExistiam.length === 1 ? 'tava cadastrado' : 'tavam cadastrados'}`);
-  if (r.notaInvalida.length) linhas.push(`A nota vai de 0 a 5, de meio em meio. Qual a de ${juntarNomes(r.notaInvalida.map((n) => n.nome))}?`);
+  if (r.notaInvalida.length) linhas.push(`A nota vai de 0 a 6, de meio em meio. Qual a de ${juntarNomes(r.notaInvalida.map((n) => n.nome))}?`);
   if (r.nomeComprido.length) linhas.push(`${r.nomeComprido.length === 1 ? 'Um nome ficou de fora porque tá grande' : `${r.nomeComprido.length} nomes ficaram de fora porque tão grandes`} demais, manda mais curto`);
   return { texto: linhas.join('\n') || TEXTO_COMO_CADASTRAR, mudou: r.criados.length > 0 };
 }

@@ -36,7 +36,7 @@ describe('mudarNota', () => {
 
   it('mesma nota, nota inválida, ambíguo, sugestão e não achado', async () => {
     expect(await mudarNota(db, 'Pepe', 3)).toEqual({ texto: 'Pepe já tá com 3,0', mudou: false });
-    expect(await mudarNota(db, 'Pepe', 2.3)).toEqual({ texto: 'A nota vai de 0 a 5, de meio em meio. Qual a de Pepe?', mudou: false });
+    expect(await mudarNota(db, 'Pepe', 2.3)).toEqual({ texto: 'A nota vai de 0 a 6, de meio em meio. Qual a de Pepe?', mudou: false });
     expect((await mudarNota(db, 'Pe', 4)).texto).toBe('Tem Pedro e Pepe, qual dos dois?');
     expect((await mudarNota(db, 'Pepi', 4)).texto).toBe('Não achei "Pepi". Você quis dizer Pepe?');
     expect((await mudarNota(db, 'Zzzzzz', 4)).texto).toBe('Zzzzzz não tá cadastrado');
