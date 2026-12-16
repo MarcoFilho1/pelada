@@ -1014,7 +1014,7 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
   return [
     {
       nome: 'ver_notas',
-      descricao: 'Todos os jogadores ativos com a nota (0 a 6). Só no privado dos organizadores. O robô manda o texto sozinho.',
+      descricao: 'Todos os jogadores cadastrados (ativos), com a nota (0 a 6). Para "quem são os jogadores cadastrados", "lista de jogadores", "ver notas". Só no privado dos organizadores e no grupo de organização. O robô manda o texto sozinho.',
       parametros: semParametros,
       executar: async () => new TextoPronto(await c.notas(m.quando), 'lista'),
     },

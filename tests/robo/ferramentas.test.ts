@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { DB } from '@/db/client';
 import { jogadores, mensalistasMes, peladas } from '@/db/schema';
-import { ferramentasDeLeitura } from '@/robo/ferramentas';
+import { ferramentasDeLeitura, procurarJogador } from '@/robo/ferramentas';
 import { createTestDb } from '../helpers/db';
 
 let db: DB;
@@ -28,7 +28,7 @@ beforeEach(async () => {
 describe('ferramentasDeLeitura', () => {
   it('expõe as ferramentas com schema', () => {
     const fs = ferramentas();
-    expect(fs.map((f) => f.nome)).toEqual(['lista_da_semana', 'ver_lista_de_mensalistas', 'mensalistas_do_mes', 'ficha_do_jogador', 'situacao_de_pagamento', 'partidas_de_uma_data', 'ranking_detalhado', 'artilharia_detalhada', 'partidas_da_noite', 'times_da_noite']);
+    expect(fs.map((f) => f.nome)).toEqual(['procurar_jogador', 'lista_da_semana', 'ver_lista_de_mensalistas', 'mensalistas_do_mes', 'ficha_do_jogador', 'situacao_de_pagamento', 'partidas_de_uma_data', 'ranking_detalhado', 'artilharia_detalhada', 'partidas_da_noite', 'times_da_noite']);
     for (const f of fs) expect(f.parametros).toMatchObject({ type: 'object' });
   });
 
@@ -94,5 +94,21 @@ describe('ferramentasDeLeitura', () => {
       times: [],
       aviso: 'Os times de hoje saem quando os organizadores mandarem; não diga se já houve sorteio.',
     });
+  });
+});
+
+describe('procurarJogador', () => {
+  const nomes = ['Silvio', 'Sil', 'Pedro Silva', 'Caio'];
+  it('o nome igual é o jogador; os que começam assim são outros', () => {
+    const r = procurarJogador('sil', nomes);
+    expect(r.mesmoNome).toBe('Sil');
+    expect(r.comecamAssim).toEqual(['Pedro Silva', 'Silvio']);
+    expect(r.aviso).toContain('pessoas diferentes');
+  });
+  it('sem nome igual: um só que começa assim, vários (pergunta) ou um parecido', () => {
+    expect(procurarJogador('cai', nomes).aviso).toBe('Só "Caio" começa assim.');
+    expect(procurarJogador('si', ['Silvio', 'Simone']).aviso).toContain('pergunte qual');
+    expect(procurarJogador('Kaio', nomes)).toMatchObject({ mesmoNome: null, comecamAssim: [], parecido: 'Caio' });
+    expect(procurarJogador('Zé', nomes).aviso).toBe('Ninguém cadastrado com esse nome.');
   });
 });
