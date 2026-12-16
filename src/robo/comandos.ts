@@ -185,6 +185,10 @@ export function interpretar(textoSemMarcacao: string): Comando {
   return { tipo: 'pergunta', texto: textoSemMarcacao.trim().replace(/\s+/g, ' ') };
 }
 
+/** "Quem são os jogadores cadastrados?", "lista de jogadores", "cadastrados": as notas de todos (só organizador). */
+const CADASTRADOS =
+  /^(?:(?:quem|quais) (?:sao|e|seriam) (?:os |so )?|ver (?:os )?|(?:me )?(?:manda|mostra|passa) (?:os |a lista (?:de|dos) )?|(?:a )?lista (?:de|dos) )?(?:jogadores(?: cadastrados)?|cadastrados)(?: no site| do site)?$/u;
+
 const SITE = new Set(['site', 'link', 'link do site', 'o site', 'endereco', 'endereco do site', 'url']);
 
 /**
@@ -193,7 +197,7 @@ const SITE = new Set(['site', 'link', 'link do site', 'o site', 'endereco', 'end
  */
 export function interpretarPrivado(texto: string): Comando {
   const limpo = normalizarNome(texto).replace(/[\s.,;:!?]+$/u, '').trim();
-  if (limpo === 'notas' || limpo === 'ver notas' || limpo === 'nota') return { tipo: 'notas' };
+  if (limpo === 'notas' || limpo === 'ver notas' || limpo === 'nota' || CADASTRADOS.test(limpo)) return { tipo: 'notas' };
   if (SITE.has(limpo)) return { tipo: 'site' };
   const m = /^\s*notas?\s+(?:d[aeo]s?\s+)?(.+?)\s*(?:-|:|=|\bpara\b|\bpra\b|\bvai pra\b)?\s*(\d+(?:[.,]\d+)?)\s*[.!]?\s*$/iu.exec(texto);
   if (m && m[1].trim()) {

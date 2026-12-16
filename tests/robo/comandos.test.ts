@@ -226,6 +226,13 @@ describe('interpretar: cadastrar', () => {
 });
 
 describe('interpretarPrivado', () => {
+  it('pergunta pelos jogadores cadastrados vira as notas de todos', () => {
+    for (const t of ['Quem sao so jogadores cadastrados?', 'Quais são os jogadores cadastrados?', 'cadastrados', 'lista de jogadores', 'jogadores cadastrados no site', 'me manda os jogadores']) {
+      expect(interpretarPrivado(t)).toEqual({ tipo: 'notas' });
+    }
+    expect(interpretarPrivado('Tem algum sil cadastrado?').tipo).toBe('pergunta');
+  });
+
   it('notas, nota de alguém e site', () => {
     expect(interpretarPrivado('notas')).toEqual({ tipo: 'notas' });
     expect(interpretarPrivado('Nota Ana Paula 3,5')).toEqual({ tipo: 'nota', nome: 'Ana Paula', nota: 3.5 });
