@@ -77,7 +77,7 @@ export function ehPerguntaOuPedido(texto: string): boolean {
 const LISTA_OU_PIX = /^\s*1\. /mu;
 const PIX = /\bpix\b|comprovante|foi diária|mensalidade/iu;
 
-const RESPOSTA_CURTA = /^(?:isso|sim|s|ss|nao|n|nn|pode|exato|exatamente|esse|essa|certo|correto|claro|positivo)(?: (?:mesmo|sim|ai|pode|isso|deixa|vei|mano|po|esse|essa|ele|ela))*$/u;
+const RESPOSTA_CURTA = /^(?:isso|sim|s|ss|nao|n|nn|pode|exato|exatamente|esse|essa|certo|correto|claro|positivo)(?: (?:mesmo|sim|ai|pode|isso|deixa|vei|mano|po|boy|cara|bald|baldinho|por favor|pfv|esse|essa|ele|ela))*$/u;
 
 /** "Isso", "sim", "pode", "não" citando uma pergunta do robô ("Tirar o Beto de novo?"): é a resposta, não reação. */
 export function respondePerguntaDoRobo(texto: string, citou: string | undefined): boolean {

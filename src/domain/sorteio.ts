@@ -9,6 +9,9 @@ export const CORES = ['branco', 'preto', 'verde', 'amarelo'] as const
  */
 export type Cor = (typeof CORES)[number] | 'azul' | 'laranja'
 
+/** A maior nota de um jogador. Passou de 5 para 6 (16/12) para caber quem é muito acima de todo mundo. */
+export const NOTA_MAXIMA = 6
+
 /** Nota ou soma de notas para a tela: 3.5 → '3,5'. */
 export const formatarNota = (n: number) => n.toFixed(1).replace('.', ',')
 /** Notas que o sorteio escolhe sozinho para cada COMPLETE (vaga a ser preenchida por alguém presente). */

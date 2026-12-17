@@ -175,9 +175,9 @@ describe('responder: comandos fixos', () => {
 
   it('nota fora da régua: pergunta a certa e a resposta segue dali', async () => {
     const cadastrar = vi.fn(async (p: { nome: string; nota: number | null }[]) =>
-      p[0].nota === 7 ? { texto: 'A nota vai de 0 a 5, de meio em meio. Qual a de Zé?', mudou: false } : { texto: 'Cadastrei Zé com 3,5', mudou: true },
+      p[0].nota === 7 ? { texto: 'A nota vai de 0 a 6, de meio em meio. Qual a de Zé?', mudou: false } : { texto: 'Cadastrei Zé com 3,5', mudou: true },
     );
-    const mudarNota = vi.fn(async (_nome: string, nota: number) => (nota === 7 ? { texto: 'A nota vai de 0 a 5, de meio em meio. Qual a de Caio?', mudou: false } : { texto: 'Caio foi de 3,0 pra 3,5', mudou: true }));
+    const mudarNota = vi.fn(async (_nome: string, nota: number) => (nota === 7 ? { texto: 'A nota vai de 0 a 6, de meio em meio. Qual a de Caio?', mudou: false } : { texto: 'Caio foi de 3,0 pra 3,5', mudou: true }));
     const c = ctx({ cadastrar, mudarNota, memoria: new ConversasPrivadas() });
     const de = (texto: string) => responder(msg(texto, { privado: true, mencionaORobo: false, remetenteTelefone: ADMIN, grupoId: 'p@s' }), c);
     await de('cadastrar Zé - 7');
@@ -212,6 +212,14 @@ describe('responder: lista', () => {
     expect(r?.ehListaCompleta).toBe(false);
     expect(r?.gravar).toBeUndefined();
     expect(c.enviar).toHaveBeenCalledWith(r?.texto);
+  });
+
+  it('só o nome de alguém mudou: diz a troca, em vez de "não mudou nada"', async () => {
+    const antes = fotografar(lista);
+    antes.jogadores[1] = { ...antes.jogadores[1], nome: 'Anna' };
+    const r = await responder(msg('lista'), ctx({ ultimo: { ...ultimoSemMudanca, foto: antes } }));
+    expect(r?.texto).toBe(`Anna agora tá como Ana\n\n${LISTA}`);
+    expect(r?.gravar).toEqual({ tipo: 'rodada', foto: fotografar(lista) });
   });
 
   it('marcação sem texto também é a lista', async () => {
@@ -704,6 +712,8 @@ describe('ferramentasDeAcao (comandos em linguagem natural pela IA)', () => {
     }
     expect(perguntaPendentes(['Bia'])).toContain('Bia está na lista e ainda não confirmou');
     expect(perguntaPendentes(['Bia', 'Caio'])).toContain('Bia e Caio estão na lista e ainda não confirmaram');
+    // "Dudu, Bia e Caio tão sem confirmar" (Dudu é quem pediu) virava três pendentes.
+    expect(perguntaPendentes(['Bia', 'Caio'])).toContain('não comece pelo nome do organizador');
     expect(c.propor).not.toHaveBeenCalled();
     expect(c.proposta.atual).toBeNull();
   });
@@ -1344,7 +1354,10 @@ describe('privado dos organizadores', () => {
   it('mudar_nota pela IA: texto pronto quando muda; erro quando não muda ou nota inválida', async () => {
     const c = ctx();
     const [, mudar] = ferramentasDoOrganizador(privado('x'), c);
-    expect(((await mudar.executar({ nome: 'Ana', nota: '3.5' })) as TextoPronto).texto).toBe('Ana foi de 3,0 pra 3,5');
+    const pronto = (await mudar.executar({ nome: 'Ana', nota: '3.5' })) as TextoPronto;
+    expect(pronto.texto).toBe('Ana foi de 3,0 pra 3,5');
+    // Já é a resposta inteira: com a fala da IA, a mesma troca de nota saía em duas mensagens.
+    expect(pronto.semFala).toBe(true);
     expect(c.mudarNota).toHaveBeenCalledWith('Ana', 3.5, expect.any(Date));
     const nao = ctx({ mudarNota: vi.fn(async () => ({ texto: 'Zé não tá cadastrado', mudou: false })) });
     await expect(ferramentasDoOrganizador(privado('x'), nao)[1].executar({ nome: 'Zé', nota: '3' })).rejects.toThrow('Zé não tá cadastrado');
@@ -1999,6 +2012,18 @@ describe('o fio da conversa do organizador', () => {
     await responder(pv('pode', 2), c);
     expect(c.mexerNaLista).toHaveBeenCalledWith('adicionar', 'Zé', expect.any(Date));
   });
+  it('ofereceu pôr 5 na lista: o "sim" põe os 5, numa mensagem só', async () => {
+    const c = novo({
+      cadastrar: vi.fn(async () => ({ texto: 'Cadastrei os 5', mudou: true })),
+      mexerNaLista: vi.fn(async (_a: string, nome: string) => ({ texto: `Botei ${nome} na lista`, mudou: true })),
+    });
+    await responder(pv('cadastrar Zé - 3, Nando - 3, Tito - 2, Ugo - 3, Vava - 3,5'), c);
+    vi.mocked(c.enviar).mockClear();
+    const r = await responder(pv('sim', 1), c);
+    expect(vi.mocked(c.mexerNaLista).mock.calls.map((x) => (x as unknown[])[1])).toEqual(['Zé', 'Nando', 'Tito', 'Ugo', 'Vava']);
+    expect(r!.texto).not.toContain('Faço até 3');
+    expect(c.enviar).toHaveBeenCalledTimes(1);
+  });
   it('times vencidos: oferece sortear de novo', async () => {
     const c = novo({ proposta: { atual: proposta({ criadaEm: t('2026-11-10T10:00:00') }) } });
     expect((await responder(pv('sim'), c))!.texto).toContain('Quer que eu sorteie de novo?');
@@ -2283,6 +2308,23 @@ describe('grupo de organização no responder', () => {
     const r = await responder(naOrg('sim', 'Ana'), c);
     expect(renomear).toHaveBeenLastCalledWith('Zé', 'Zé Lima', false, expect.anything());
     expect(r!.texto).toBe('Pronto, Zé agora é Zé Lima');
+  });
+  it('com times vencidos guardados, o "sim" é para a pergunta que a IA acabou de fazer', async () => {
+    const vencida = { atual: proposta({ criadaEm: t('2026-11-10T10:00:00') }) };
+    const memoria = new ConversasPrivadas();
+    memoria.registrar('organizacao', 'Ana: e o Zé?', 'O Zé ainda não entrou. Ponho ele agora?', msg('x').quando);
+    const perguntar = vi.fn(async () => 'Botei o Zé');
+    const r = await responder(naOrg('Sim', 'Ana'), ctx({ memoria, proposta: vencida, perguntar: perguntar as never }));
+    expect(perguntar).toHaveBeenCalled();
+    expect(r!.texto).not.toContain('venceram');
+  });
+  it('com times ainda valendo, o "sim" continua sendo o voto', async () => {
+    const memoria = new ConversasPrivadas();
+    memoria.registrar('organizacao', 'Ana: e o Zé?', 'O Zé ainda não entrou. Ponho ele agora?', msg('x').quando);
+    const perguntar = vi.fn(async () => 'oi');
+    const r = await responder(naOrg('Sim', 'Ana'), ctx({ memoria, proposta: { atual: proposta({ criadaEm: t('2026-11-10T15:30:00') }) }, perguntar: perguntar as never }));
+    expect(perguntar).not.toHaveBeenCalled();
+    expect(r!.texto).toContain('falta 1 confirmar');
   });
   it('sem pergunta da IA no ar, o "sim" solto continua dizendo que não tem nada esperando', async () => {
     const perguntar = vi.fn(async () => 'oi');

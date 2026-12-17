@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { SetaDireita } from '@/components/icones';
 import { SeletorDeNota } from '@/components/seletor-de-nota';
 import { normalizarNome, parseNomesColados, separarNomes } from '@/domain/nome';
-import { formatarNota } from '@/domain/sorteio';
+import { formatarNota, NOTA_MAXIMA } from '@/domain/sorteio';
 import type { JogadorListado } from '@/server/jogadores';
 import { colarNomes, mudarAtivo, mudarNota, renomear, zerarPinDoJogador } from './actions';
 import { SalvadorDeNotas } from './salvar-notas';
@@ -98,7 +98,7 @@ export function JogadoresAdmin({ jogadores }: { jogadores: JogadorListado[] }) {
   }
 
   function ajustarNota(j: JogadorListado, passo: number) {
-    const nova = Math.min(5, Math.max(0, nota(j) + passo));
+    const nova = Math.min(NOTA_MAXIMA, Math.max(0, nota(j) + passo));
     if (nova === nota(j)) return;
     setNotasLocais((n) => ({ ...n, [j.id]: nova }));
     salvador.current?.agendar(j.id, nova);

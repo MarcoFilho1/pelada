@@ -27,7 +27,7 @@ export async function textoDasNotas(db: DB): Promise<string> {
 
 /** Muda a nota de um jogador ativo achado pelo nome (como o `adicionar`), pela mesma função do site. */
 export async function mudarNota(db: DB, texto: string, nota: number): Promise<{ texto: string; mudou: boolean }> {
-  if (!notaValida(nota)) return { texto: `A nota vai de 0 a 5, de meio em meio. Qual a de ${eco(texto)}?`, mudou: false };
+  if (!notaValida(nota)) return { texto: `A nota vai de 0 a 6, de meio em meio. Qual a de ${eco(texto)}?`, mudou: false };
   const ativos = await listarJogadores(db, { incluirInativos: false });
   const achado = acharJogador(texto, ativos);
   if (!achado) {

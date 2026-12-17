@@ -8,6 +8,12 @@ começando com `- `. Diga o que a pessoa passa a ver ou a poder fazer,
 na voz do robô ("agora eu…"): ele manda as primeiras linhas no privado de quem cuida dele. Mudança que ninguém percebe
 (arrumação interna, teste) não entra.
 
+## 2026-12-16
+
+- Pergunta quem são os jogadores cadastrados no privado ou no grupo de organização que eu mando todos, com a nota.
+- Quando escreverem um nome curto, como Sil, eu procuro quem tem esse nome e não troco por um parecido, como o Silvio.
+- A nota agora vai até 6: dá pra dar 5,5 ou 6 pra quem joga muito acima de todo mundo.
+
 ## 2026-12-01
 
 - Respondendo a uma mensagem minha, pode me confirmar ou me tira da lista vale sem me marcar.

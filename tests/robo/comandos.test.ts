@@ -226,6 +226,13 @@ describe('interpretar: cadastrar', () => {
 });
 
 describe('interpretarPrivado', () => {
+  it('pergunta pelos jogadores cadastrados vira as notas de todos', () => {
+    for (const t of ['Quem sao so jogadores cadastrados?', 'Quais são os jogadores cadastrados?', 'cadastrados', 'lista de jogadores', 'jogadores cadastrados no site', 'me manda os jogadores']) {
+      expect(interpretarPrivado(t)).toEqual({ tipo: 'notas' });
+    }
+    expect(interpretarPrivado('Tem algum sil cadastrado?').tipo).toBe('pergunta');
+  });
+
   it('notas, nota de alguém e site', () => {
     expect(interpretarPrivado('notas')).toEqual({ tipo: 'notas' });
     expect(interpretarPrivado('Nota Ana Paula 3,5')).toEqual({ tipo: 'nota', nome: 'Ana Paula', nota: 3.5 });
@@ -280,6 +287,12 @@ describe('pedido em frase vai para a IA, não para o comando fixo', () => {
       expect([t, interpretar(t).tipo]).toEqual([t, 'pergunta']);
       expect([t, interpretarPrivado(t).tipo]).toEqual([t, 'pergunta']);
     }
+  });
+  it('"esses jogadores" nunca é nome: com cabeçalho cadastra só as pessoas; sem dar para separar, vai para a IA', () => {
+    const dois = { tipo: 'cadastrar', pessoas: [{ nome: 'Zeca', nota: 3 }, { nome: 'Nando', nota: 2 }], excedeu: false };
+    expect(interpretar('cadastra esses jogadores:\nZeca - 3\nNando - 2')).toEqual(dois);
+    expect(interpretar('adicionar esses jogadores: Zeca - 3, Nando - 2')).toEqual(dois);
+    for (const t of ['cadastra esses jogadores com nota 3:\nZeca\nNando', 'remove esses jogadores da lista', 'confirmar estes jogadores']) expect([t, interpretar(t).tipo]).toEqual([t, 'pergunta']);
   });
   it('listas simples continuam no comando fixo', () => {
     expect(interpretar('cadastre kaio com nota 4')).toEqual({ tipo: 'cadastrar', pessoas: [{ nome: 'Kaio', nota: 4 }], excedeu: false });

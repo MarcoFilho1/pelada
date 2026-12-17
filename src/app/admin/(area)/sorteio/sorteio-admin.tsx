@@ -5,7 +5,7 @@ import { useMemo, useRef, useState, useTransition } from 'react';
 import { NOME_DA_COR } from '@/components/colete';
 import { Marca } from '@/components/icones';
 import { TEXTO } from '@/components/pilula';
-import { CORES, formatarNota, rotuloDaDiferenca, type JogadorNota, type QtdDeTimes } from '@/domain/sorteio';
+import { CORES, formatarNota, NOTA_MAXIMA, rotuloDaDiferenca, type JogadorNota, type QtdDeTimes } from '@/domain/sorteio';
 import { useAutoRefresh } from '@/lib/useAutoRefresh';
 import type { TimeDaPelada } from '@/server/times';
 import { marcarDefinitivo, mover, porComplete, preencher, sortear, tirarComplete } from './acoes';
@@ -46,7 +46,7 @@ type Props = {
   emAndamento: number | null;
 };
 
-const passoDeNota = (nota: number, passo: number) => Math.min(5, Math.max(0, nota + passo));
+const passoDeNota = (nota: number, passo: number) => Math.min(NOTA_MAXIMA, Math.max(0, nota + passo));
 
 /** O que a nota do COMPLETE muda, dito na folha (ela cobre os cartões e a diferença no celular). */
 function resumoDoTime(times: TimeNaTela[], indice: number) {

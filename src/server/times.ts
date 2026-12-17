@@ -31,7 +31,7 @@ export type MotivoTimes =
 
 const MENSAGENS: Record<MotivoTimes, string> = {
   partida_em_andamento: 'Tem partida em andamento; encerre antes de sortear de novo.',
-  nota_invalida: 'Nota inválida. Use de 0 a 5, de 0,5 em 0,5.',
+  nota_invalida: 'Nota inválida. Use de 0 a 6, de 0,5 em 0,5.',
   ja_tem_time: 'Esse jogador já está em um time. Recarregue a página.',
   time_cheio: 'Esse time já está completo (4 vagas).',
   pelada_inexistente: 'Essa pelada não existe mais. Recarregue a página.',

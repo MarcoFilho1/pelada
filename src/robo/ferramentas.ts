@@ -1,7 +1,7 @@
 import { desc, inArray, lte } from 'drizzle-orm';
 import type { DB } from '@/db/client';
 import { jogadores, peladas } from '@/db/schema';
-import { acharJogador } from '@/domain/nome';
+import { acharJogador, normalizarNome, sugerirNome } from '@/domain/nome';
 import { nomeDoPeriodo, periodoDaUrl } from '@/domain/periodo';
 import type { LinhaRankingComNota, Periodo } from '@/domain/ranking';
 import { mesDaVez, reais, SEM_DATA } from '@/domain/mensalidade';
@@ -11,6 +11,7 @@ import { lerConfig, lerMes, nomesDosMensalistas } from '@/server/mensalidades';
 import { previaMensalistasDoMes } from '@/server/mensalistas';
 import { historicoDaPelada } from '@/server/partidas';
 import { idDaPeladaDaData } from '@/server/pelada';
+import { listarJogadores } from '@/server/jogadores';
 import { estadoDaSemanaSemCriar } from '@/server/presencas';
 import { periodosDisponiveis, rankingDoPeriodo } from '@/server/ranking';
 import { timesDaPelada } from '@/server/times';
@@ -104,6 +105,29 @@ export function ordenarArtilharia<T extends { nome: string; gols: number; assist
     .sort((a, b) => b.gols - a.gols || b.assistencias - a.assistencias || a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
+/**
+ * Os cadastrados que batem com um nome escrito: o de nome igual (esse é o jogador), os que começam
+ * com ele ou têm uma palavra que começa com ele, e um parecido. "Sil" acha o Sil e mostra o Silvio à parte.
+ */
+export function procurarJogador(texto: string, nomes: string[]): { escrito: string; mesmoNome: string | null; comecamAssim: string[]; parecido: string | null; aviso: string } {
+  const alvo = normalizarNome(texto);
+  const pessoas = nomes.map((nome) => ({ nome }));
+  const achado = alvo ? acharJogador(texto, pessoas) : null;
+  const igual = nomes.find((n) => normalizarNome(n) === alvo) ?? null;
+  const comecam = alvo.length >= 2 ? nomes.filter((n) => n !== igual && normalizarNome(n).split(' ').some((p) => p.startsWith(alvo))).sort((a, b) => a.localeCompare(b, 'pt-BR')) : [];
+  const parecido = igual || comecam.length ? null : (sugerirNome(texto, pessoas)?.nome ?? null);
+  const aviso = igual
+    ? `"${igual}" é o cadastro com esse nome; os outros são pessoas diferentes.`
+    : achado && 'jogador' in achado
+      ? `Só "${achado.jogador.nome}" começa assim.`
+      : comecam.length
+        ? 'Ninguém tem esse nome exato: pergunte qual é.'
+        : parecido
+          ? `Ninguém com esse nome; o mais parecido é "${parecido}" (pergunte antes de usar).`
+          : 'Ninguém cadastrado com esse nome.';
+  return { escrito: texto, mesmoNome: igual, comecamAssim: comecam.slice(0, 10), parecido, aviso };
+}
+
 /** O mesmo aviso com ou sem proposta em andamento: por ele não se adivinha nada. */
 const TIMES_DEPOIS = 'Os times de hoje saem quando os organizadores mandarem; não diga se já houve sorteio.';
 
@@ -115,6 +139,16 @@ export function ferramentasDeLeitura(db: DB, agora: () => Date, op: { timesPende
   };
 
   return [
+    {
+      nome: 'procurar_jogador',
+      descricao:
+        'Quem está cadastrado no site com um nome ou apelido ("tem algum Sil cadastrado?", "o Sil é cadastrado?") e qual nome de cadastro bate com o que a pessoa escreveu. Use antes de dizer que alguém é ou não é cadastrado, e quando o nome escrito for curto ou parecido com outro. Não traz nota.',
+      parametros: { type: 'object', properties: { nome: { type: 'string', description: 'O nome como a pessoa escreveu.' } }, required: ['nome'], additionalProperties: false },
+      async executar(args) {
+        const { nome } = (args ?? {}) as { nome?: string };
+        return procurarJogador(nome ?? '', (await listarJogadores(db, { incluirInativos: false })).map((j) => j.nome));
+      },
+    },
     {
       nome: 'lista_da_semana',
       descricao: 'Dados da lista da próxima pelada (quarta): quem está na lista, quem confirmou, a fila e as vagas. Para perguntas sobre alguém. Para mostrar a lista ("como está a lista", "manda a lista"), use ver_lista.',
