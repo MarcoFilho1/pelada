@@ -7,7 +7,10 @@ describe('resposta curta a uma pergunta do robô', () => {
   it.each(['Isso', 'isso mesmo', 'sim', 'Pode', 'pode sim', 's', 'ss', 'não', 'nao, deixa', 'exato', 'esse mesmo'])('"%s" responde à pergunta', (t) => {
     for (const citou of PERGUNTAS) expect(citacaoPedeResposta(t, citou)).toBe(true);
   });
-  it.each(['kkkk', 'valeu', '👍', 'boa'])('"%s" é só reação: fica quieto', (t) => {
+  it.each(['Sim boy', 'pode, boy', 'não cara', 'isso Baldinho', 'sim por favor'])('"%s": chamar o robô de algum jeito não apaga a resposta', (t) => {
+    for (const citou of PERGUNTAS) expect(citacaoPedeResposta(t, citou)).toBe(true);
+  });
+  it.each(['kkkk','valeu', '👍', 'boa'])('"%s" é só reação: fica quieto', (t) => {
     for (const citou of PERGUNTAS) expect(citacaoPedeResposta(t, citou)).toBe(false);
   });
   it('sem pergunta na mensagem citada, "isso" continua sendo só reação', () => {

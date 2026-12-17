@@ -17,6 +17,10 @@ const PALAVRAS_MINUSCULAS = new Set(['da', 'das', 'de', 'do', 'dos', 'e']);
 // "Lumo e Felipe, ambos 3": "ambos" fala da nota de todos, não é nome de jogador.
 const TODOS_ELES = /(?:^|\s+)(?:ambos|ambas|todos|todas|(?:os|as)\s+(?:dois|duas|tr[eê]s))(?:\s+com)?$/iu;
 
+// "esses jogadores:\nCaio - 3", "as seguintes pessoas: Caio - 3": o cabeçalho apresenta a lista, não é jogador.
+const CABECALHO =
+  /^\s*(?:(?:(?:os|as|o|a|mais|esses|essas|estes|estas|novos|novas|seguintes)\s+)*(?:jogadores|pessoas|pessoal|galera|nomes)(?:\s+(?:novos?|novas?|seguintes|abaixo|aqui|a[ií]))*|(?:mais\s+)?(?:esses|essas|estes|estas)(?:\s+(?:aqui|a[ií]))?)\s*(?::|[-–—]?\s*\n)\s*/iu;
+
 /** Tira o que sobra entre um nome e a nota: "- ", ": ", "nota", "com nota", "como nota", "com", "ambos", "(" e, no começo, ")", vírgula ou "e". */
 function limparTrecho(trecho: string): string {
   let s = trecho.replace(/^[\s,;:)\]\-–—/]+/u, '').replace(/^e\s+/iu, '');
@@ -57,7 +61,7 @@ export function arrumarNome(nome: string): string {
  * e quebra de linha. "Caio Pedro" sem vírgula é um nome só (nomes compostos existem).
  */
 export function lerCadastro(texto: string): PessoaPedida[] {
-  const s = texto.replace(/\r?\n/g, ', ');
+  const s = texto.replace(CABECALHO, '').replace(/\r?\n/g, ', ');
   const pessoas: PessoaPedida[] = [];
   let desde = 0;
   for (const m of s.matchAll(NUMERO)) {

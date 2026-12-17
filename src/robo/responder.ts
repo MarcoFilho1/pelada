@@ -335,6 +335,12 @@ async function respostaLista(m: MensagemRecebida, c: ContextoDaResposta): Promis
   if (semMudanca) {
     // Cancelada sem mudança: o aviso de cancelamento de novo (não há lista para mostrar).
     if (cancelada) return { texto: montarMensagem('cancelada', lista, foto, anterior) };
+    // Só o nome de alguém mudou no cadastro: ninguém entrou nem saiu, mas a lista não é a mesma.
+    const trocas = Object.entries(foto.jogadores).flatMap(([id, j]) => {
+      const antes = anterior.jogadores[Number(id)];
+      return antes && j.onde !== 'prazo' && antes.nome !== j.nome ? [`${antes.nome} agora tá como ${j.nome}`] : [];
+    });
+    if (trocas.length) return { texto: `${trocas.join('\n')}\n\n${textoWhatsApp(lista, lista.data)}`, gravar: { tipo, foto } };
     return { texto: `${STATUS_SEM_ATUALIZACAO}\n\n${textoWhatsApp(lista, lista.data)}` };
   }
   return { texto: montarMensagem(tipo, lista, foto, anterior), gravar: { tipo, foto } };
@@ -413,7 +419,7 @@ async function respostaSortear(m: MensagemRecebida, c: ContextoDaResposta, times
 /** O que a IA recebe quando pede o sorteio sem dizer o que fazer com quem não confirmou: ela pergunta antes. */
 export const perguntaPendentes = (nomes: string[]) =>
   `${juntarNomes(nomes)} ${nomes.length > 1 ? 'estão' : 'está'} na lista e ainda não ${nomes.length > 1 ? 'confirmaram' : 'confirmou'}. ` +
-  'Nada foi sorteado: pergunte ao organizador se o sorteio é com ou sem quem não confirmou e, com a resposta, chame pedir_sorteio de novo com quem_nao_confirmou.';
+  'Nada foi sorteado: pergunte ao organizador se o sorteio é com ou sem quem não confirmou e, com a resposta, chame pedir_sorteio de novo com quem_nao_confirmou. Na pergunta, não comece pelo nome do organizador: colado nos outros nomes, parece mais um da lista.';
 
 /** "Mandar a lista no grupo" pelo privado: a lista de sempre (com o que mudou desde a última do grupo). */
 async function respostaMandarLista(m: MensagemRecebida, c: ContextoDaResposta): Promise<string> {
@@ -697,7 +703,8 @@ async function responderEspera(e: Espera, m: MensagemRecebida, c: ContextoDaResp
     case 'lista':
       return respostaNaLista(e.acao, [e.nome], false, m, c);
     case 'por_na_lista':
-      return respostaNaLista('adicionar', e.nomes.slice(0, 3), e.nomes.length > 3, m, c);
+      // O robô ofereceu todos (até `MAX_CADASTROS_POR_MENSAGEM`) e a resposta é uma mensagem só: o "sim" vale para todos.
+      return respostaNaLista('adicionar', e.nomes, false, m, c);
     case 'sortear':
       return respostaSortear(m, c, 4, e.incluirPendentes);
     case 'recado':
@@ -1102,7 +1109,8 @@ export function ferramentasDoOrganizador(m: MensagemRecebida, c: ContextoDaRespo
         const feito = await mudarNotaDe(nome, nota, m, c);
         if (!feito.mudou && nomeSugerido(feito.texto)) return new TextoPronto(feito.texto, 'acao');
         if (!feito.mudou) throw new ErroDeFerramenta(feito.texto);
-        return new TextoPronto(feito.texto, 'acao');
+        // Já é a resposta inteira: a fala da IA só contava a mesma troca de nota antes dela (16/12).
+        return new TextoPronto(feito.texto, 'acao', undefined, [], true);
       },
     },
     ...(c.renomear
@@ -1741,7 +1749,8 @@ const VALIDADE_PERGUNTA_DA_IA_MS = 10 * 60_000;
  * ou o "cadastre" sem nome, é a resposta a ela, e segue com a IA (que vê a conversa), não com o comando.
  */
 function respondeAPerguntaDaIA(cmd: Comando, m: MensagemRecebida, c: ContextoDaResposta): boolean {
-  const curto = (cmd.tipo === 'sim' && !c.proposta.atual) || (cmd.tipo === 'recusa' && cmd.texto === TEXTO_COMO_CADASTRAR);
+  // Times vencidos não contam: o "sim" à pergunta de agora virava "Esses times venceram" (16/12).
+  const curto = (cmd.tipo === 'sim' && !temPropostaPendente(c, m.quando)) || (cmd.tipo === 'recusa' && cmd.texto === TEXTO_COMO_CADASTRAR);
   const quem = conversaDe(m);
   if (!curto || !c.ia || !quem) return false;
   const ultima = c.memoria?.historico(quem, m.quando, VALIDADE_PERGUNTA_DA_IA_MS).at(-1);

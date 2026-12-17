@@ -142,7 +142,7 @@ const INICIO_DE_PEDIDO = new Set([
 ]);
 
 // Palavras de frase que nunca fazem parte de um nome de jogador.
-const NAO_E_NOME = new Set(['como', 'que', 'sao', 'mesma', 'mesmo', 'pessoa', 'igual', 'porque', 'pq', 'mas', 'tambem', 'ele', 'ela']);
+const NAO_E_NOME = new Set(['como', 'que', 'sao', 'mesma', 'mesmo', 'pessoa', 'igual', 'porque', 'pq', 'mas', 'tambem', 'ele', 'ela', 'esses', 'essas', 'estes', 'estas', 'jogadores', 'pessoas']);
 
 /**
  * Nome que é, na verdade, o resto de um pedido em frase ("em seguida adicione na lista"): mais de 4
