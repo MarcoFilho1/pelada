@@ -673,7 +673,12 @@ describe('o que o robô sabe de cor', () => {
     expect(SISTEMA).toContain('Você não apaga mensagens');
     expect(SISTEMA).toContain('nunca chute quem foi');
   });
-  it('o endereço da pelada está nas instruções (25/11: pediram no grupo e ele não sabia)', () => {
+  it('"tirar os times" é sortear, não apagar; no grupo ele não oferece mexer nos times nem volta a assunto velho', () => {
+    expect(SISTEMA).toContain('"Tirar os times", "fazer os times" e "montar os times" também são pedir o sorteio');
+    expect(SISTEMA).toContain('não ofereça trocar jogador de time nem refazer os times');
+    expect(SISTEMA).toContain('responda só ao pedido de agora');
+  });
+  it('o endereço da pelada está nas instruções(25/11: pediram no grupo e ele não sabia)', () => {
     expect(SISTEMA).toContain('Rua Dr. San Juan, 193 - Estados, João Pessoa - PB, CEP 58030-226');
   });
   // 03/12: "Gianluca eu vou marcar como pago em dezembro, bora?" saiu junto com a pergunta pronta, que já pedia o sim.

@@ -78,6 +78,23 @@ describe('lerCadastro', () => {
     expect(lerCadastro('joão da silva - 7')).toEqual([{ nome: 'João da Silva', nota: 7 }]);
   });
 
+  it('o cabeçalho da lista ("esses jogadores:") não vira jogador', () => {
+    const dois = [
+      { nome: 'Zeca Lima', nota: 3 },
+      { nome: 'Nando', nota: 2.5 },
+    ];
+    for (const cabecalho of ['esses jogadores:\n', 'as seguintes pessoas:\n', 'mais esses nomes aqui: ', 'o pessoal novo\n', 'esses aqui:\n', 'jogadores\n']) {
+      expect(lerCadastro(`${cabecalho}Zeca Lima - 3\nNando - 2,5`), cabecalho).toEqual(dois);
+    }
+  });
+
+  it('nome de gente seguido de dois pontos continua sendo nome', () => {
+    expect(lerCadastro('Zeca: 3\nNando: 2,5')).toEqual([
+      { nome: 'Zeca', nota: 3 },
+      { nome: 'Nando', nota: 2.5 },
+    ]);
+  });
+
   it('sem nomes: vazio', () => {
     expect(lerCadastro('')).toEqual([]);
     expect(lerCadastro(' - 2,5 ')).toEqual([]);

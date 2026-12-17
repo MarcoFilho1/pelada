@@ -288,6 +288,12 @@ describe('pedido em frase vai para a IA, não para o comando fixo', () => {
       expect([t, interpretarPrivado(t).tipo]).toEqual([t, 'pergunta']);
     }
   });
+  it('"esses jogadores" nunca é nome: com cabeçalho cadastra só as pessoas; sem dar para separar, vai para a IA', () => {
+    const dois = { tipo: 'cadastrar', pessoas: [{ nome: 'Zeca', nota: 3 }, { nome: 'Nando', nota: 2 }], excedeu: false };
+    expect(interpretar('cadastra esses jogadores:\nZeca - 3\nNando - 2')).toEqual(dois);
+    expect(interpretar('adicionar esses jogadores: Zeca - 3, Nando - 2')).toEqual(dois);
+    for (const t of ['cadastra esses jogadores com nota 3:\nZeca\nNando', 'remove esses jogadores da lista', 'confirmar estes jogadores']) expect([t, interpretar(t).tipo]).toEqual([t, 'pergunta']);
+  });
   it('listas simples continuam no comando fixo', () => {
     expect(interpretar('cadastre kaio com nota 4')).toEqual({ tipo: 'cadastrar', pessoas: [{ nome: 'Kaio', nota: 4 }], excedeu: false });
     expect(interpretar('cadastrar Caio - 2,5 João da Silva - 3').tipo).toBe('cadastrar');
