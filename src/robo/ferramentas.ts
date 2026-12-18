@@ -132,7 +132,16 @@ export function procurarJogador(texto: string, nomes: string[]): { escrito: stri
 const TIMES_DEPOIS = 'Os times de hoje saem quando os organizadores mandarem; não diga se já houve sorteio.';
 
 /** `timesPendentes`: há times propostos esperando votos; enquanto houver, a IA não vê time nenhum. */
-export function ferramentasDeLeitura(db: DB, agora: () => Date, op: { timesPendentes?: () => boolean; pix?: { valor: string; chave: string } | null } = {}): Ferramenta[] {
+export function ferramentasDeLeitura(
+  db: DB,
+  agora: () => Date,
+  op: {
+    timesPendentes?: () => boolean;
+    pix?: { valor: string; chave: string } | null;
+    /** A diária da última pelada (`resumoDaDiaria`): `null` sem cobrança aberta. */
+    diaria?: () => { pelada: string; situacao: string } | null;
+  } = {},
+): Ferramenta[] {
   const ranking = async (periodoTxt: string | undefined) => {
     const { periodo, linhas } = await rankingDoPeriodoPedido(db, agora(), periodoTxt);
     return { periodo: nomeDoPeriodo(periodo), linhas };
@@ -204,14 +213,14 @@ export function ferramentasDeLeitura(db: DB, agora: () => Date, op: { timesPende
     },
     {
       nome: 'situacao_de_pagamento',
-      descricao: 'Pagamentos: a chave Pix, o valor da diária, a mensalidade do mês (se está aberta, o valor, a data limite) e, para uma pessoa, se é mensalista e se já pagou. Para "já paguei?", "qual o Pix?", "quanto é a diária?", "quanto é a mensalidade?", "até quando pago?". Só responda de uma pessoa se ela mesma perguntou ou se for organizador no privado.',
+      descricao: 'Pagamentos: a chave Pix, o valor da diária, se a diária da última pelada ainda tem cobrança (quantos faltam) ou já acabou, a mensalidade do mês (se está aberta, o valor, a data limite) e, para uma pessoa, se é mensalista e se já pagou. Para "já paguei?", "qual o Pix?", "quanto é a diária?", "quanto é a mensalidade?", "até quando pago?". Só responda de uma pessoa se ela mesma perguntou ou se for organizador no privado.',
       parametros: { type: 'object', properties: { nome: { type: 'string', description: 'O nome no site, ou vazio para só o mês.' } }, required: ['nome'], additionalProperties: false },
       async executar(args) {
         const { nome } = (args ?? {}) as { nome?: string };
         const mes = mesDaVez(agora());
         const aberto = await lerMes(db, mes);
         const config = await lerConfig(db);
-        const base = { pix: op.pix?.chave ?? 'não sei', diaria: op.pix ? `R$ ${op.pix.valor}` : 'não sei', comoPagar: 'manda o comprovante no grupo', mes, aberta: !!aberto, valor: aberto || config ? reais(aberto?.valorCentavos ?? config!.valorCentavos) : 'ainda não definido', dataLimite: aberto ? (aberto.vencimento === SEM_DATA ? 'sem data limite' : aberto.vencimento) : null };
+        const base = { pix: op.pix?.chave ?? 'não sei', diaria: op.pix ? `R$ ${op.pix.valor}` : 'não sei', comoPagar: 'manda o comprovante no grupo', diariaDaUltimaPelada: op.diaria?.() ?? 'nenhuma cobrança de diária aberta', mes, aberta: !!aberto, valor: aberto || config ? reais(aberto?.valorCentavos ?? config!.valorCentavos) : 'ainda não definido', dataLimite: aberto ? (aberto.vencimento === SEM_DATA ? 'sem data limite' : aberto.vencimento) : null };
         if (!nome?.trim()) return base;
         const pessoas: { nome: string; situacao: string }[] = aberto ? aberto.itens.filter((i) => i.situacao !== 'cancelada') : (await nomesDosMensalistas(db, mes)).map((x) => ({ ...x, situacao: 'aberta' as const }));
         const achado = acharJogador(nome, pessoas);

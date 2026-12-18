@@ -43,7 +43,7 @@ import { acharJogador } from '@/domain/nome';
 import { rotinaDosMensalistas } from './mensalistas-rotina';
 import * as Mensalidades from '@/server/mensalidades';
 import { mesDaVez, lerValor, quartasDoMes } from '@/domain/mensalidade';
-import { comMaisDiaristas, semDiaristas, semPerdoado,MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, casarPessoa, cobrancaAtiva, comprovanteJaGuardado, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, semDonoAvisados, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
+import { comMaisDiaristas, semDiaristas, semPerdoado,MAX_ANALISES, analisadasHoje, aposLembrar, casarDiarista, casarPessoa, cobrancaAtiva, comprovanteJaGuardado, contarAnalise, horaDeAvisarDono, horaDoLembreteDiario, jaPagou, marcarTodos, novaCobranca, proximaManha, quemFalta, registrarPagamento, resumoDaDiaria, semDonoAvisados, semLembretes, textoDoLembrete, textoDoLembreteDiario, textoParaODono, type Pix } from './cobranca';
 import { legendaViraConversa, lerComprovante, olharComoComprovante } from './comprovante';
 import { MAX_NATURAIS_POR_DIA, naturalizar } from './natural';
 import { marcaDe } from '@/domain/lista';
@@ -974,7 +974,7 @@ async function laco(): Promise<void> {
         urlSite,
         // Leitura primeiro, ações depois: a ordem das ferramentas é fixa (prefixo do cache).
         perguntar: (texto, { agora, acoes, quem, ehJonas, jogador, privado, historico, contexto, grupo, citou, org: naOrg }) =>
-          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { pix, timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico, contexto, ...(grupo ? { grupo } : {}), ...(citou ? { citou } : {}), ...(naOrg ? { org: true } : {}), ...(privado ? { feitos: feitosNoGrupo() } : {}) }),
+          perguntarEmPartes(texto, { aoUsar: registrarUso, aoParar: avisarIaParada, chave: ia!.chave, modelo: ia!.modelo, cliente: clienteIA!, caderno: cadernoLigado ? linhasDoCaderno(caderno) : undefined, ferramentas: [...ferramentasDeLeitura(db, agora, { pix, diaria: () => resumoDaDiaria(estado.cobranca, agora()), timesPendentes: () => anuncio.atual !== null || (proposta.atual !== null && !propostaVencida(proposta.atual, agora())) }), ...acoes], agora, quem, ehJonas, jogador, privado, historico, contexto, ...(grupo ? { grupo } : {}), ...(citou ? { citou } : {}), ...(naOrg ? { org: true } : {}), ...(privado ? { feitos: feitosNoGrupo() } : {}) }),
         enviar: async (texto: string, op?: { cancelavel?: () => boolean }) => {
           const r = await enviar(texto, op);
           if (r !== 'cancelada') enviado.push(texto);

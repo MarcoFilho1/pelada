@@ -60,6 +60,13 @@ describe('ferramentasDeLeitura', () => {
     await expect(achar('partidas_de_uma_data').executar({ data: 'ontem' })).rejects.toThrow('AAAA-MM-DD');
   });
 
+  it('situação de pagamento traz a diária da última pelada, quando o robô sabe dela', async () => {
+    expect(await achar('situacao_de_pagamento').executar({ nome: '' })).toMatchObject({ diariaDaUltimaPelada: 'nenhuma cobrança de diária aberta' });
+    const comDiaria = ferramentasDeLeitura(db, () => AGORA, { diaria: () => ({ pelada: '04/11', situacao: 'todos pagaram, não tem mais cobrança' }) });
+    const r = await comDiaria.find((f) => f.nome === 'situacao_de_pagamento')!.executar({ nome: 'Ana' });
+    expect(r).toMatchObject({ pessoa: 'Ana', diariaDaUltimaPelada: { pelada: '04/11', situacao: 'todos pagaram, não tem mais cobrança' } });
+  });
+
   it('ranking e artilharia sem partidas ficam vazios; período inválido não quebra', async () => {
     expect(await achar('ranking_detalhado').executar({ periodo: 'lixo' })).toMatchObject({ total: 0, jogadores: [] });
     expect(await achar('artilharia_detalhada').executar({})).toMatchObject({ artilheiros: [] });

@@ -249,6 +249,17 @@ export function marcarTodos(c: Cobranca, now: Date): Cobranca {
   );
 }
 
+/**
+ * A diária da última pelada para a IA do grupo: se ainda falta alguém pagar (só quantos, sem nomes) ou se a
+ * cobrança acabou. Sem ela, pediam no grupo para "tirar a cobrança" já encerrada e o robô não sabia. `null`: sem cobrança.
+ */
+export function resumoDaDiaria(c: Cobranca | null | undefined, now: Date): { pelada: string; situacao: string } | null {
+  if (!cobrancaAtiva(c, now)) return null;
+  const faltam = quemFalta(c).length;
+  if (!faltam) return { pelada: diaMes(c.data), situacao: 'todos pagaram, não tem mais cobrança' };
+  return { pelada: diaMes(c.data), situacao: `faltam ${faltam} pagar${c.semLembrete ? ', mas os organizadores mandaram parar de cobrar' : ''}` };
+}
+
 /** Quantas imagens a IA já olhou hoje (o teto é por dia: a cobrança fica aberta vários dias). */
 export function analisadasHoje(c: Cobranca, now: Date): number {
   return (c.analisadasEm ?? c.data) === dataDe(now) ? c.analisadas : 0;

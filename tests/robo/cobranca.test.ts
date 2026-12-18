@@ -21,6 +21,7 @@ import {
   quemFalta,
   semLembretes,
   semPerdoado,
+  resumoDaDiaria,
   textoDoLembreteDiario,
 } from '@/robo/cobranca';
 
@@ -200,5 +201,28 @@ describe('diária tirada por um organizador ("o Renan não foi" → "sim")', () 
   });
   it('diária de outra pelada não mexe na cobrança aberta', () => {
     expect(quemFalta(semPerdoado(c0(), { jogadorId: 4, datas: ['2026-11-18'] })!)).toHaveLength(4);
+  });
+});
+
+// Um organizador marcou todos como pagos e, quase uma hora depois, alguém pediu no grupo para "remover a
+// cobrança". O robô respondeu que só organizador mexia nisso, sem saber que a cobrança já tinha acabado.
+describe('resumoDaDiaria (o que a IA do grupo sabe da diária da última pelada)', () => {
+  const agora = t('2026-11-26T12:00:00Z');
+
+  it('sem cobrança, ou com ela vencida: null', () => {
+    expect(resumoDaDiaria(null, agora)).toBeNull();
+    expect(resumoDaDiaria(c0(), t('2027-01-30T12:00:00Z'))).toBeNull();
+  });
+
+  it('aberta: conta quantos faltam, sem dizer os nomes', () => {
+    expect(resumoDaDiaria(c0(), agora)).toEqual({ pelada: '25/11', situacao: 'faltam 4 pagar' });
+  });
+
+  it('todos marcados como pagos: a cobrança acabou', () => {
+    expect(resumoDaDiaria(marcarTodos(c0(), agora), agora)).toEqual({ pelada: '25/11', situacao: 'todos pagaram, não tem mais cobrança' });
+  });
+
+  it('lembretes parados por um organizador: diz que parou de cobrar', () => {
+    expect(resumoDaDiaria(semLembretes(c0()), agora)).toEqual({ pelada: '25/11', situacao: 'faltam 4 pagar, mas os organizadores mandaram parar de cobrar' });
   });
 });
