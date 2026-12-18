@@ -452,6 +452,9 @@ describe('resenha e mensagens em partes', () => {
     expect(SISTEMA).toMatch(/nunca use a palavra "careca"/i);
     // 03/12: no próprio grupo, disse que não conferia comprovante e mandou "mandar no grupo".
     expect(SISTEMA).toContain('peça a foto ali mesmo, sem dizer que não confere e sem mandar ir para o grupo onde a pessoa já está');
+    // Pediram no grupo para tirar a cobrança da diária, que um organizador já tinha encerrado; o robô perguntou
+    // "é isso?" e disse que não mexia "sem você pedir", como se quem falou pudesse pedir.
+    expect(SISTEMA).toContain('No grupo, se alguém pedir para tirar ou cancelar a cobrança da diária, ou disser que ninguém precisa pagar, veja situacao_de_pagamento');
   });
 
   it('a fala sai em uma mensagem por parágrafo; os textos prontos vêm inteiros depois', async () => {
