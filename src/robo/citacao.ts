@@ -60,11 +60,12 @@ function semErroNoVerbo(t: string): string {
 
 /** Pergunta ou pedido claro: comando, "?", "vou", "me confirma", "manda…". */
 export function ehPerguntaOuPedido(texto: string): boolean {
-  const t = limpo(texto);
+  // "Essa semana tô out", "nessa quarta não vou": o quando no começo não muda o pedido.
+  const t = limpo(texto).replace(/^(?:essa|nessa|esta|nesta) (?:semana|quarta)(?: feira)? /u, '');
   if (!t) return false;
   if (texto.includes('?') || pedeAPropriaPresenca(texto)) return true;
   if (/^(?:nao|eu nao)(?: |$)/u.test(t)) return /^(?:eu )?nao vou(?: (?:na|pra|essa|quarta|poder|conseguir|jogar|hoje|mais|ir).*)?$/u.test(t);
-  if (/^(?:eu )?(?:vou|to dentro|tou dentro|to fora|tou fora)(?: (?:na|pra|essa|quarta|jogar|hoje|sim|ir).*)?$/u.test(t)) return true;
+  if (/^(?:eu )?(?:vou|to dentro|tou dentro|to fora|tou fora|to out|tou out)(?: (?:na|pra|essa|nessa|semana|quarta|jogar|hoje|sim|ir).*)?$/u.test(t)) return true;
   if (/^(?:quem|quando|onde|qual|quais|quantos?|quantas?|que horas|como|cade|por que|porque|pq) /u.test(t)) return true;
   if (/ serio$/u.test(t)) return false;
   // O pedido pode vir depois de um aviso ("Beto não vai, remove ele"): cada pedaço entre vírgula ou ponto conta.

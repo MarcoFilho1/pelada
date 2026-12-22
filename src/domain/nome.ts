@@ -109,6 +109,22 @@ export function sugerirNome<T extends { nome: string }>(texto: string, candidato
   return melhores.length === 1 ? melhores[0].c : null;
 }
 
+const MIN_APELIDO = 4;
+
+/**
+ * Apelido do WhatsApp que é o começo do primeiro nome de um só candidato ("Gervá Neto" e o Gervásio):
+ * esse candidato, para perguntar se é ele; nunca para agir. Menos de 4 letras ou dois que servem: `null`.
+ */
+export function sugerirPeloApelido<T extends { nome: string }>(texto: string, candidatos: T[]): T | null {
+  const primeira = normalizarNome(texto).replace(/[^\p{L}\s]/gu, ' ').trim().split(/\s+/)[0] ?? '';
+  if (primeira.length < MIN_APELIDO) return null;
+  const servem = candidatos.filter((c) => {
+    const p = normalizarNome(c.nome).split(/\s+/)[0] ?? '';
+    return p.length > primeira.length && p.startsWith(primeira);
+  });
+  return servem.length === 1 ? servem[0] : null;
+}
+
 /**
  * Nome completo do WhatsApp ("Silvio Viana") → o jogador cujo nome inteiro são as primeiras palavras
  * dele ("Silvio"). Mais de um ("João" e "João Pedro" para "João Pedro Silva"): o mais comprido; empate
