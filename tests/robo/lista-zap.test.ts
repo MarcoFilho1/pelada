@@ -324,6 +324,20 @@ describe('nome completo do WhatsApp acha o jogador da lista', () => {
     expect(await mexerNaLista(db, 'confirmar', 'silvio viana', TERCA)).toMatchObject({ texto: 'Fechou, Silvio tá confirmado', mudou: true });
   });
 
+  it('apelido do WhatsApp que é o começo do nome ("Gerva Neto 🦊" e o Gervásio): pergunta, não diz que não tá na lista', async () => {
+    await criar(['Gervásio', 'Caio']);
+    await mexerNaLista(db, 'adicionar', 'Gervásio', TERCA);
+    await mexerNaLista(db, 'adicionar', 'Caio', TERCA);
+    expect(await mexerNaLista(db, 'remover', 'Gervá Neto 🦊', TERCA)).toMatchObject({ texto: 'Não achei "Gervá Neto 🦊". Você quis dizer Gervásio?', mudou: false });
+  });
+
+  it('começo que serve para dois da lista não sugere ninguém', async () => {
+    await criar(['Gervásio', 'Gervano']);
+    await mexerNaLista(db, 'adicionar', 'Gervásio', TERCA);
+    await mexerNaLista(db, 'adicionar', 'Gervano', TERCA);
+    expect((await mexerNaLista(db, 'remover', 'Gerv Neto', TERCA)).texto).toBe('Gerv Neto não tá na lista não');
+  });
+
   it('adicionar não usa o nome completo (outra pessoa pode ter o mesmo primeiro nome)', async () => {
     await criar(['João']);
     expect((await mexerNaLista(db, 'adicionar', 'João Pedro', TERCA)).mudou).toBe(false);
