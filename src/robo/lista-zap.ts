@@ -1,7 +1,7 @@
 // "adicionar", "confirmar" e "remover" pelo WhatsApp: acha o jogador pelo nome e chama as mesmas
 // funções dos botões do jogador no site ("Entrar na fila", "Vou", "Não vou"). Nenhuma regra nova aqui.
 import type { DB } from '@/db/client';
-import { acharJogador, acharPeloComeco, normalizarNome, sugerirNome } from '@/domain/nome';
+import { acharJogador, acharPeloComeco, normalizarNome, sugerirNome, sugerirPeloApelido } from '@/domain/nome';
 import { mensagemParaUsuario } from '@/server/erros';
 import { listarJogadores } from '@/server/jogadores';
 import { ErroLista } from '@/server/pelada';
@@ -109,7 +109,9 @@ async function confirmarOuRemover(db: DB, acao: 'confirmar' | 'remover', texto: 
     // O Jonas fora da lista também ganha a brincadeira: ele é achado entre todos os cadastrados.
     const todos = acharJogador(texto, await listarJogadores(db, { incluirInativos: false }));
     if (todos && 'jogador' in todos && ehJonas(todos.jogador.nome)) return { texto: sortear(CALVINHO.foraDaLista, rng), mudou: false };
-    return { texto: naoAchei(texto, sugerirNome(texto, candidatos), `${eco(texto)} não tá na lista não`), mudou: false };
+    // "Gervá Neto" (o nome do WhatsApp) e o Gervásio da lista: pergunta se é ele, em vez de dizer que não está.
+    const sugestao = sugerirNome(texto, candidatos) ?? sugerirPeloApelido(texto, candidatos);
+    return { texto: naoAchei(texto, sugestao, `${eco(texto)} não tá na lista não`), mudou: false };
   }
   if ('varios' in achado) return { texto: textoVarios(achado.varios), mudou: false };
   const j = achado.jogador;

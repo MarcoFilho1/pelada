@@ -455,6 +455,10 @@ describe('resenha e mensagens em partes', () => {
     // Pediram no grupo para tirar a cobrança da diária, que um organizador já tinha encerrado; o robô perguntou
     // "é isso?" e disse que não mexia "sem você pedir", como se quem falou pudesse pedir.
     expect(SISTEMA).toContain('No grupo, se alguém pedir para tirar ou cancelar a cobrança da diária, ou disser que ninguém precisa pagar, veja situacao_de_pagamento');
+    // Pediram "me tira", o nome do WhatsApp não batia com o da lista; ele disse que a pessoa nem estava lá e,
+    // quando ela disse quem era no site, ofereceu confirmar em vez de tirar.
+    expect(SISTEMA).toContain('pergunte se ela é esse jogador, sem dizer que ela não está na lista');
+    expect(SISTEMA).toContain('faça com esse nome o pedido que ela tinha feito (tirar continua tirar, nunca vira confirmar)');
   });
 
   it('a fala sai em uma mensagem por parágrafo; os textos prontos vêm inteiros depois', async () => {
