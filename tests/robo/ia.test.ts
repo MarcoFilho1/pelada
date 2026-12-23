@@ -459,6 +459,11 @@ describe('resenha e mensagens em partes', () => {
     // quando ela disse quem era no site, ofereceu confirmar em vez de tirar.
     expect(SISTEMA).toContain('pergunte se ela é esse jogador, sem dizer que ela não está na lista');
     expect(SISTEMA).toContain('faça com esse nome o pedido que ela tinha feito (tirar continua tirar, nunca vira confirmar)');
+    // Pediram para "cobrar" a presença de um amigo; ele leu como cobrança de dinheiro, recusou e ofereceu
+    // confirmar quem nem tinha falado.
+    expect(SISTEMA).toContain('"cobra o Beto pra ele aparecer na pelada"');
+    expect(SISTEMA).toContain('é chamar a pessoa para jogar, não é cobrança de dinheiro');
+    expect(SISTEMA).toContain('Não ofereça confirmar por ela');
   });
 
   it('a fala sai em uma mensagem por parágrafo; os textos prontos vêm inteiros depois', async () => {
