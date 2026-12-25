@@ -614,6 +614,19 @@ describe('fala que só repete a mudança na lista sai (o texto pronto já diz)',
     expect(await perguntarEmPartes('bota o jonas', base(cliente, [entrou('Jonas')]))).toEqual(['Botei Jonas na lista (pedido por Jonas)']);
   });
 
+  // 23/12: tirar uma pessoa saiu com uma piada sobre outra antes do texto pronto; o "não" a fazia passar por ressalva.
+  it('a piada com "não" sai: não avisa nada sobre o pedido', async () => {
+    const { cliente } = falso(chamada('adicionar_jogador', { nome: 'Tito' }), texto('Pelo menos ele não vai ter que correr atrás do Xico de novo kkkk'));
+    expect(await perguntarEmPartes('tito não vai, tira ele', base(cliente, [entrou('Tito')]))).toEqual(['Botei Tito na lista (pedido por Tito)']);
+  });
+
+  it('o aviso com "não" fica, mesmo com risada: diz o que não deu certo', async () => {
+    for (const aviso of ['O Beto eu não achei kkkk', 'O Beto não tá na lista kkkk', 'Não consegui tirar o Beto kkkk', 'O Beto não é cadastrado kkkk', 'O Beto não vai jogar']) {
+      const { cliente } = falso(chamada('adicionar_jogador', { nome: 'Tito' }), texto(aviso));
+      expect(await perguntarEmPartes('tito e beto', base(cliente, [entrou('Tito')]))).toEqual([aviso, 'Botei Tito na lista (pedido por Tito)']);
+    }
+  });
+
   it('botar e confirmar a mesma pessoa: só a confirmação vai', async () => {
     const confirmou = ferramenta('confirmar_jogador', vi.fn(async () => new TextoPronto('Jonas confirmado (pedido por Marquinho)', 'acao', undefined, ['Jonas'])), { altera: true });
     const botou = ferramenta('adicionar_jogador', vi.fn(async () => new TextoPronto('Jonas entrou na lista (pedido por Marquinho)', 'acao', undefined, ['Jonas'])), { altera: true });
